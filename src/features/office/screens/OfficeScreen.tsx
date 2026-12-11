@@ -18,7 +18,6 @@ import {
   saveOfficeRenderMode,
   type OfficeRenderMode,
 } from "@/features/office/renderMode";
-import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
 import { GatewayConnectScreen } from "@/features/agents/components/GatewayConnectScreen";
 import { useAgentStore, type AgentState } from "@/features/agents/state/store";
 import {
@@ -44,9 +43,9 @@ import {
   runStudioBootstrapLoadOperation,
   executeStudioBootstrapLoadCommands,
 } from "@/features/agents/operations/studioBootstrapOperation";
+import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
 import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
-import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import {
   buildHistoryLines,
@@ -265,8 +264,6 @@ const createDemoMainAgentSeed = (): {
 const MAX_HERMES_LOG_ENTRIES = 200;
 const MAX_HERMES_AGENT_OUTPUT_LINES = 12;
 const OFFICE_DANCE_MS = 60_000;
-const GATEWAY_LOADING_OVERLAY_DELAY_MS = 1_200;
-const GATEWAY_CONNECT_OVERLAY_DELAY_MS = 1_500;
 
 const getLatestUserRequestForAgent = (
   agent: AgentState,
@@ -927,7 +924,6 @@ export function OfficeScreen({
     provider,
     status,
     connectPromptReady,
-    shouldPromptForConnect,
     gatewayUrl,
     token,
     selectedAdapterType,
@@ -951,11 +947,7 @@ export function OfficeScreen({
   const { state, dispatch, hydrateAgents, setError, setLoading } =
     useAgentStore();
   const [agentsLoaded, setAgentsLoaded] = useState(false);
-  const [didAttemptGatewayConnect, setDidAttemptGatewayConnect] = useState(false);
-  const [showDelayedGatewayLoadingOverlay, setShowDelayedGatewayLoadingOverlay] =
-    useState(false);
-  const [showDelayedGatewayConnectOverlay, setShowDelayedGatewayConnectOverlay] =
-    useState(false);
+  const [connectionPanelOpen, setConnectionPanelOpen] = useState(false);
   const [clockTick, setClockTick] = useState(0);
   const [debugRows, setDebugRows] = useState<OfficeDebugRow[]>([]);
   const [feedEvents, setFeedEvents] = useState<OfficeFeedEvent[]>([]);
@@ -1079,7 +1071,7 @@ export function OfficeScreen({
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   // Office renderer preference (3D immersive vs. 2D pixel). Resolved after
   // mount so SSR markup stays deterministic.
-  const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode>("3d");
+  const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode | null>(null);
   useEffect(() => {
     setOfficeRenderMode(resolveInitialOfficeRenderMode());
   }, []);
@@ -1230,7 +1222,7 @@ export function OfficeScreen({
     voiceId: voiceRepliesPreference.voiceId,
     speed: voiceRepliesPreference.speed,
   });
-  const showOnboardingWizard = showOnboarding || forceShowOnboarding;
+  const showOnboardingWizard = forceShowOnboarding || (showOnboarding && companyCreatedSignal > 0);
   const handleOpenOnboarding = useCallback(() => {
     resetOnboarding();
     setCompanyCreatedSignal(0);
@@ -1387,18 +1379,6 @@ export function OfficeScreen({
       window.clearInterval(timerId);
     };
   }, []);
-
-  useEffect(() => {
-    if (status === "connecting") {
-      setDidAttemptGatewayConnect(true);
-    }
-  }, [status]);
-
-  useEffect(() => {
-    if (gatewayError) {
-      setDidAttemptGatewayConnect(true);
-    }
-  }, [gatewayError]);
 
   const loadStudioSettings = useCallback(
     (options?: StudioSettingsLoadOptions) => settingsCoordinator.loadSettings(options),
@@ -2488,6 +2468,7 @@ export function OfficeScreen({
   }, [loadAgents, state.agents.length, state.loading, status]);
 
   useEffect(() => {
+    if (status === "connected") setConnectionPanelOpen(false);
     if (status === "disconnected") {
       connectionEpochRef.current += 1;
       setCreateAgentWizardOpen(false);
@@ -4439,56 +4420,23 @@ export function OfficeScreen({
   // No longer force-close the jukebox panel when skill is disabled;
   // the panel handles the disabled state itself.
 
-  useEffect(() => {
-    if (
-      status === "connecting" &&
-      !agentsLoaded &&
-      gatewayUrl.trim().length > 0 &&
-      !shouldPromptForConnect
-    ) {
-      const timeoutId = window.setTimeout(() => {
-        setShowDelayedGatewayLoadingOverlay(true);
-      }, GATEWAY_LOADING_OVERLAY_DELAY_MS);
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-    setShowDelayedGatewayLoadingOverlay(false);
-  }, [agentsLoaded, gatewayUrl, shouldPromptForConnect, status]);
-
-  useEffect(() => {
-    if (
-      status === "disconnected" &&
-      !agentsLoaded &&
-      didAttemptGatewayConnect &&
-      !shouldPromptForConnect
-    ) {
-      const timeoutId = window.setTimeout(() => {
-        setShowDelayedGatewayConnectOverlay(true);
-      }, GATEWAY_CONNECT_OVERLAY_DELAY_MS);
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-    setShowDelayedGatewayConnectOverlay(false);
-  }, [agentsLoaded, didAttemptGatewayConnect, shouldPromptForConnect, status]);
-
-  const showGatewayLoadingOverlay =
-    !agentsLoaded &&
-    (!connectPromptReady ||
-      (gatewayUrl.trim().length > 0 &&
-        !shouldPromptForConnect &&
-        ((!didAttemptGatewayConnect && showDelayedGatewayLoadingOverlay) ||
-          (status === "connecting" && showDelayedGatewayLoadingOverlay))));
-  const showGatewayConnectOverlay =
-    connectPromptReady &&
-    status === "disconnected" &&
-    !agentsLoaded &&
-    (shouldPromptForConnect || showDelayedGatewayConnectOverlay);
-  // Defer mounting the heavy office renderers (Three.js / Phaser) until a
-  // gateway connection exists, so users can pick 2D vs. 3D on the connect
-  // screen before either pipeline loads.
-  const officeSceneReady = agentsLoaded || status === "connected";
+  const usesGatewaySocket = activeAdapterType === "hermes" ||
+    activeAdapterType === "hermes-agent" || activeAdapterType === "demo";
+  const advertisedMethods = usesGatewaySocket ? client.getLastHello()?.features?.methods : undefined;
+  const canCreateAgent = status === "connected" &&
+    (advertisedMethods?.includes("agents.create") ?? false);
+  const canDeleteAgent = status === "connected" &&
+    (advertisedMethods?.includes("agents.delete") ?? false);
+  const canInstallSkills = status === "connected" && runtimeSupportsSkills;
+  const sceneAgents = useMemo(() => status === "connected" ? allVisibleAgents :
+    allVisibleAgents.map((agent) => isRemoteOfficeAgentId(agent.id) || agent.status === "idle"
+      ? agent
+      : { ...agent, status: "idle" as const }), [allVisibleAgents, status]);
+  const connectionNotice = !connectPromptReady || status === "connecting"
+    ? "Office preview · connecting to runtime"
+    : status === "disconnected"
+      ? "Office preview · runtime offline"
+      : null;
 
   const runningCount = state.agents.filter(
     (agent) =>
@@ -4511,27 +4459,53 @@ export function OfficeScreen({
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
-      {showGatewayLoadingOverlay ? (
-        <div
-          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#120a05]/76"
-          aria-label="Connecting to runtime"
-          role="status"
-        >
-          <div className="rounded-xl border border-amber-700/45 bg-[#1a1008] px-8 py-6 shadow-2xl">
-            <RunningAvatarLoader
-              size={28}
-              trackWidth={76}
-              label="Connecting to your runtime..."
-              labelClassName="text-amber-100/80"
-            />
-          </div>
+      {connectionNotice || showOnboarding ? (
+        <div className="pointer-events-none absolute bottom-14 left-3 right-9 z-30 flex flex-wrap items-center gap-2 sm:right-auto">
+          {connectionNotice ? (
+            <span role="status" className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground">
+              {connectionNotice}
+            </span>
+          ) : null}
+          {connectionNotice ? (
+            <button
+              type="button"
+              aria-expanded={connectionPanelOpen}
+              aria-controls="office-connection-panel"
+              onClick={() => setConnectionPanelOpen((open) => !open)}
+              className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
+            >
+              Runtime connection
+            </button>
+          ) : null}
+          {showOnboarding ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConnectionPanelOpen(false);
+                handleOpenOnboarding();
+              }}
+              className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
+            >
+              Set up office
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {showGatewayConnectOverlay ? (
-        <div className="pointer-events-auto absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#120a05]/76 px-4 py-10">
-          <div className="mb-10 w-full max-w-[860px] rounded-2xl border border-amber-900/55 bg-[#120a05]/98 p-3 shadow-2xl">
+      {connectionPanelOpen && status !== "connected" ? (
+        <section
+          id="office-connection-panel"
+          aria-label="Runtime connection"
+          className="absolute inset-x-3 bottom-28 z-40 flex max-h-[min(65dvh,700px)] flex-col rounded-xl border border-border bg-background shadow-2xl sm:right-auto sm:w-[min(92vw,660px)]"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
+            <h2 className="text-sm font-semibold text-foreground">Runtime connection</h2>
+            <button type="button" className="ui-btn-secondary min-h-9 px-2.5 text-xs" onClick={() => setConnectionPanelOpen(false)}>
+              Close connection setup
+            </button>
+          </div>
+          <div className="min-h-0 overflow-y-auto p-3">
             <GatewayConnectScreen
-              renderMode={officeRenderMode}
+              renderMode={officeRenderMode ?? undefined}
               onRenderModeChange={handleOfficeRenderModeChange}
               gatewayUrl={gatewayUrl}
               token={token}
@@ -4547,10 +4521,10 @@ export function OfficeScreen({
               onConnect={() => void connect()}
             />
           </div>
-        </div>
+        </section>
       ) : null}
       <section className="relative h-full min-h-0 min-w-0 overflow-hidden">
-        {!officeSceneReady ? (
+        {officeRenderMode === null ? (
         <div
           className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#1c1208_0%,#0d0804_70%)]"
           aria-hidden
@@ -4561,7 +4535,7 @@ export function OfficeScreen({
         </div>
         ) : officeRenderMode === "2d" ? (
         <PixelOffice2D
-          agents={allVisibleAgents}
+          agents={sceneAgents}
           animationState={officeAnimationState}
           streamingTextByAgentId={streamingTextByAgentId}
           renderMode={officeRenderMode}
@@ -4569,18 +4543,12 @@ export function OfficeScreen({
           onAgentChatSelect={(agentId) => {
             handleOpenAgentChat(agentId);
           }}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onAgentEdit={(agentId) => {
-            openAgentEditor(agentId, "avatar");
-          }}
-          onAgentDelete={(agentId) => {
-            void handleDeleteAgent(agentId);
-          }}
-          onJukeboxInteract={() => {
-            setJukeboxOpen(true);
-          }}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onAgentEdit={status === "connected" ? (agentId) => openAgentEditor(agentId, "avatar") : undefined}
+          onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
+          onJukeboxInteract={status === "connected" ? () => setJukeboxOpen(true) : undefined}
           onKanbanInteract={() => {
-            if (kanbanDeskEnabled) setPixelKanbanOpen(true);
+            if (kanbanDeskEnabled || !canInstallSkills) setPixelKanbanOpen(true);
             else setKanbanInstallPromptOpen(true);
           }}
           officeTitle={officeTitle}
@@ -4627,7 +4595,7 @@ export function OfficeScreen({
         />
         ) : (
         <RetroOffice3D
-          agents={allVisibleAgents}
+          agents={sceneAgents}
           storageNamespace={activeFloor.id}
           layoutPreset="office"
           officeCenterSignal={officeCameraCenterSignal}
@@ -4722,13 +4690,9 @@ export function OfficeScreen({
           onAgentChatSelect={(agentId) => {
             handleOpenAgentChat(agentId);
           }}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onAgentEdit={(agentId) => {
-            openAgentEditor(agentId, "avatar");
-          }}
-          onAgentDelete={(agentId) => {
-            void handleDeleteAgent(agentId);
-          }}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onAgentEdit={status === "connected" ? (agentId) => openAgentEditor(agentId, "avatar") : undefined}
+          onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
           onDeskAssignmentChange={handleDeskAssignmentChange}
           onDeskAssignmentsReset={handleDeskAssignmentsReset}
           onGithubReviewDismiss={() => {
@@ -4743,11 +4707,13 @@ export function OfficeScreen({
           onOpenGithubSkillSetup={() => {
             setMarketplaceOpen(true);
           }}
-          onJukeboxInteract={() => {
-            setJukeboxOpen(true);
-          }}
+          onJukeboxInteract={status === "connected" ? () => setJukeboxOpen(true) : undefined}
           onKanbanInteract={() => {
-            setKanbanInstallPromptOpen(true);
+            if (canInstallSkills) setKanbanInstallPromptOpen(true);
+            else {
+              setActiveSidebarTab("kanban");
+              setSidebarOpen(true);
+            }
           }}
           taskBoardAgents={state.agents}
           taskBoardCardsByStatus={taskBoard.cardsByStatus}
@@ -4792,7 +4758,7 @@ export function OfficeScreen({
             />
           )
         ) : null}
-        {kanbanInstallPromptOpen ? (
+        {kanbanInstallPromptOpen && canInstallSkills ? (
           <KanbanDisabledPanel
             onClose={() => {
               if (kanbanInstallProgress.active) {
@@ -4902,18 +4868,16 @@ export function OfficeScreen({
                 <button
                   type="button"
                   className="ui-btn-secondary px-3 py-2 text-xs font-semibold tracking-[0.05em] text-foreground"
-                  onClick={() => {
-                    handleOpenCreateAgentWizard();
-                  }}
+                  disabled={!canCreateAgent}
+                  onClick={handleOpenCreateAgentWizard}
                 >
                   Add Agent
                 </button>
                 <button
                   type="button"
                   className="ui-btn-secondary px-3 py-2 text-xs font-semibold tracking-[0.05em] text-foreground"
-                  onClick={() => {
-                    handleOpenCompanyBuilder();
-                  }}
+                  disabled={!canCreateAgent}
+                  onClick={handleOpenCompanyBuilder}
                 >
                   Build Company
                 </button>
@@ -4951,8 +4915,8 @@ export function OfficeScreen({
           onToggle={() => setSidebarOpen((prev) => !prev)}
           onTabChange={setActiveSidebarTab}
           onOpenMarketplace={() => setMarketplaceOpen(true)}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onOpenCompanyBuilder={handleOpenCompanyBuilder}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onOpenCompanyBuilder={canCreateAgent ? handleOpenCompanyBuilder : undefined}
           inboxPanel={
             <InboxPanel
               agents={state.agents}

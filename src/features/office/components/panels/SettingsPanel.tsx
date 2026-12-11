@@ -104,7 +104,7 @@ export function SettingsPanel({
     : "Unknown";
   const isGatewayConnected = gatewayStatus === "connected";
   const gatewayDisconnectDisabled = !isGatewayConnected;
-  const gatewayConnectDisabled = normalizedGatewayUrl.length === 0;
+  const gatewayConnectDisabled = gatewayStatus === "connecting" || normalizedGatewayUrl.length === 0;
   const tokenOptional =
     selectedAdapterType === "hermes" ||
     selectedAdapterType === "demo" ||
