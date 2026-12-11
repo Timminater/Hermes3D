@@ -65,8 +65,8 @@ const toNote = (label, value) => {
 const toHermes3dKanbanTaskRecord = (task, board) => {
   if (!task || typeof task !== "object") return null;
   const taskId = asTrimmed(task.id);
-  const title = asTrimmed(task.title);
-  if (!taskId || !title) return null;
+  const title = typeof task.title === "string" ? task.title : "";
+  if (!taskId || !title.trim()) return null;
 
   const status = Object.hasOwn(READ_STATUS, task.status) ? READ_STATUS[task.status] : "inbox";
   const createdAt = toIsoTime(task.created_at) ?? new Date(0).toISOString();
@@ -120,8 +120,10 @@ const toHermes3dKanbanTasks = (board, slug) => {
  */
 const toKanbanPatchBody = (patch) => {
   const body = {};
-  const title = asTrimmed(patch?.title);
-  if (title) body.title = title;
+  if (patch?.title !== undefined) {
+    if (typeof patch.title !== "string" || !patch.title.trim()) throw new Error("Task title is required.");
+    body.title = patch.title;
+  }
   if (typeof patch?.description === "string") body.body = patch.description;
   if (patch?.assignedAgentId !== undefined) {
     body.assignee = asTrimmed(patch.assignedAgentId) || "";

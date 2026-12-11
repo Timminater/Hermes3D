@@ -18,6 +18,7 @@ import {
   saveOfficeRenderMode,
   type OfficeRenderMode,
 } from "@/features/office/renderMode";
+import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
 import { useSharedOfficePreferences } from "@/features/office/hooks/useSharedOfficePreferences";
 import type { FurnitureItem } from "@/features/retro-office/core/types";
 import { GatewayConnectScreen } from "@/features/agents/components/GatewayConnectScreen";
@@ -3982,18 +3983,20 @@ export function OfficeScreen({
   useEffect(() => {
     const optionHeldRef = { current: false };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Alt" || event.repeat || optionHeldRef.current) return;
+      if (event.key !== "Alt" || event.repeat || optionHeldRef.current || event.getModifierState("AltGraph") ||
+        status !== "connected" || !mainAgent || shouldIgnoreOfficeShortcut(event)) return;
       optionHeldRef.current = true;
       event.preventDefault();
       void startMainVoiceRecording();
     };
     const handleKeyUp = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Alt") return;
+      if (event.key !== "Alt" || !optionHeldRef.current) return;
       optionHeldRef.current = false;
       event.preventDefault();
       stopMainVoiceRecording();
     };
     const handleWindowBlur = () => {
+      if (!optionHeldRef.current) return;
       optionHeldRef.current = false;
       stopMainVoiceRecording();
     };
@@ -4005,7 +4008,7 @@ export function OfficeScreen({
       window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [startMainVoiceRecording, stopMainVoiceRecording]);
+  }, [mainAgent, startMainVoiceRecording, status, stopMainVoiceRecording]);
 
   useEffect(() => {
     if (!mainVoiceError) return;

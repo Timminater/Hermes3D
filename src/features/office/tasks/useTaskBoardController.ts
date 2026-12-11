@@ -55,6 +55,7 @@ import {
 import {
   archiveSharedTaskRecord,
   listSharedTaskRecords,
+  patchSharedTaskRecord,
   TaskStoreRequestError,
   upsertSharedTaskRecord,
 } from "@/lib/tasks/shared-store-client";
@@ -155,8 +156,8 @@ const makeCard = (
   const nowIso = new Date().toISOString();
   return {
     id: input.id,
-    title: input.title.trim() || "Untitled task",
-    description: input.description?.trim() ?? "",
+    title: input.title.trim() ? input.title : "Untitled task",
+    description: input.description ?? "",
     status: input.status ?? "inbox",
     source: input.source ?? "hermes3d_manual",
     sourceEventId: input.sourceEventId ?? null,
@@ -777,6 +778,9 @@ const buildActiveRunOptions = (runs: RunRecord[]) =>
 export const isInferredGatewayDuplicateCandidate = (card: TaskBoardCard): boolean =>
   !card.isArchived && card.source === "hermes_event" && !isKanbanManagedTaskId(card.id);
 
+const TASK_TEXT_FIELDS = ["title", "description"] as const;
+type TaskTextDraft = Partial<Record<(typeof TASK_TEXT_FIELDS)[number], { value: string }>>;
+
 export const useTaskBoardController = ({
   gatewayUrl,
   settingsCoordinator,
@@ -832,6 +836,31 @@ export const useTaskBoardController = ({
   const [gatewayTasksSupported, setGatewayTasksSupported] = useState<
     "unknown" | "supported" | "unsupported"
   >("unknown");
+  const taskWrites = useRef(new Map<string, Promise<void>>());
+  const writeEpoch = useRef(0);
+  const [textDrafts, setTextDrafts] = useState(new Map<string, TaskTextDraft>());
+  const textDraftRef = useRef(new Map<string, TaskTextDraft>());
+  const publishDraft = useCallback((key: string, next: TaskTextDraft) => {
+    if (Object.keys(next).length > 0) textDraftRef.current.set(key, next);
+    else textDraftRef.current.delete(key);
+    setTextDrafts(new Map(textDraftRef.current));
+  }, []);
+  const queueTaskWrite = useCallback((key: string, write: () => Promise<void>) => {
+    const next = (taskWrites.current.get(key) ?? Promise.resolve()).then(async () => {
+      writeEpoch.current += 1;
+      try {
+        await write();
+      } finally {
+        writeEpoch.current += 1;
+      }
+    });
+    const tail = next.catch(() => {});
+    taskWrites.current.set(key, tail);
+    void tail.then(() => {
+      if (taskWrites.current.get(key) === tail) taskWrites.current.delete(key);
+    });
+    return next;
+  }, []);
   const sharedRefreshInFlightRef = useRef(false);
   const lastPersistedTaskBoardSnapshotRef = useRef<string | null>(null);
 
@@ -1014,6 +1043,7 @@ export const useTaskBoardController = ({
   }, [client, cronEnabled, status]);
 
   const refreshSharedTasks = useCallback(async () => {
+    if (!hydratedRef.current) return;
     if (!sharedTasksSupported) {
       setSharedTasksLoading(false);
       return;
@@ -1022,8 +1052,10 @@ export const useTaskBoardController = ({
     sharedRefreshInFlightRef.current = true;
     setSharedTasksLoading(true);
     setSharedTasksError(null);
+    const readEpoch = writeEpoch.current;
     try {
       const tasks = await listSharedTaskRecords();
+      if (readEpoch !== writeEpoch.current) return;
       setSharedTasksSupported(true);
       for (const task of tasks) {
         applySharedTaskRecord(task);
@@ -1055,12 +1087,14 @@ export const useTaskBoardController = ({
       setGatewayTasksError(null);
       return;
     }
+    if (!hydratedRef.current) return;
     setGatewayTasksLoading(true);
     setGatewayTasksError(null);
     const revision = nativeRevisionRef.current;
+    const readEpoch = writeEpoch.current;
     try {
       const result = await listGatewayTasks(client, { includeArchived: true });
-      if (revision !== nativeRevisionRef.current) return;
+      if (revision !== nativeRevisionRef.current || readEpoch !== writeEpoch.current) return;
       setGatewayTasksSupported("supported");
       if (nativeKanban) {
         if (!result.board || !Array.isArray(result.tasks)) throw new Error("Hermes did not confirm the active Kanban board.");
@@ -1093,8 +1127,8 @@ export const useTaskBoardController = ({
   }, [refreshCronJobs]);
 
   useEffect(() => {
-    void refreshSharedTasks();
-  }, [refreshSharedTasks]);
+    if (!loading) void refreshSharedTasks();
+  }, [loading, refreshSharedTasks]);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -1106,8 +1140,8 @@ export const useTaskBoardController = ({
   }, [refreshSharedTasks]);
 
   useEffect(() => {
-    void refreshRemoteTasks();
-  }, [refreshRemoteTasks]);
+    if (!loading || status !== "connected") void refreshRemoteTasks();
+  }, [loading, refreshRemoteTasks, status]);
 
   // Backend-managed boards (hermes kanban) change from outside this client —
   // workers claim tasks, the dispatcher completes them — so keep polling while
@@ -1253,158 +1287,125 @@ export const useTaskBoardController = ({
     [applyGatewayTaskRecord, applySharedTaskRecord, client, gatewayUrl, nativeKanban, status],
   );
 
-  // Kanban cards live on the hermes backend; writing them to the shared file
-  // store would create a divergent local copy that the next board refresh
-  // fights. Round-trip the patch through the gateway and apply its truth.
-  const persistKanbanCardPatch = useCallback(
-    async (
-      cardId: string,
-      patch: GatewayTaskUpdateInput,
-      revertCard: TaskBoardCard,
-    ) => {
-      try {
-        const updated = await updateGatewayTask(client, cardId, patch);
-        applyGatewayTaskRecord(updated);
-      } catch (error) {
-        dispatch({ type: "upsert", card: revertCard });
-        setGatewayTasksError(
-          error instanceof Error
-            ? error.message
-            : "Failed to update the Hermes kanban task.",
-        );
-      }
-    },
-    [applyGatewayTaskRecord, client],
-  );
-
   const updateCard = useCallback(
-    async (cardId: string, patch: Partial<TaskBoardCard>) => {
-      const existing =
-        stateRef.current.cards.find((card) => card.id === cardId) ?? null;
-      dispatch({ type: "update", cardId, patch });
-      if (!existing || existing.isInferred) return;
-      if (isKanbanManagedTaskId(cardId)) {
-        await persistKanbanCardPatch(
-          cardId,
-          {
-            ...(patch.title !== undefined ? { title: patch.title } : {}),
-            ...(patch.description !== undefined
-              ? { description: patch.description }
-              : {}),
-            ...(patch.status !== undefined ? { status: patch.status } : {}),
-            ...(patch.assignedAgentId !== undefined
-              ? { assignedAgentId: patch.assignedAgentId }
-              : {}),
-            ...(patch.isArchived !== undefined
-              ? { archived: patch.isArchived }
-              : {}),
-          },
-          existing,
-        );
+    async (cardId: string, patch: Partial<TaskBoardCard>, textAction?: "draft" | "save") => {
+      const existing = stateRef.current.cards.find((card) => card.id === cardId);
+      if (!existing) return;
+      const native = isKanbanManagedTaskId(cardId);
+      const key = native ? `${gatewayUrl}\n${cardId}` : cardId;
+      if (textAction === "draft") {
+        const next = { ...textDraftRef.current.get(key) };
+        for (const field of TASK_TEXT_FIELDS) {
+          if (patch[field] !== undefined) next[field] = { value: patch[field] };
+        }
+        publishDraft(key, next);
         return;
       }
-      try {
-        const updated = await upsertSharedTaskRecord({
-          ...existing,
-          ...patch,
-          id: cardId,
-          title: (patch.title ?? existing.title).trim() || existing.title,
-          updatedAt: new Date().toISOString(),
-          isInferred: false,
-        });
-        applySharedTaskRecord(updated);
-      } catch (error) {
-        dispatch({ type: "upsert", card: existing });
-        setSharedTasksError(
-          error instanceof Error
-            ? error.message
-            : "Failed to update task in shared store.",
-        );
-      }
+      const requestedText = textAction === "save" ? textDraftRef.current.get(key) : undefined;
+      if (textAction === "save" && !requestedText) return;
+      const setWriteError = native ? setGatewayTasksError : setSharedTasksError;
+      await queueTaskWrite(key, async () => {
+        const change: Partial<TaskBoardCard> = textAction === "save" ? {} : { ...patch };
+        const currentText = textDraftRef.current.get(key);
+        if (textAction === "save") {
+          for (const field of TASK_TEXT_FIELDS) {
+            const requested = requestedText?.[field];
+            // Each keystroke has a distinct revision. A late save for one field
+            // cannot pull a newer draft into an older request or acknowledge it.
+            if (patch[field] !== undefined && requested && requested === currentText?.[field]) {
+              change[field] = requested.value;
+            }
+          }
+          if (Object.keys(change).length === 0) return;
+        }
+        if (change.title !== undefined && !change.title.trim()) {
+          setWriteError("Task title is required. The draft is still available.");
+          return;
+        }
+        try {
+          if (existing.isInferred) {
+            dispatch({ type: "update", cardId, patch: change });
+          } else if (native) {
+            if (status !== "connected" || nativeBoardRef.current?.gatewayUrl !== gatewayUrl ||
+              !client.getLastHello()?.features?.methods?.includes("tasks.update")) {
+              throw new Error("This Hermes connection cannot update native Kanban tasks.");
+            }
+            const nativePatch: GatewayTaskUpdateInput = {
+              ...(change.title === undefined ? {} : { title: change.title }),
+              ...(change.description === undefined ? {} : { description: change.description }),
+              ...(change.status === undefined ? {} : { status: change.status }),
+              ...(change.assignedAgentId === undefined ? {} : { assignedAgentId: change.assignedAgentId }),
+              ...(change.isArchived === undefined ? {} : { archived: change.isArchived }),
+            };
+            if (Object.keys(nativePatch).length === 0) throw new Error("Hermes does not support editing these Kanban fields.");
+            const updated = await updateGatewayTask(client, cardId, nativePatch);
+            if (nativeBoardRef.current?.gatewayUrl !== gatewayUrl || updated?.id !== cardId) {
+              throw new Error("Hermes did not confirm the requested Kanban update.");
+            }
+            applyGatewayTaskRecord(updated);
+          } else {
+            const updated = await patchSharedTaskRecord({ ...change, id: cardId, isInferred: false });
+            if (updated?.id !== cardId) throw new Error("The task store did not confirm the requested update.");
+            applySharedTaskRecord(updated);
+          }
+          const remaining = { ...textDraftRef.current.get(key) };
+          for (const field of TASK_TEXT_FIELDS) {
+            if (change[field] !== undefined && remaining[field] === requestedText?.[field]) delete remaining[field];
+          }
+          if (requestedText) publishDraft(key, remaining);
+          setWriteError(null);
+        } catch (error) {
+          setWriteError(error instanceof Error ? error.message : "Unable to save task changes.");
+        }
+      });
     },
-    [applySharedTaskRecord, persistKanbanCardPatch],
+    [applyGatewayTaskRecord, applySharedTaskRecord, client, gatewayUrl, publishDraft, queueTaskWrite, status],
   );
 
   const moveCard = useCallback(
-    async (cardId: string, nextStatus: TaskBoardStatus) => {
-      const existing =
-        stateRef.current.cards.find((card) => card.id === cardId) ?? null;
-      dispatch({ type: "move", cardId, status: nextStatus });
-      if (!existing || existing.isInferred) return;
-      if (isKanbanManagedTaskId(cardId)) {
-        await persistKanbanCardPatch(cardId, { status: nextStatus }, existing);
-        return;
-      }
-      try {
-        const updated = await upsertSharedTaskRecord({
-          ...existing,
-          id: cardId,
-          title: existing.title,
-          status: nextStatus,
-          updatedAt: new Date().toISOString(),
-          isInferred: false,
-        });
-        applySharedTaskRecord(updated);
-      } catch (error) {
-        dispatch({ type: "upsert", card: existing });
-        setSharedTasksError(
-          error instanceof Error
-            ? error.message
-            : "Failed to move task in shared store.",
-        );
-      }
-    },
-    [applySharedTaskRecord, persistKanbanCardPatch],
+    (cardId: string, nextStatus: TaskBoardStatus) => updateCard(cardId, { status: nextStatus }),
+    [updateCard],
   );
 
   const removeCard = useCallback(
     async (cardId: string) => {
-      const existing =
-        stateRef.current.cards.find((card) => card.id === cardId) ?? null;
+      const existing = stateRef.current.cards.find((card) => card.id === cardId);
       if (!existing) return;
-      if (existing.isInferred) {
-        dispatch({
-          type: "update",
-          cardId,
-          patch: {
-            isArchived: true,
-            updatedAt: new Date().toISOString(),
-          },
-        });
-        return;
-      }
-      if (isKanbanManagedTaskId(cardId)) {
-        if (status !== "connected" || !client.getLastHello()?.features?.methods?.includes("tasks.delete")) {
-          setGatewayTasksError("This Hermes connection cannot delete native Kanban tasks.");
-          return;
+      const native = isKanbanManagedTaskId(cardId);
+      const key = native ? `${gatewayUrl}\n${cardId}` : cardId;
+      await queueTaskWrite(key, async () => {
+        if (existing.isInferred) {
+          dispatch({ type: "update", cardId, patch: { isArchived: true, updatedAt: new Date().toISOString() } });
+        } else if (native) {
+          if (status !== "connected" || nativeBoardRef.current?.gatewayUrl !== gatewayUrl ||
+            !client.getLastHello()?.features?.methods?.includes("tasks.delete")) {
+            setGatewayTasksError("This Hermes connection cannot delete native Kanban tasks.");
+            return;
+          }
+          try {
+            const result = await deleteGatewayTask(client, cardId);
+            if (result?.ok !== true || result.removed !== true || nativeBoardRef.current?.gatewayUrl !== gatewayUrl) {
+              throw new Error("Hermes did not confirm the task deletion.");
+            }
+            dispatch({ type: "remove", cardId });
+            setGatewayTasksError(null);
+          } catch (error) {
+            setGatewayTasksError(error instanceof Error ? error.message : "Unable to delete the Hermes Kanban task.");
+            return;
+          }
+        } else {
+          try {
+            applySharedTaskRecord(await archiveSharedTaskRecord(cardId));
+            setSharedTasksError(null);
+          } catch (error) {
+            setSharedTasksError(error instanceof Error ? error.message : "Failed to archive task in shared store.");
+            return;
+          }
         }
-        nativeRevisionRef.current += 1;
-        setGatewayTasksError(null);
-        try {
-          const result = await deleteGatewayTask(client, cardId);
-          if (result?.ok !== true || result.removed !== true) throw new Error("Hermes did not confirm the task deletion.");
-          dispatch({ type: "remove", cardId });
-        } catch (error) {
-          setGatewayTasksError(error instanceof Error ? error.message : "Unable to delete the Hermes Kanban task.");
-        } finally {
-          nativeRevisionRef.current += 1;
-        }
-        return;
-      }
-      dispatch({ type: "update", cardId, patch: { isArchived: true } });
-      try {
-        const archived = await archiveSharedTaskRecord(cardId);
-        applySharedTaskRecord(archived);
-      } catch (error) {
-        dispatch({ type: "upsert", card: existing });
-        setSharedTasksError(
-          error instanceof Error
-            ? error.message
-            : "Failed to archive task in shared store.",
-        );
-      }
+        publishDraft(key, {});
+      });
     },
-    [applySharedTaskRecord, client, status],
+    [applySharedTaskRecord, client, gatewayUrl, publishDraft, queueTaskWrite, status],
   );
 
   const lastDedupeSnapshotRef = useRef<string | null>(null);
@@ -1518,9 +1519,16 @@ export const useTaskBoardController = ({
     [agents, archiveMatchingInferredCards, persistLiveSessionTask, updateCard],
   );
 
-  const selectedCard = state.selectedCardId
+  const selected = state.selectedCardId
     ? (state.cards.find((card) => card.id === state.selectedCardId) ?? null)
     : null;
+  const draftKey = selected && isKanbanManagedTaskId(selected.id) ? `${gatewayUrl}\n${selected.id}` : selected?.id;
+  const selectedText = draftKey ? textDrafts.get(draftKey) : undefined;
+  const selectedCard = selected && selectedText ? {
+    ...selected,
+    title: selectedText.title?.value ?? selected.title,
+    description: selectedText.description?.value ?? selected.description,
+  } : selected;
 
   const cardsByStatus = useMemo(() => {
     const grouped = {

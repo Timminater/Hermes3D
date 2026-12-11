@@ -82,14 +82,14 @@ const normalizeTaskRecord = (value: unknown): SharedTaskRecord | null => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const id = trimString(record.id);
-  const title = trimString(record.title);
+  const title = typeof record.title === "string" && record.title.trim() ? record.title : "";
   const createdAt = trimString(record.createdAt);
   const updatedAt = trimString(record.updatedAt);
   if (!id || !title || !createdAt || !updatedAt) return null;
   return {
     id,
     title,
-    description: trimString(record.description),
+    description: typeof record.description === "string" ? record.description : "",
     status: normalizeTaskBoardStatus(record.status) ?? "inbox",
     source: isTaskBoardSource(record.source) ? record.source : "hermes3d_manual",
     sourceEventId: trimString(record.sourceEventId) || null,
@@ -235,11 +235,11 @@ const appendHistory = (
 
 export const listSharedTasks = (): SharedTaskRecord[] => readStore().tasks;
 
-export const upsertSharedTask = (
-  task: Partial<SharedTaskRecord> & Pick<SharedTaskRecord, "id" | "title">
+const writeSharedTask = (
+  store: ReturnType<typeof readStore>,
+  existing: SharedTaskRecord | null,
+  task: Partial<SharedTaskRecord> & Pick<SharedTaskRecord, "id">,
 ): SharedTaskRecord => {
-  const store = readStore();
-  const existing = store.tasks.find((entry) => entry.id === task.id) ?? null;
   const nowIso = task.updatedAt?.trim() || new Date().toISOString();
   const rawStatus = task.status ?? existing?.status ?? "inbox";
   const rawSource = (task.source as TaskBoardSource | undefined) ?? existing?.source ?? "hermes3d_manual";
@@ -249,12 +249,12 @@ export const upsertSharedTask = (
 
   const next: SharedTaskRecord = {
     id: task.id.trim(),
-    title: truncateField(task.title.trim() || existing?.title || "Untitled task", MAX_TITLE_LENGTH),
-    description: truncateField(task.description?.trim() ?? existing?.description ?? "", MAX_DESCRIPTION_LENGTH),
+    title: truncateField(task.title?.trim() ? task.title : existing?.title ?? "Untitled task", MAX_TITLE_LENGTH),
+    description: truncateField(task.description ?? existing?.description ?? "", MAX_DESCRIPTION_LENGTH),
     status: normalizeTaskBoardStatus(rawStatus) ?? "inbox",
     source: isTaskBoardSource(rawSource) ? rawSource : "hermes3d_manual",
     sourceEventId: task.sourceEventId ?? existing?.sourceEventId ?? null,
-    assignedAgentId: task.assignedAgentId ?? existing?.assignedAgentId ?? null,
+    assignedAgentId: task.assignedAgentId === undefined ? existing?.assignedAgentId ?? null : task.assignedAgentId,
     createdAt: task.createdAt?.trim() || existing?.createdAt || nowIso,
     updatedAt: nowIso,
     playbookJobId: task.playbookJobId ?? existing?.playbookJobId ?? null,
@@ -293,6 +293,22 @@ export const upsertSharedTask = (
   store.updatedAt = nowIso;
   writeStore(store);
   return next;
+};
+
+export const upsertSharedTask = (
+  task: Partial<SharedTaskRecord> & Pick<SharedTaskRecord, "id" | "title">,
+): SharedTaskRecord => {
+  const store = readStore();
+  const existing = store.tasks.find((entry) => entry.id === task.id.trim()) ?? null;
+  return writeSharedTask(store, existing, task);
+};
+
+export const patchSharedTask = (
+  task: Partial<SharedTaskRecord> & Pick<SharedTaskRecord, "id">,
+): SharedTaskRecord | null => {
+  const store = readStore();
+  const existing = store.tasks.find((entry) => entry.id === task.id.trim());
+  return existing ? writeSharedTask(store, existing, task) : null;
 };
 
 export const archiveSharedTask = (taskId: string): SharedTaskRecord | null => {

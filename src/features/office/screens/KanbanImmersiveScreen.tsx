@@ -6,7 +6,7 @@ import { isCompositionKey } from "@/lib/isTypingTarget";
 
 import type { AgentState } from "@/features/agents/state/store";
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
-import type { TaskBoardCard, TaskBoardStatus } from "@/features/office/tasks/types";
+import type { TaskBoardCard, TaskBoardStatus, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { CronJobSummary } from "@/lib/cron/types";
 
 export function KanbanImmersiveScreen({
@@ -37,7 +37,7 @@ export function KanbanImmersiveScreen({
   onCreateCard: () => void;
   onMoveCard: (cardId: string, status: TaskBoardStatus) => void;
   onSelectCard: (cardId: string | null) => void;
-  onUpdateCard: (cardId: string, patch: Partial<TaskBoardCard>) => void;
+  onUpdateCard: UpdateTaskBoardCard;
   onDeleteCard: (cardId: string) => void;
   onRefreshCronJobs: () => void;
   onClose: () => void;

@@ -128,11 +128,12 @@ export const updateGatewayTask = async (
 ): Promise<GatewayTaskRecord> => {
   const taskId = trimOrUndefined(id);
   if (!taskId) throw new Error("Task id is required.");
+  if (patch.title !== undefined && !patch.title.trim()) throw new Error("Task title is required.");
   return client.call<GatewayTaskRecord>("tasks.update", {
     id: taskId,
-    ...(patch.title !== undefined ? { title: trimOrUndefined(patch.title) ?? "" } : {}),
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.description !== undefined
-      ? { description: trimOrUndefined(patch.description) ?? "" }
+      ? { description: patch.description }
       : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(patch.assignedAgentId !== undefined ? { assignedAgentId: patch.assignedAgentId } : {}),

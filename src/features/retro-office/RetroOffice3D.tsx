@@ -30,6 +30,7 @@ import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
+import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -59,6 +60,7 @@ import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
 import type {
   TaskBoardCard,
   TaskBoardStatus,
+  UpdateTaskBoardCard,
 } from "@/features/office/tasks/types";
 import { extractSpeechImage } from "@/lib/text/speech-image";
 import { MonitorImmersiveContent as MonitorImmersiveOverlay } from "@/features/retro-office/overlays/MonitorImmersiveContent";
@@ -2789,10 +2791,7 @@ export function RetroOffice3D({
   onTaskBoardCreateCard?: () => void;
   onTaskBoardMoveCard?: (cardId: string, status: TaskBoardStatus) => void;
   onTaskBoardSelectCard?: (cardId: string | null) => void;
-  onTaskBoardUpdateCard?: (
-    cardId: string,
-    patch: Partial<TaskBoardCard>,
-  ) => void;
+  onTaskBoardUpdateCard?: UpdateTaskBoardCard;
   onTaskBoardDeleteCard?: (cardId: string) => void;
   onTaskBoardRefreshCronJobs?: () => void;
 }) {
@@ -5529,6 +5528,7 @@ export function RetroOffice3D({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (shouldIgnoreOfficeShortcut(e)) return;
       if (e.key === "Escape") {
         if (githubImmersive) {
           e.preventDefault();
@@ -5572,15 +5572,8 @@ export function RetroOffice3D({
         }
       }
       if ((e.key === "Delete" || e.key === "Backspace") && selectedUid) {
-        if (document.activeElement?.tagName === "INPUT") return;
         e.preventDefault();
         handleDelete();
-      }
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      ) {
-        return;
       }
       if (selectedUid) {
         if (e.key === "ArrowLeft") {
@@ -5631,26 +5624,27 @@ export function RetroOffice3D({
   ]);
 
   useEffect(() => {
+    const release = () => {
+      setSpaceDown(false);
+      setSpaceDragging(false);
+    };
     const onDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      )
-        return;
+      if (e.code !== "Space" || shouldIgnoreOfficeShortcut(e) || e.altKey || e.ctrlKey || e.metaKey ||
+        e.composedPath().some((target) => target instanceof HTMLElement &&
+          target.matches("button, a[href], [role='button'], [role='tab'], [role='switch']"))) return;
       e.preventDefault();
       setSpaceDown(true);
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      setSpaceDown(false);
-      setSpaceDragging(false);
+      if (e.code === "Space") release();
     };
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", release);
     return () => {
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", release);
     };
   }, []);
 

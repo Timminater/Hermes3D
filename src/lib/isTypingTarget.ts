@@ -5,10 +5,10 @@ export function isCompositionKey(event: KeyboardEvent): boolean {
 
 export function shouldIgnoreOfficeShortcut(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || isCompositionKey(event)) return true;
-  return event.composedPath().some((target) =>
-    target instanceof HTMLElement && (
-      target.isContentEditable ||
-      target.matches("input, textarea, select, [role='textbox']")
-    ),
-  );
+  const targets = event.composedPath().filter((target): target is HTMLElement => target instanceof HTMLElement);
+  if (targets.some((target) => target.matches("input, textarea, select, [role='textbox']"))) return true;
+  if (targets[0]?.isContentEditable) return true;
+  // Retain the nearest explicit setting, including contenteditable="false".
+  const editable = targets.find((target) => target.hasAttribute("contenteditable"))?.getAttribute("contenteditable");
+  return editable === "" || editable === "true" || editable === "plaintext-only";
 }

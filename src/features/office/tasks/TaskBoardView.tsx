@@ -21,7 +21,7 @@ import {
 
 import type { AgentState } from "@/features/agents/state/store";
 import type { CronJobSummary } from "@/lib/cron/types";
-import type { TaskBoardCard, TaskBoardStatus } from "@/features/office/tasks/types";
+import type { TaskBoardCard, TaskBoardStatus, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 
 const STATUS_ORDER: TaskBoardStatus[] = [
   "inbox",
@@ -203,7 +203,7 @@ export function TaskBoardView({
   onCreateCard: () => void;
   onMoveCard: (cardId: string, status: TaskBoardStatus) => void;
   onSelectCard: (cardId: string | null) => void;
-  onUpdateCard: (cardId: string, patch: Partial<TaskBoardCard>) => void;
+  onUpdateCard: UpdateTaskBoardCard;
   onDeleteCard: (cardId: string) => void;
   onRefreshCronJobs: () => void;
 }) {
@@ -472,8 +472,10 @@ export function TaskBoardView({
                 </span>
                 <input
                   value={selectedCard.title}
+                  maxLength={500}
+                  onBlur={() => onUpdateCard(selectedCard.id, { title: selectedCard.title }, "save")}
                   onChange={(event) =>
-                    onUpdateCard(selectedCard.id, { title: event.target.value })
+                    onUpdateCard(selectedCard.id, { title: event.target.value }, "draft")
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 />
@@ -486,12 +488,25 @@ export function TaskBoardView({
                 <textarea
                   rows={4}
                   value={selectedCard.description}
+                  maxLength={5000}
+                  onBlur={() => onUpdateCard(selectedCard.id, { description: selectedCard.description }, "save")}
                   onChange={(event) =>
-                    onUpdateCard(selectedCard.id, { description: event.target.value })
+                    onUpdateCard(selectedCard.id, { description: event.target.value }, "draft")
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 />
               </label>
+
+              <button
+                type="button"
+                className="ui-btn-secondary px-3 py-2 text-xs"
+                onClick={() => onUpdateCard(selectedCard.id, {
+                  title: selectedCard.title,
+                  description: selectedCard.description,
+                }, "save")}
+              >
+                Save task text
+              </button>
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
