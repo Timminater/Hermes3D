@@ -1,26 +1,157 @@
 # Integration validation
 
-## Baseline
+The observations below identify the source revision tested. Native upstream checks and Studio browser or bridge checks exercise different parts of the connection. The [package register](fork-consolidation-status.json) tracks remaining validation per package.
 
-The separate clean worktree at `beb76292747b816ef317aa6f9a3992e0014f81d9` used Node 24.22.3, npm 11.19.1, the committed lockfile and Vitest 4.0.18 on Linux. Tests used local fixtures. Upstream contract inspection used the Hermes Agent source at `9c2fd4d5c0dd36e9c31ede2bb1bae7f05b1bb132`.
+## Final integrated checkpoint
 
-| Command | Baseline result |
+| Check | Result |
 | --- | --- |
-| `npm ci --cache /workspace/work/npm-cache --no-audit --no-fund` | Installed 643 packages. |
-| `npm run typecheck` | Passed. |
-| `npm run lint` | Passed with 9 warnings. |
-| `npm run test -- --run --maxWorkers=3` | 1,222 passed, 2 failed across 184 files. The original include pattern collects only `.test.ts`. |
-| `npm run build` | Failed while fetching Bebas Neue, IBM Plex Mono and IBM Plex Sans from Google Fonts. |
+| Integrated production sources `d97a93aa8da08fde0e12048e7243fa3d7df06a6a` | GitHub CI passed the lockfile install, lint (0 errors, 9 warnings), typecheck, **1,341/1,341 tests in 204/204 files**, production build and dev-server smoke. The native bridge and plugin sources are byte-identical to the live-tested revision `ad2e1d5`. [CI run](https://github.com/Timminater/Hermes3D/actions/runs/48838398422) |
+| Clean Node 22.22.1, npm 11.19.1, Linux amd64 | At `b710133a717ca7b0c730dec91c3bd34b4be8e79d`, the local production build generated 32/32 pages and its build ID matched the source SHA. The dev smoke passed sign-in, health, gateway and HMR routing. `npm run test -- --run --maxWorkers=2` passed **1,338/1,338 tests in 203/203 files**, including TSX. The GitHub checks job also passed lockfile install, lint (0 errors, 9 warnings), typecheck, full Vitest, production build and dev-server smoke. [CI run](https://github.com/Timminater/Hermes3D/actions/runs/48835618211) |
+| Final Chromium suite | All **20/20 tests passed** in 3.9 minutes on a clean archive of `d97a93a`. One worker ran all 12 spec files with `HERMES3D_E2E_GATEWAY=1`. The real 3D canvas identity case took 46.9 seconds. The added onboarding case exercised two conflicts, explicit local return and confirmed retry. |
+| Earlier Chromium checkpoint | All **19/19 tests in 12 spec files** passed with one worker in 3.7 minutes, including both opt-in Kanban cases. The run used the `1e85d90` browser specs, a dedicated loopback Studio, headless system Chromium with SwiftShader, the native WebSocket fixture and a silent local WAV. No cases were skipped. |
+| Local Docker image at `8e3516542bdd99e132b3d575aad67376869d7791` | Production build generated 32/32 pages. Node 22.22.1 ran as UID 1000 with production modules, no Git executable, no .git and no TypeScript dev package. Both starts reported the injected SHA, including authenticated health and its response header. The sibling adapter received Studio’s authenticated WebSocket connections before and after restart. |
+| Docker volume and replay | A protected write stored empty furniture and completed onboarding at global/furniture revision 1. A stale write returned 409. Both values and revisions survived Studio restart. Killing the standalone adapter with SIGKILL and replacing it on the same volume restored the profile, role file, two chat messages and completed run receipt. Reposting the same submission produced **one upstream request total**. Conflicting reuse was rejected. |
+| Generic defaults | At `7b6a9e5`, 21 settings tests and typecheck passed after sharing the generic office title across the defaults and editor. Existing saved titles survive normalization. The mobile screenshot was taken on this revision after using the connection controls. GitHub CI on this production revision passed lint, typecheck, 1,338/1,338 tests, build and dev-server smoke. [CI run](https://github.com/Timminater/Hermes3D/actions/runs/48836410928) |
 
-The semantic color guard found raw hue classes in the existing UI. The local media symlink test attempted to create a fixture in the account's real home directory. The environment denied directory creation before the assertion ran.
+The full run at `8e35165` found two old assertions for trimming and immediately committing a task title. The corrected tests distinguish a raw draft from a confirmed save, check whitespace through the bridge and validate the other card actions. An initial local Docker smoke exhausted space while creating a container under the VFS storage driver. The measured smoke above used the same built image after freeing temporary build cache. npm reported two moderate, five high and two critical advisories during installation of the pinned production dependencies. Their reachability was not assessed here.
 
-## Manual native smoke test
+![Mobile 2D office with the runtime offline and connection settings available](images/fork-consolidation-mobile.png)
 
-Use two disposable profiles and an isolated office. Select a local test model. Verify the backend session history from a second client after each step.
+The [draft PR](https://github.com/Timminater/Hermes3D/pull/1) records the exact final documentation commit, its GitHub checks and its matching production image smoke.
 
-1. Open a session for each profile and send distinguishable messages. Reload the office and resume each stored session. Check that the other profile's transcript and model selection stay independent.
-2. Select a model with a slash or colon in its name. Force a rejected model update and confirm the last acknowledged selection is still displayed.
-3. Trigger a harmless approval in each session. Exercise allow once, allow always and deny. Disconnect while a decision is pending. Reconnect, cancel the request on the backend, then check that a late decision cannot affect a new request.
-4. Create a test task and interrupt the response. Retry with the same request identity and count backend tasks. Start an external worker and reconnect during output. Check run continuity and native task status after the chat completes.
-5. On one test profile create a disabled cron job, verify its owner from the other profile and remove it from its owning profile. Test execution only with a local, harmless job.
-6. Write an allowed file to one disposable profile, reopen it in a fresh session and compare its content. Disable a test skill and inspect the active prompt. Verify the other profile's files and skill choices remain independent.
+## Clean baseline and checkpoints
+
+The clean baseline was `beb76292747b816ef317aa6f9a3992e0014f81d9` on Linux with Node 24.22.3, npm 11.19.1, the committed lockfile and Vitest 4.0.18. Use a detached checkout to repeat historical checks.
+
+| Revision | Command or check | Observed result |
+| --- | --- | --- |
+| `beb7629` | `npm ci --no-audit --no-fund`, `npm run typecheck`, `npm run lint` | Installed 643 packages. Typecheck passed. Lint passed with 9 warnings. |
+| `beb7629` | `npm run test -- --run --maxWorkers=3` | 1,222 passed, 2 failed across 184 files. The semantic color guard found raw hue classes. The media symlink fixture was blocked while creating a directory in the real account home. The original include pattern collects only .ts tests. |
+| `beb7629` | `npm run build` | Failed fetching Bebas Neue, IBM Plex Mono and IBM Plex Sans from Google Fonts. |
+| `8c901a6` | Typecheck, lint, combined office and reconnect commands below | Typecheck passed. Lint passed with 9 warnings. Combined office suite 102 tests in 15 files. Reconnect suite 6 tests in 3 files. |
+| `18e1c4a` | `npm run typecheck`, `npm run lint`, `npm run test -- --run --maxWorkers=3` | Typecheck passed. Lint passed with 9 warnings. 1,252 passed, 1 failed across 189 files. The remaining media failure passed in a diagnostic run with a temporary home. The semantic color guard and collected avatar .tsx test passed. |
+| `18e1c4a` | Production image build using Node 22.22.1 slim | Built Next 16.1.7 with local fonts and generated 31/31 pages. A later image with the ownership fix in `a242670` passed the container smoke below while carrying `18e1c4a` as its injected build ID. |
+| `cd69732` | `npm run e2e -- --workers=1 tests/e2e/studio-login.spec.ts` | Chromium login regression passed. The mobile browser fixture separately rejected a wrong credential and reached authenticated health with an HttpOnly session. |
+| `5090718` | `npm run test -- --run tests/unit/hermesNativeOfficeOperations.test.ts tests/unit/hermesAgentBridge.test.ts tests/unit/taskBoardController.test.ts` | 59 tests passed in 3 files. |
+| `c96a92c` | `npm run typecheck` and `npm run test -- --run --maxWorkers=3` | Typecheck passed. 1,299 passed, 1 failed across 196 files. Media fixture passed after isolating its home. Standalone provider selection still failed its runtime test. |
+| `2e61ff9` | Native auth, proxy and state command below, typecheck and lint | 165 tests passed across 12 files. Typecheck and lint passed. Live socket and plugin results are below. |
+| `bedd9cc` | `npm run typecheck` and `npm run test -- --run --maxWorkers=3` | Typecheck passed. All 1,332 tests passed in 201 files. This checkpoint includes standalone provider selection, migration, model confirmation and retry fixes. |
+
+```bash
+# Combined office state and native write guards at 8c901a6
+npm run test -- --run --maxWorkers=3 \
+  tests/unit/kanbanTelemetryNativeWrites.test.ts tests/unit/taskBoardController.test.ts \
+  tests/unit/taskBoardView.test.ts tests/unit/taskGatewayClient.test.ts \
+  tests/unit/hermesAgentKanban.test.ts tests/unit/officeTriggerRenderLoop.test.ts \
+  tests/unit/officeTriggerStateIdentity.test.ts tests/unit/officeEventTriggers.test.ts \
+  tests/unit/gameLoopTiming.test.ts tests/unit/pixelOfficeInputs.test.ts \
+  tests/unit/pixelOfficeSim.test.ts tests/unit/officeRenderMode.test.ts \
+  tests/unit/colorSemantics.test.ts tests/unit/colorSemanticsGuard.test.ts \
+  tests/unit/runtimeAgentEventWorkflow.test.ts
+npm run test -- --run --maxWorkers=2 tests/unit/gatewayBrowserClient.test.ts \
+  tests/unit/gatewayClient.reconnect-recovery.test.ts tests/unit/agentFleetHydration.test.ts
+
+# Verify TSX collection at 18e1c4a or later
+npm run test -- list tests/unit/agentAvatarCreatorModal.test.tsx --filesOnly --maxWorkers 3
+
+# Native auth and office regressions at 2e61ff9
+npm run test -- --run tests/unit/hermesAgentBridge.test.ts \
+  tests/unit/officeSpeechSubscriber.test.ts tests/unit/hermesNativeCapabilityDeadline.test.ts \
+  tests/unit/gatewayProxy.test.ts tests/unit/hermes3doctor.test.ts \
+  tests/unit/upstreamUrlDiagnostics.test.ts tests/unit/hermesNativeOfficeOperations.test.ts \
+  tests/unit/officeTriggerRenderLoop.test.ts tests/unit/officeTriggerStateIdentity.test.ts \
+  tests/unit/kanbanTelemetryNativeWrites.test.ts tests/unit/taskBoardController.test.ts \
+  tests/unit/gatewayRuntimeEventHandler.agent.test.ts
+```
+
+The combined office suite reproduced the old render loop as a control and passed the corrected busy-agent, replay and native-write regressions. A loopback-gateway mobile Chromium fixture opened and closed the 2D Kanban board, restored focus and persisted 3D selection. At that checkpoint both repository pixel-office browser tests failed visibility assertions, and the 3D mock stopped before demonstrating continuity through a roster change. An earlier retry passed the invalid-route redirect while the connection-settings voice test failed. Later Chromium coverage is recorded below.
+
+Plugin catalog validation with the pinned Hermes CLI confirmed the office hook capability matches actual registration and the catalog reported the plugin ready for host isolation. Runtime tests used the in-process plugin mode. A separate run through actual Hermes discovery at `2e61ff9` enabled the plugin and registered three hooks. The catalog emits an existing warning for its private active-profile lookup import. Repeat with `hermes plugins validate ./plugins/hermes3d-office-bridge --json` from the repository root.
+
+## Live native Hermes Agent evidence
+
+The upstream check used unmodified NousResearch/hermes-agent commit `9c2fd4d5c0dd36e9c31ede2bb1bae7f05b1bb132`, Linux x86_64, CPython 3.14.10 and the locked `web` extra. Every service used disposable homes, unprivileged loopback listeners and synthetic authentication. Model turns used a deterministic local OpenAI-compatible test endpoint. The no-agent cron job printed a fixed marker locally. There were no real provider requests or external deliveries.
+
+| Area | Observed result |
+| --- | --- |
+| Session and model contracts | Legacy uses distinct stored/runtime IDs and the older create contract. Canonical direct and relayed gateways advertise durable admission and replay, support revision/generation and profile-scoped resumes, and exclude zero-message sessions from their stored picker. Native fixture restored two isolated sessions after gateway restart and rejected wrong-profile resumes. A local fixture accepted an alternate qualified model, read it back and preserved the effective selection across reset and restart. An earlier credential-free probe returned an empty provider catalog and rejected an invalid model. |
+| Native approvals and reset | Native turns returned real decision receipts for allow-once, allow-always and deny in disposable probes. A follow-up in the same profile did not park another prompt after allow-always. Deny was confirmed separately in a fresh profile. A separate integrated bridge check delivered a pending approval from the correct session, recovered it on reconnect, acknowledged allow-once and received the final output. Bridge reset reconnected to the empty reset transcript. Provider-independent tests exercise policy, timeout, cancellation and late events. |
+| Native cron at `5090718` | The integrated bridge refused cross-profile update, run and remove, produced one actual no-agent output with zero tokens, and replayed the same add and run receipt after restarting the bridge process. Readback showed one run and no output in the sibling profile. The upstream REST API had previously fallen back to another profile when a supplied ID was absent in the addressed profile. The integrated bridge now verifies ownership explicitly. |
+| Native profile files | The bundled extension handled authenticated write/readback in two named profiles, including creating a missing nested regular file. It refused unsupported names, invalid or oversized content and linked paths. Sentinels and an untouched profile stayed unchanged. Earlier upstream generic SOUL routes followed links and are unsuitable for confined writes. |
+| Native skill prompt | With two named profiles and a deterministic loopback provider, the bridge toggled a target skill and reset its session before a fresh turn. Captured requests showed the target skill and description omitted after disabling; the control profile still contained its own skill description. The test did not invoke skill tools or remove content already present in an existing transcript. |
+| Native socket authentication at `2e61ff9` | The committed RPC client and Hermes3Doctor reached `gateway.ready` on loopback Webapp, gated Webapp and gated `serve`. A nominally valid token could not mint a ticket on ungated `serve`, the expected compatibility boundary. Missing/wrong credentials were rejected. Ticket reuse failed and chat tickets were refused on event channels. The committed Python publisher and Node subscriber passed a frame on both gated modes. |
+
+### Ticketed integration at `ad2e1d5d9a17f464b11777a221a3794c6aab7252`
+
+The live test used an unmodified `git archive` of Hermes3D with Node 24.22.3, the same native revision, two named profiles and a deterministic loopback model. The real canonical Webapp issued distinct one-use subprotocol tickets for independent bridge connections. The wire observer confirmed the deployment credential was sent in the ticket POST header, refused with the wrong credential and absent from upgrade URLs. The new connection restored the exact parked native approval and settled allow-once, then received the final chat response. The terminal fixture was deliberately blocked; the result establishes approval settlement and message recovery.
+
+The same ticketed bridge checked profile inventories, exact file write/readback and unchanged sibling data. The confined plugin rejected a linked path. Disabling a named-profile skill preserved sibling eligibility. The real backend confirmed a scoped alternate model, the captured model request used it, and chat appeared in native history. Scoped cron add/list/update/remove, wrong-profile run refusal and one local no-agent execution under repeated operation keys passed. A separate clean Kanban-only run produced one scoped triage ID under concurrent identical create keys, confirmed update and deletion in the archived-inclusive view, and sent zero model requests.
+
+### Office browser and storage checkpoints
+
+A Chromium run with a loopback mocked native gateway observed the same original 3D canvas DOM element after a roster grew from one agent to two, while reconnecting and after reconnect. The mobile browser case navigated the office, settings and the Kanban desk while connecting and offline, with raw draft entry, saving on blur, focus restoration and capability gating. Both 2D pixel specs, the offline settings route and fleet/header scenarios passed in the same 12-case run. The voice setting case initially failed its post-reload selector, then passed after fixture synchronization in isolation. The browser regression cases and fixture updates are in `8e35165`. The builder browser probe also verified edit, undo, redo and a save/publish request after the lifecycle fix in `9cd7184`.
+
+The Kanban draft fixtures exercise an older acknowledgement and readback after newer typing, and preserving an unsaved description on failure. Shared layout fixtures exercise a deliberately empty layout, storage migration, request bounds and two tabs with an intervening onboarding save. The stale furniture save returned 409 and left desk assignments intact; the confirmed save then cleared the removed desk assignment. The furniture compare-and-save and deferred cleanup are in `ad2e1d5`.
+
+### Shared office conflict in Chromium
+
+Two same-origin tabs used the actual preferences and Studio settings endpoints on an isolated `b710133` checkout. Tab A had the real 3D editor and used the demo gateway. Tab B wrote to the preferences endpoint. A stale onboarding submission supplied revision 7 and received 409 with the newer desk position at revision 8. After B moved that desk again, a reset from A at furniture revision 8 received 409 at revision 9. Both the desk and its assignment survived. Choosing **Use saved layout** resolved the conflict without a write. The subsequent reset at revision 9 succeeded at revision 10, then the removed desk assignment was cleared.
+
+At `e00c74a` an independent Chromium check found that an old autosave could briefly write an earlier desk position after receiving a newer furniture revision from an onboarding conflict. `d97a93a` checks the current furniture both when scheduling and when firing a deferred save. The real two-tab retry then returned 409, kept the dialog usable, and returned 200 on the retry. The desk stayed at the other tab’s new position and the request log contained no unsolicited furniture write. The same browser run placed a chair and held two genuine server responses during a request to switch to 2D. Further rotations produced three confirmed writes at 0°, 15° and 30° (revisions 10 through 12). The renderer switched after 30° had been persisted and the existing desk assignment remained intact.
+
+### External turns and worker activity
+
+At `ad2e1d5` a second ticketed canonical JSON-RPC client started two independent turns against the same disposable Hermes server. Studio had attached to the first session and received a nonempty live delta and its final with the same run and session IDs. The other session completed without adding a chat message to that conversation. The native office plugin emitted its scoped speech preview and `office-activity` start/end over the gated event bus. The collector counted two local model requests and no tool calls. The real worker endpoint and Studio watcher also produced the expected scoped `kanban-activity` start and end from a seeded active-worker record. The test disabled dispatch. It exercised the watcher and lease without executing a worker process.
+
+## Repeat on a clean integrated checkout
+
+### Build and browser
+
+```bash
+npm ci --ignore-scripts
+npm run lint
+npm run typecheck
+npm run test -- --run --maxWorkers=3
+HERMES3D_BUILD_ID="$(git rev-parse HEAD)" npm run build
+npm run smoke:dev-server
+npx playwright install chromium
+HERMES3D_E2E_GATEWAY=1 npm run e2e -- --workers=1 --timeout=90000
+```
+
+The final browser run used a Playwright-managed loopback Studio with its own writable state, one Chromium worker, an 80-second test timeout, a 12-second assertion timeout and the Chromium flag `--enable-unsafe-swiftshader` for software rendering. The opt-in Kanban cases exercised the local shared store and explicit save/readback. The dedicated native fixture exercised the gateway path.
+
+For manual 3D verification use an isolated gateway with two agents and keep the original canvas element in the browser inspector. Disconnect and reconnect, then make the backend report a new roster and wait for that roster to appear. The canvas should remain the same element. Exercise explicit camera reset and WebGL loss recovery separately. On a narrow touch viewport check navigation, graphics/reduced-motion controls, full task dialog access, 2D desk focus restoration and exact selection for agents with similar names. Check offline preview labels and backend action gating during disconnect.
+
+For storage regressions, use the repository fixtures:
+
+```bash
+npm run test -- --run tests/unit/hermesGatewayAdapterPersistence.test.ts \
+  tests/unit/officeWorkspacePreferencesRoute.test.ts \
+  tests/unit/taskBoardTextDrafts.test.ts tests/unit/officeShortcuts.test.ts
+```
+
+The standalone fixture covers migration, concurrent acknowledged writes, abrupt process exit, corrupt-state quarantine, another writer, malformed or fragmented streams, approval acknowledgement and cancellation. The workspace fixture covers a deliberately empty layout, outdated revisions and old/corrupt layout data. These tests are separate from physical power-loss guarantees and cross-host volume behavior.
+
+### Disposable native integration
+
+1. Install the pinned upstream from a fresh checkout. For its headless test dependencies run `uv python install 3.14` and `uv sync --locked --extra web --no-dev --no-install-project --python 3.14`. Use a fresh `HERMES_HOME`, an independent Studio `HERMES_STATE_DIR`, two scratch native profiles and a throwaway deployment token. Configure the model to point to a local fixture or local model you control.
+2. Follow the [native setup](hermes-agent-tailscale.md) to start the real gateway and configure `HERMES3D_GATEWAY_ADAPTER_TYPE=hermes-agent`, the loopback gateway URL and its token. Run `npm run doctor -- --profile hermes-agent` before starting Studio. For canonical relay testing, keep the real foreground owner running and start `hermes serve --host 127.0.0.1 --port 49191 --skip-build` with that same scratch home and the configured public URL. Use a separate home and explicitly set `dashboard.sessions: legacy` for the older RPC dialect. The [native compatibility table](hermes-agent-tailscale.md#choose-a-native-listener) describes which listeners can mint tickets.
+3. Create and send distinct messages as both profiles. Reload, resume each from the saved picker, and confirm the other profile’s history and model selection remain independent. Choose a qualified local model with a slash or colon in its name, exercise a rejected update, then confirm the last acknowledged selection. For a real approval use a harmless fixture tool requiring approval and try allow once, allow always and deny. Disconnect while a request is pending, then verify replay and cancellation do not apply an old decision to the next request.
+4. Create two native Kanban tasks with the same title, close and reopen the board, then verify each native ID. Interrupt a write response and use the same request identity where the client supports it. Reconcile against native state before a new attempt when the result remains uncertain. Start an external worker and reconnect during output; check chat history and native task status independently.
+5. On one profile create a disabled cron job and confirm it is scoped to the owner. For execution use a paused, native no-agent job whose only action is printing a static marker. Trigger it through Studio, verify the marker readback in the owning profile and keep cleanup on that profile. Confirm the sibling cannot update, run or delete it.
+6. Install the [profile-files extension](fork-consolidation.md#native-profile-file-setup). Save an allowed file as one profile, reopen it and confirm the other profile stayed independent. Toggle a fixture skill, start a fresh turn and examine the local model request to verify its prompt selection. Shut down the exact scratch listeners you started.
+
+### Production container smoke
+
+```bash
+revision="$(git rev-parse HEAD)"
+docker build --build-arg HERMES3D_BUILD_ID="$revision" -t hermes3d:smoke .
+bash tests/integration/docker/smoke.sh hermes3d:smoke "$revision"
+```
+
+The [Docker smoke script](../tests/integration/docker/smoke.sh) uses the repo’s installed Node dependencies, fresh labeled volumes, ephemeral test credentials and a private bridge network with a local synthetic model and a sibling standalone adapter. It checks the project license in the runtime image, verifies acknowledgements and readback after restarts, then removes the test resources. The [production recipe](../README.md#container-deployment) describes the corresponding installation. Publish Studio only on host loopback. Provision unique test tokens for Studio and its upstream and allow only the sibling hostname. If using a private package registry certificate, pass it through the optional BuildKit `npm_ca` secret mount. After a successful local browser login, inspect `/api/health` for the expected `buildId` and `X-Hermes3D-Build` header. Verify the browser’s gateway WebSocket reaches the sibling. An unconfigured external adapter bind should refuse startup.
+
+Change a saved Studio preference, restart with the same volume and make a fresh login. Confirm the preference and build ID persist. Separately run the standalone process with `HERMES_ADAPTER_STATE_DIR=/app/state/standalone` on its own volume and confirm its roster, role file, history and model selection after restart. A test of Studio volume persistence does not establish standalone data persistence.
+
+The ownership-adjusted checkpoint image started as UID 1000, had no runtime Git or TypeScript dev package, rejected an external adapter bind without a token and passed the sibling WebSocket, build ID and Studio volume assertions across restart. The dependency installation in the checkpoint build reported 9 npm advisories for production and 25 for the full build dependency tree. Those logs did not establish reachability or whether the advisories were new.

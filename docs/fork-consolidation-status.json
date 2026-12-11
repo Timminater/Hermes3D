@@ -3,13 +3,14 @@
   "packages": [
     {
       "id": "R01",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "409e546166f634c7e8e1580b1ff872fbbfce24e3",
-        "8c901a693067c9ee1e7dd46aa414d031ccfcd194"
+        "8c901a693067c9ee1e7dd46aa414d031ccfcd194",
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
       ],
-      "remaining": "Verify that distinct native tasks sharing a title survive frontend recovery."
+      "remaining": ""
     },
     {
       "id": "R02",
@@ -18,40 +19,44 @@
       "implementationCommits": [
         "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
         "64a70029f8c40a5698938a349a6ae3226af2511b",
-        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
-      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
+      "remaining": "Actual ticketed bridge restored an allow-once approval after reconnect. A complete named-profile live matrix for always, deny, timeout and late cancellation remains outside that fixture."
     },
     {
       "id": "R03",
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "bfd03b2a172fc87ef6574e819732ed4108a4a550"
+        "bfd03b2a172fc87ef6574e819732ed4108a4a550",
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
       "remaining": ""
     },
     {
       "id": "R04",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
         "64a70029f8c40a5698938a349a6ae3226af2511b",
-        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
+        "5090718769cb60108e565650df06b14f2354c0be",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
-      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
+      "remaining": "Legacy sessions lack the canonical durable admission receipt."
     },
     {
       "id": "R05",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
-        "64a70029f8c40a5698938a349a6ae3226af2511b",
         "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
       ],
-      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
+      "remaining": ""
     },
     {
       "id": "R06",
@@ -61,115 +66,142 @@
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
         "2810e9db83c6546d5d122333ab34914767d950bf"
       ],
-      "remaining": "Integrated final suite and backend-specific smoke verification."
+      "remaining": "Real native worker endpoint and watcher passed with a seeded active-worker record and dispatch disabled. A complete independently executing worker process was outside this fixture."
     },
     {
       "id": "R07",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
-        "5a43b734e24be610c313c80503d36b8eded3e824"
+        "132fbaac729d0bcc3411d6dd741de1d3743e62ed",
+        "b477b8a75a9215c293ace934c36e611eea11db19"
       ],
-      "remaining": "Integrated final suite and backend-specific smoke verification."
+      "remaining": "One Studio bridge coalesces same-key creates and checks native records. Independent native writers can race across the upstream check and write."
     },
     {
       "id": "R08",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
         "8b586b16aa7d6cf8c1e09203841950a3af81b1fa",
         "449af6e72c74f514ead535b51a3125b4790f91aa"
       ],
-      "remaining": "Integrated final suite and backend-specific smoke verification."
+      "remaining": "Ownership is checked before mutation. Atomicity against an independent concurrent native profile migration is outside the upstream contract."
     },
     {
       "id": "R09",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "8ab86ba49b4995e636622c6424aa59537e96aec5",
         "3764625ae8c76c204530878dd646ff81f236fc67",
         "18e1c4a1ac36a637949800fedbb888f261c2529b",
-        "a242670f31da642e3e35db3cb7c02d835356b778"
+        "a242670f31da642e3e35db3cb7c02d835356b778",
+        "bedd9cc5838a61d84dffd67dc24deb4d9abbfa69",
+        "4d956efc742c2c6a7c1a1d20d0b4ed45d6abf95d",
+        "f48316308d1c636a16e3702b1c70186844e79599"
       ],
-      "remaining": "Validate container startup and restart on integrated HEAD."
+      "remaining": "Linux amd64 production image and private sibling containers were exercised. An external deployment was outside this smoke."
     },
     {
       "id": "R10",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "8cd4c1e63ece17cb6d30f89a63f674f032c6e0c2",
-        "8745d28a7bc5817067b6bc2b2feb46008cccb1a2"
+        "8745d28a7bc5817067b6bc2b2feb46008cccb1a2",
+        "36ab7603ec738501c0568464a9ca2aaa5c8e018c",
+        "f48316308d1c636a16e3702b1c70186844e79599"
       ],
-      "remaining": "Review follow-ups for legacy history aliases, model identity, retries and capability negotiation."
+      "remaining": "Adapter state and deduplication survived SIGKILL and container replacement on a local volume. Crash durability depends on storage that honors fsync and one writer per volume."
     },
     {
       "id": "R11",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
         "2e61ff91cee9bdded5575bbaab91bf4099824b2c"
       ],
-      "remaining": "Verify deployment settings precedence in doctor and final WebSocket routing smoke."
+      "remaining": ""
     },
     {
       "id": "R12",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "d0c2a9068fe698177759ad59ad78e35d49b11ebe",
         "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
         "cd69732557eeb675fc1444a8994597300004b3a7",
         "350bd7205c37d2b22a689e01aed54c3d056b64c0",
-        "2e61ff91cee9bdded5575bbaab91bf4099824b2c"
+        "2e61ff91cee9bdded5575bbaab91bf4099824b2c",
+        "bedd9cc5838a61d84dffd67dc24deb4d9abbfa69"
       ],
-      "remaining": "Final integrated native socket and browser checks. Legacy ungated serve cannot mint tickets."
+      "remaining": "Remote TLS reverse proxy deployments require the documented trusted ingress and public URL. Ungated native serve cannot mint tickets."
     },
     {
       "id": "R13",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "132fbaac729d0bcc3411d6dd741de1d3743e62ed",
+        "b477b8a75a9215c293ace934c36e611eea11db19",
+        "8e3516542bdd99e132b3d575aad67376869d7791",
+        "1e85d90793838f101cb2adf4dee007ea52d5117b",
+        "b710133a717ca7b0c730dec91c3bd34b4be8e79d"
+      ],
+      "remaining": "Browser and async gateway fixtures exercise raw edits, confirmed normalization and read-only state."
     },
     {
       "id": "R14",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
-        "4cf74296b4f9928b9171371608006b18278f9caa"
+        "4cf74296b4f9928b9171371608006b18278f9caa",
+        "c8c9475b26b679756066a83543a025cfa26aa6f2",
+        "8e3516542bdd99e132b3d575aad67376869d7791"
       ],
-      "remaining": "Verify final mobile flows and route navigation."
+      "remaining": ""
     },
     {
       "id": "R15",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
-        "a307aa69100e55da37b2f1173c9bbb5b18dc2998"
+        "a307aa69100e55da37b2f1173c9bbb5b18dc2998",
+        "c8c9475b26b679756066a83543a025cfa26aa6f2",
+        "8e3516542bdd99e132b3d575aad67376869d7791"
       ],
-      "remaining": "Verify identity with multiple desk occupants and final UI."
+      "remaining": ""
     },
     {
       "id": "R16",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "8472de915389cf3240fa813f8f5c307039bed561",
+        "ad2e1d5d9a17f464b11777a221a3794c6aab7252",
+        "a3f906ba5d1815397ea38e6a679a9d23e1b0a5d9",
+        "f48316308d1c636a16e3702b1c70186844e79599",
+        "e00c74a51ae72e81abc247c09e25ddd97ce9441c",
+        "d97a93aa8da08fde0e12048e7243fa3d7df06a6a"
+      ],
+      "remaining": "The two-tab stale save and recovery scenario and Docker volume restart were exercised with one Studio writer on Linux. Multi-process access to one shared Studio volume is outside the store contract."
     },
     {
       "id": "R17",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
-        "18e1c4a1ac36a637949800fedbb888f261c2529b"
+        "18e1c4a1ac36a637949800fedbb888f261c2529b",
+        "c96a92c574b4105c6f732136ecbfba7259b94669",
+        "bedd9cc5838a61d84dffd67dc24deb4d9abbfa69",
+        "f48316308d1c636a16e3702b1c70186844e79599"
       ],
-      "remaining": "Run final CI commands and verify production build identity."
+      "remaining": ""
     },
     {
       "id": "R18",
@@ -195,15 +227,16 @@
     {
       "id": "R21",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
         "8b586b16aa7d6cf8c1e09203841950a3af81b1fa",
         "6d6bcde9b9ea5cedb7ad5337678c6cff09896247",
         "5a43b734e24be610c313c80503d36b8eded3e824",
-        "fddc91bf80b13c8c6eb8dc95830fa745c3651470"
+        "fddc91bf80b13c8c6eb8dc95830fa745c3651470",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
-      "remaining": "Final integrated smoke. Linux in-process profile extension tested with two active profiles. Disabled skill verified absent in a new model request."
+      "remaining": "Confined writes were exercised on Linux using the in-process extension. Skill prompt evidence applies to a fresh turn, not an earlier transcript."
     },
     {
       "id": "R22",
@@ -218,7 +251,8 @@
       "validation": "passed",
       "implementationCommits": [
         "d542394a86f53037c1fd069e3403b9054f3fabb6",
-        "8c901a693067c9ee1e7dd46aa414d031ccfcd194"
+        "8c901a693067c9ee1e7dd46aa414d031ccfcd194",
+        "132fbaac729d0bcc3411d6dd741de1d3743e62ed"
       ],
       "remaining": ""
     },
@@ -227,18 +261,22 @@
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "409e546166f634c7e8e1580b1ff872fbbfce24e3"
+        "409e546166f634c7e8e1580b1ff872fbbfce24e3",
+        "8c901a693067c9ee1e7dd46aa414d031ccfcd194",
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
       ],
       "remaining": ""
     },
     {
       "id": "R25",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
-        "4cf74296b4f9928b9171371608006b18278f9caa"
+        "4cf74296b4f9928b9171371608006b18278f9caa",
+        "c8c9475b26b679756066a83543a025cfa26aa6f2",
+        "8e3516542bdd99e132b3d575aad67376869d7791"
       ],
-      "remaining": "Verify Canvas DOM identity across a confirmed reconnect and roster update."
+      "remaining": "Chromium confirmed the same original canvas during the roster change and reconnect. Hardware WebGL context loss was outside that browser case."
     },
     {
       "id": "R26",
@@ -252,14 +290,15 @@
     {
       "id": "R27",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
         "64a70029f8c40a5698938a349a6ae3226af2511b",
         "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
-        "5090718769cb60108e565650df06b14f2354c0be"
+        "5090718769cb60108e565650df06b14f2354c0be",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
-      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
+      "remaining": "A separate client started real turns in attached and untracked sessions. The attached session streamed live. The other session appeared only as office activity. Replay and delayed history are covered by gateway fixtures."
     },
     {
       "id": "R28",
@@ -279,10 +318,16 @@
     },
     {
       "id": "R30",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "643a93e514cef4fed2f73b08f646697635741d83",
+        "c8c9475b26b679756066a83543a025cfa26aa6f2",
+        "b477b8a75a9215c293ace934c36e611eea11db19",
+        "8e3516542bdd99e132b3d575aad67376869d7791",
+        "7b6a9e5fa9d042835ef02786f5557c279e037e50"
+      ],
+      "remaining": ""
     },
     {
       "id": "R31",
