@@ -2527,8 +2527,10 @@ const getAgentInitials = (name: string | null | undefined): string => {
 const buildInitialFurnitureLayout = (
   storageNamespace: string,
   layoutPreset: OfficeLayoutPreset,
-): FurnitureItem[] =>
-  ensureOfficeKanbanBoard(
+): FurnitureItem[] => {
+  const storedFurniture = loadFurniture(storageNamespace);
+  if (storedFurniture?.length === 0) return storedFurniture;
+  return ensureOfficeKanbanBoard(
     ensureOfficeJukebox(
       ensureOfficeQaLab(
         ensureOfficeGymRoom(
@@ -2537,7 +2539,7 @@ const buildInitialFurnitureLayout = (
               ensureOfficeSmsBooth(
                 ensureOfficeAtm(
                   ensureOfficePingPongTable(
-                    loadFurniture(storageNamespace) ?? materializeDefaults(layoutPreset),
+                    storedFurniture ?? materializeDefaults(layoutPreset),
                   ),
                 ),
               ),
@@ -2547,6 +2549,7 @@ const buildInitialFurnitureLayout = (
       ),
     ),
   );
+};
 
 function OfficeCanvas({ children, ...props }: ComponentProps<typeof Canvas>) {
   // Fiber forwards unresolved scene assets to the page unless the scene owns
@@ -2565,6 +2568,8 @@ export function RetroOffice3D({
   readOnly = false,
   storageNamespace = "default",
   layoutPreset = "office",
+  sharedFurniture,
+  onSaveSharedFurniture,
   deskAssignmentByDeskUid = EMPTY_STRING_RECORD,
   cleaningCues = EMPTY_CLEANING_CUES,
   deskHoldByAgentId = EMPTY_BOOLEAN_RECORD,
@@ -2681,6 +2686,8 @@ export function RetroOffice3D({
   readOnly?: boolean;
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
+  sharedFurniture?: FurnitureItem[] | null;
+  onSaveSharedFurniture?: (items: FurnitureItem[]) => Promise<void>;
   deskAssignmentByDeskUid?: Record<string, string>;
   cleaningCues?: OfficeCleaningCue[];
   deskHoldByAgentId?: Record<string, boolean>;
@@ -3710,17 +3717,51 @@ export function RetroOffice3D({
     [agents, selectedDeskActionAssignedAgentId],
   );
 
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      saveFurniture(furniture, storageNamespace);
-    }, 300);
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [furniture, storageNamespace]);
+  const lastFurnitureSavedRef = useRef<FurnitureItem[] | null>(null);
+  const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
+  const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
+  const saveFurnitureToWorkspace = useCallback((items: FurnitureItem[]) => {
+    if (!onSaveSharedFurniture) return;
+    lastFurnitureSavedRef.current = items;
+    setLayoutSaveError(null);
+    void onSaveSharedFurniture(items).catch((error: unknown) => {
+      if (lastFurnitureSavedRef.current !== items) return;
+      setLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
+    });
+  }, [onSaveSharedFurniture]);
 
   useEffect(() => {
-    if (readOnly || storageNamespace !== "default") return;
+    if (readOnly || !onSaveSharedFurniture || sharedFurnitureHydrated || sharedFurniture === undefined) return;
+    // The browser's old layout only seeds an installation that has no saved layout.
+    if (sharedFurniture === null) {
+      lastFurnitureSavedRef.current = furniture;
+      if (loadFurniture(storageNamespace) !== null) saveFurnitureToWorkspace(furniture);
+    } else {
+      lastFurnitureSavedRef.current = sharedFurniture;
+      setFurniture(sharedFurniture);
+    }
+    setSharedFurnitureHydrated(true);
+  }, [furniture, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurniture, sharedFurnitureHydrated, storageNamespace]);
+
+  useEffect(() => {
+    if (readOnly) return;
+    if (onSaveSharedFurniture && (!sharedFurnitureHydrated || layoutSaveError || lastFurnitureSavedRef.current === furniture)) return;
+    const timeoutId = window.setTimeout(() => {
+      if (onSaveSharedFurniture) saveFurnitureToWorkspace(furniture);
+      else saveFurniture(furniture, storageNamespace);
+    }, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [furniture, layoutSaveError, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+
+  const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
+    if (mode === "2d" && sharedFurnitureHydrated && !layoutSaveError && lastFurnitureSavedRef.current !== furniture) {
+      saveFurnitureToWorkspace(furniture);
+    }
+    onRenderModeChange?.(mode);
+  }, [furniture, layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+
+  useEffect(() => {
+    if (readOnly || onSaveSharedFurniture || storageNamespace !== "default") return;
     const gatewayUrl = atmAnalytics?.gatewayUrl?.trim() ?? "";
     if (!gatewayUrl) return;
     const timeoutId = window.setTimeout(() => {
@@ -3745,7 +3786,7 @@ export function RetroOffice3D({
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [atmAnalytics?.gatewayUrl, furniture, readOnly, storageNamespace]);
+  }, [atmAnalytics?.gatewayUrl, furniture, onSaveSharedFurniture, readOnly, storageNamespace]);
 
   useEffect(() => {
     if (followAgentId && monitorAgentId) {
@@ -5742,6 +5783,14 @@ export function RetroOffice3D({
 
   return (
     <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
+      {layoutSaveError ? (
+        <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
+          {layoutSaveError}
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => saveFurnitureToWorkspace(furniture)}>
+            Save this layout again
+          </button>
+        </div>
+      ) : null}
       {/* 3D Canvas — fills everything. */}
       <div
         className="absolute inset-0"
@@ -7584,7 +7633,7 @@ export function RetroOffice3D({
           ) : null}
           {onRenderModeChange ? (
             <button
-              onClick={() => onRenderModeChange("2d")}
+              onClick={() => changeOfficeRenderMode("2d")}
               title="Switch to the 2D pixel office"
               className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
             >
@@ -7622,6 +7671,7 @@ export function RetroOffice3D({
           <button
             onClick={toggleEdit}
             title={editMode ? "Done editing" : "Edit office"}
+            disabled={Boolean(onSaveSharedFurniture && !sharedFurnitureHydrated)}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${editMode ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             {editMode ? (
@@ -7701,7 +7751,7 @@ export function RetroOffice3D({
                 graphicsQuality={graphicsQuality}
                 onGraphicsQualityChange={setGraphicsQuality}
                 renderMode={renderMode}
-                onRenderModeChange={onRenderModeChange}
+                onRenderModeChange={onRenderModeChange && changeOfficeRenderMode}
                 gatewayStatus={gatewayStatus}
                 gatewayUrl={gatewayUrl}
                 gatewayToken={gatewayToken}

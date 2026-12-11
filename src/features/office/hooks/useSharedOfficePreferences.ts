@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  isPreferenceObject,
+  parseOfficeWorkspacePreferences,
+  type OfficeWorkspacePreferences,
+  type OfficeWorkspacePreferencesPatch,
+} from "@/lib/office/workspacePreferences";
+
+const ROUTE = "/api/office/preferences";
+
+async function readResponse(response: Response) {
+  const body: unknown = await response.json();
+  if (!isPreferenceObject(body)) throw new Error("Invalid office preferences response.");
+  const preferences = parseOfficeWorkspacePreferences(body.preferences);
+  return { preferences, error: typeof body.error === "string" ? body.error : null };
+}
+
+async function fetchPreferences(signal?: AbortSignal): Promise<OfficeWorkspacePreferences> {
+  const response = await fetch(ROUTE, { cache: "no-store", signal });
+  const result = await readResponse(response);
+  if (!response.ok || !result.preferences) {
+    throw new Error(result.error ?? "Could not load shared office preferences.");
+  }
+  return result.preferences;
+}
+
+export function useSharedOfficePreferences() {
+  const current = useRef<OfficeWorkspacePreferences | null>(null);
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  const writeGeneration = useRef(0);
+  const [preferences, setPreferences] = useState<OfficeWorkspacePreferences | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const acceptPreferences = useCallback((next: OfficeWorkspacePreferences) => {
+    if (current.current && current.current.revision > next.revision) return;
+    current.current = next;
+    setPreferences(next);
+    setLoadError(null);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPreferences(controller.signal).then((next) => {
+      if (!controller.signal.aborted) acceptPreferences(next);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      setLoadError(error instanceof Error ? error.message : "Could not load the shared office.");
+    });
+    return () => controller.abort();
+  }, [acceptPreferences]);
+
+  const reload = useCallback(async () => {
+    try {
+      acceptPreferences(await fetchPreferences());
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not reload the shared office.");
+    }
+  }, [acceptPreferences]);
+
+  const save = useCallback((patch: OfficeWorkspacePreferencesPatch): Promise<void> => {
+    const generation = writeGeneration.current;
+    const next = writes.current.then(async () => {
+      if (generation !== writeGeneration.current) throw new Error("The shared office changed in another session.");
+      const base = current.current ?? await fetchPreferences();
+      const response = await fetch(ROUTE, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...patch, expectedRevision: base.revision }),
+      });
+      const result = await readResponse(response);
+      if (response.status === 409) writeGeneration.current += 1;
+      if (result.preferences) acceptPreferences(result.preferences);
+      if (!response.ok || !result.preferences) {
+        throw new Error(result.error ?? "Could not save shared office preferences.");
+      }
+    });
+    writes.current = next.catch(() => {});
+    return next;
+  }, [acceptPreferences]);
+
+  return { preferences, loadError, reload, save };
+}

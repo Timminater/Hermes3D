@@ -18,6 +18,8 @@ import {
   saveOfficeRenderMode,
   type OfficeRenderMode,
 } from "@/features/office/renderMode";
+import { useSharedOfficePreferences } from "@/features/office/hooks/useSharedOfficePreferences";
+import type { FurnitureItem } from "@/features/retro-office/core/types";
 import { GatewayConnectScreen } from "@/features/agents/components/GatewayConnectScreen";
 import { useAgentStore, type AgentState } from "@/features/agents/state/store";
 import {
@@ -1110,8 +1112,25 @@ export function OfficeScreen({
   >(new Map());
   const handledJukeboxRequestKeyByAgentIdRef = useRef<Record<string, string>>({});
   const router = useRouter();
-  const { showOnboarding, completeOnboarding, resetOnboarding } =
-    useOnboardingState();
+  const { showOnboarding: showLegacyOnboarding } = useOnboardingState();
+  const { preferences: workspacePreferences, loadError: workspaceLoadError, reload: reloadWorkspacePreferences, save: saveWorkspacePreferences } =
+    useSharedOfficePreferences();
+  const [workspaceSaveError, setWorkspaceSaveError] = useState<string | null>(null);
+  const [didDismissOnboarding, setDidDismissOnboarding] = useState(false);
+  const legacyOnboardingMigrated = useRef(false);
+  const showOnboarding = !didDismissOnboarding &&
+    (workspacePreferences?.onboardingCompleted === null || !workspacePreferences
+      ? showLegacyOnboarding
+      : !workspacePreferences.onboardingCompleted);
+  useEffect(() => {
+    if (workspacePreferences?.onboardingCompleted !== null || showLegacyOnboarding || legacyOnboardingMigrated.current) return;
+    legacyOnboardingMigrated.current = true;
+    void saveWorkspacePreferences({ onboardingCompleted: true }).catch((error: unknown) => {
+      setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+    });
+  }, [saveWorkspacePreferences, showLegacyOnboarding, workspacePreferences]);
+  const saveWorkspaceFurniture = useCallback((furniture: FurnitureItem[]) =>
+    saveWorkspacePreferences({ furniture }), [saveWorkspacePreferences]);
   const [forceShowOnboarding, setForceShowOnboarding] = useState(false);
   const activeFloor = getOfficeFloor();
 
@@ -1224,18 +1243,21 @@ export function OfficeScreen({
   });
   const showOnboardingWizard = forceShowOnboarding || (showOnboarding && companyCreatedSignal > 0);
   const handleOpenOnboarding = useCallback(() => {
-    resetOnboarding();
     setCompanyCreatedSignal(0);
     setCreatedCompanyName(null);
     setForceShowOnboarding(true);
-  }, [resetOnboarding]);
+  }, []);
   const handleCompleteOnboarding = useCallback(() => {
-    completeOnboarding();
+    setDidDismissOnboarding(true);
+    setWorkspaceSaveError(null);
+    void saveWorkspacePreferences({ onboardingCompleted: true }).catch((error: unknown) => {
+      setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+    });
     setCompanyCreatedSignal(0);
     setCreatedCompanyName(null);
     setForceShowOnboarding(false);
     setOfficeCameraCenterSignal((current) => current + 1);
-  }, [completeOnboarding]);
+  }, [saveWorkspacePreferences]);
 
   const handleAvatarProfileSave = useCallback(
     (agentId: string, profile: AgentAvatarProfile) => {
@@ -4459,6 +4481,16 @@ export function OfficeScreen({
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
+      {workspaceLoadError || workspaceSaveError ? (
+        <div role="alert" className="absolute bottom-24 left-3 right-10 z-30 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:right-auto">
+          {workspaceLoadError ?? workspaceSaveError}
+          {workspaceLoadError ? (
+            <button type="button" className="ui-btn-secondary ml-2 px-2 py-1" onClick={() => void reloadWorkspacePreferences()}>
+              Retry loading office settings
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {connectionNotice || showOnboarding ? (
         <div className="pointer-events-none absolute bottom-14 left-3 right-9 z-30 flex flex-wrap items-center gap-2 sm:right-auto">
           {connectionNotice ? (
@@ -4598,6 +4630,8 @@ export function OfficeScreen({
           agents={sceneAgents}
           storageNamespace={activeFloor.id}
           layoutPreset="office"
+          sharedFurniture={workspacePreferences?.furniture}
+          onSaveSharedFurniture={saveWorkspaceFurniture}
           officeCenterSignal={officeCameraCenterSignal}
           animationState={officeAnimationState}
           deskAssignmentByDeskUid={deskAssignmentByDeskUid}

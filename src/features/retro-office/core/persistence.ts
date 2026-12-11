@@ -41,9 +41,7 @@ export const loadFurniture = (namespace = "default"): FurnitureItem[] | null => 
     const raw = localStorage.getItem(resolveStorageKey(STORAGE_KEY, namespace));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0
-      ? (parsed as FurnitureItem[])
-      : null;
+    return Array.isArray(parsed) ? (parsed as FurnitureItem[]) : null;
   } catch {
     return null;
   }
