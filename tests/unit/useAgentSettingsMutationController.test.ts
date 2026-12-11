@@ -719,6 +719,7 @@ describe("useAgentSettingsMutationController", () => {
     });
 
     expect(mockedUpdateSkill).toHaveBeenCalledWith(expect.anything(), {
+      agentId: "agent-1",
       skillKey: "browser",
       apiKey: "token-123",
     });
@@ -754,6 +755,7 @@ describe("useAgentSettingsMutationController", () => {
     });
 
     expect(mockedUpdateSkill).toHaveBeenCalledWith(expect.anything(), {
+      agentId: "agent-1",
       skillKey: "browser",
       enabled: false,
     });

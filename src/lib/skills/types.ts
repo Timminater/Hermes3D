@@ -207,9 +207,11 @@ export const updateSkill = async (
   client: GatewayClient,
   params: SkillUpdateRequest
 ): Promise<SkillUpdateResult> => {
+  const native = client.getLastHello?.()?.adapterType === "hermes-agent";
+  const agentId = native ? resolveAgentId(params.agentId ?? "") : undefined;
   return client.call<SkillUpdateResult>("skills.update", {
     skillKey: resolveRequiredValue(params.skillKey, "Skill key is required to update skill setup."),
-    ...(params.agentId !== undefined ? { agentId: resolveAgentId(params.agentId) } : {}),
+    ...(agentId ? { agentId } : {}),
     ...(typeof params.enabled === "boolean" ? { enabled: params.enabled } : {}),
     ...(typeof params.apiKey === "string" ? { apiKey: params.apiKey } : {}),
   });
