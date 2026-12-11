@@ -1450,7 +1450,7 @@ export const AgentChatPanel = ({
         const alias = typeof entry.name === "string" ? entry.name.trim() : "";
         return {
           value: key,
-          label: !alias || alias === key ? key : alias,
+          label: !alias || alias === key ? key : `${alias} · ${entry.provider}`,
           reasoning: entry.reasoning,
         };
       }),

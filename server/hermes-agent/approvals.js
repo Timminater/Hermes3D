@@ -20,6 +20,16 @@ function createApprovalRouter({ client, emitEvent }) {
     emitEvent("exec.approval.resolved", { id, decision, resolvedBy, ts: Date.now() });
   }
 
+  function withdraw(id) {
+    const request = pending.get(id);
+    if (!request) return;
+    request.withdrawn = true;
+    clearTimeout(request.timer);
+    // Hermes can emit a settlement before it acknowledges our answer. Preserve
+    // the in-flight answer until its receipt says who actually resolved it.
+    if (!request.inFlight) finish(id, "cancelled", "hermes-agent");
+  }
+
   function open(sessionKey, agentId, sessionId, payload, scope, serverRequestId) {
     const promptId = string(payload?.prompt_id);
     const requestId = promptId || string(payload?.request_id);
@@ -33,7 +43,7 @@ function createApprovalRouter({ client, emitEvent }) {
     const timeoutMs = typeof payload.timeout_s === "number" && payload.timeout_s > 0
       ? Math.min(payload.timeout_s * 1000, 3_600_000) : 120_000;
     const expiresAtMs = createdAtMs + timeoutMs;
-    const timer = setTimeout(() => finish(id, "cancelled", "hermes-agent"), timeoutMs);
+    const timer = setTimeout(() => withdraw(id), timeoutMs);
     timer.unref?.();
     pending.set(id, {
       requestId, sessionId, sessionKey, promptId, scope, executionGeneration: payload.execution_generation,
@@ -52,13 +62,13 @@ function createApprovalRouter({ client, emitEvent }) {
     const requestId = string(payload?.prompt_id) || string(payload?.request_id);
     const id = requestId && idFor(sessionKey, requestId);
     if (id && pending.has(id)) {
-      finish(id, "cancelled", "hermes-agent");
+      withdraw(id);
       return;
     }
     if (payload?.id === undefined) return;
     for (const [pendingId, request] of pending) {
       if (request.sessionKey === sessionKey && request.serverRequestId === payload.id) {
-        finish(pendingId, "cancelled", "hermes-agent");
+        withdraw(pendingId);
       }
     }
   }
@@ -68,16 +78,17 @@ function createApprovalRouter({ client, emitEvent }) {
     if (!choice) return failure("invalid_approval_decision", "Unknown approval decision.");
     if (settled.get(id) === decision) return { ok: true };
     const request = pending.get(id);
-    if (!request || Date.now() >= request.expiresAtMs) {
-      finish(id, "cancelled", "hermes-agent");
-      return failure("approval_not_pending", "This approval request is no longer pending.");
-    }
+    if (!request) return failure("approval_not_pending", "This approval request is no longer pending.");
     if (!request.decisions.includes(decision)) {
       return failure("unsupported_approval_decision", "This approval does not offer that choice.");
     }
     if (request.inFlight) {
       return request.inFlight.decision === decision ? request.inFlight.result
         : failure("approval_in_progress", "An answer is already being sent for this approval.");
+    }
+    if (request.withdrawn || Date.now() >= request.expiresAtMs) {
+      withdraw(id);
+      return failure("approval_not_pending", "This approval request is no longer pending.");
     }
     const result = (async () => {
       try {
@@ -87,10 +98,9 @@ function createApprovalRouter({ client, emitEvent }) {
           ? { prompt_id: request.promptId, execution_generation: request.executionGeneration }
           : { request_id: request.requestId };
         const response = await client.request("approval.respond", { session_id: request.sessionId, choice, ...request.scope, ...params }, 10_000);
-        if (response?.status === "resolved" || response?.resolved > 0) {
+        if ((response?.status === "resolved" && response.prompt_id === request.requestId) ||
+          (!request.promptId && Number.isInteger(response?.resolved) && response.resolved > 0)) {
           finish(id, decision, "studio");
-          // A settlement notification can arrive before the acknowledgment.
-          settled.set(id, decision);
           return { ok: true };
         }
         if (response?.status === "already_resolved" || response?.resolved === 0) {
@@ -102,6 +112,7 @@ function createApprovalRouter({ client, emitEvent }) {
         return failure("approval_failed", error.message);
       } finally {
         request.inFlight = null;
+        if (request.withdrawn) withdraw(id);
       }
     })();
     request.inFlight = { decision, result };

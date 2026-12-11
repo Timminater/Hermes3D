@@ -65,6 +65,7 @@ export type AgentState = AgentStoreSeed & {
   lastUserMessage: string | null;
   draft: string;
   queuedMessages?: string[];
+  uncertainNativeSend?: { runId: string; sessionKey: string; message: string; retryable: boolean } | null;
   sessionSettingsSynced: boolean;
   historyLoadedAt: number | null;
   historyFetchLimit: number | null;
@@ -99,6 +100,7 @@ export const buildNewSessionAgentPatch = (agent: AgentState): Partial<AgentState
     lastUserMessage: null,
     draft: "",
     queuedMessages: [],
+    uncertainNativeSend: null,
     historyLoadedAt: null,
     historyFetchLimit: null,
     historyFetchedCount: null,
@@ -234,6 +236,7 @@ const createRuntimeAgentState = (
     lastUserMessage: sameSessionKey ? (existing?.lastUserMessage ?? null) : null,
     draft: sameSessionKey ? (existing?.draft ?? "") : "",
     queuedMessages,
+    uncertainNativeSend: sameSessionKey ? (existing?.uncertainNativeSend ?? null) : null,
     sessionSettingsSynced: sameSessionKey ? (existing?.sessionSettingsSynced ?? false) : false,
     historyLoadedAt: sameSessionKey ? (existing?.historyLoadedAt ?? null) : null,
     historyFetchLimit: sameSessionKey ? (existing?.historyFetchLimit ?? null) : null,

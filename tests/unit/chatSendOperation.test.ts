@@ -152,6 +152,26 @@ describe("sendChatMessageViaStudio", () => {
     expect(call.mock.calls).toEqual([["chat.send", expect.objectContaining({ idempotencyKey: "run-1" })]]);
   });
 
+  it("retries an uncertain native submission with the same identity and one user message", async () => {
+    let agent = createAgent({ sessionSettingsSynced: false, sessionCreated: false });
+    const actions: Array<{ type: string; patch?: Partial<AgentState>; line?: string }> = [];
+    const dispatch = (action: (typeof actions)[number]) => {
+      actions.push(action);
+      if (action.patch) agent = { ...agent, ...action.patch };
+    };
+    const call = vi.fn()
+      .mockRejectedValueOnce(new GatewayResponseError({ code: "hermes_agent.prompt_uncertain", message: "No acknowledgment" }))
+      .mockResolvedValueOnce({ status: "started", runId: "first-run" });
+    const params = { client: { call, getLastHello: () => ({ adapterType: "hermes-agent" }) },
+      dispatch, getAgent: () => agent, agentId: agent.agentId, sessionKey: agent.sessionKey, message: "hello" };
+    await sendChatMessageViaStudio({ ...params, generateRunId: () => "first-run" });
+    expect(agent.uncertainNativeSend?.runId).toBe("first-run");
+    await sendChatMessageViaStudio({ ...params, generateRunId: () => "unused-new-run" });
+    expect(call.mock.calls.map(([, body]) => body.idempotencyKey)).toEqual(["first-run", "first-run"]);
+    expect(actions.filter((action) => action.line === "> hello")).toHaveLength(1);
+    expect(agent.uncertainNativeSend).toBeNull();
+  });
+
   it("continues_send_when_webchat_patch_is_blocked", async () => {
     const agent = createAgent({ sessionSettingsSynced: false, sessionCreated: false });
     const dispatch = vi.fn();

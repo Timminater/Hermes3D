@@ -15,7 +15,7 @@
 
 const { EventEmitter } = require("node:events");
 const { randomUUID } = require("node:crypto");
-const { normalizeModelCatalog, selectCatalogModel } = require("./model-catalog");
+const { normalizeModelCatalog, selectCatalogModel, isEffectiveModel } = require("./model-catalog");
 const { createApprovalRouter } = require("./approvals");
 
 const { HermesAgentJsonRpcClient, redactUrl } = require("./jsonrpc-client");
@@ -36,6 +36,7 @@ const CLOSED = 3;
 const AGENT_ID = "hermes";
 const AGENT_NAME = "Hermes";
 const MAIN_KEY = "main";
+const MAIN_SESSION_TITLE = "Hermes3D";
 const MAIN_SESSION_KEY = `agent:${AGENT_ID}:${MAIN_KEY}`;
 
 /** hermes-agent's `session.create` / `session.resume` can be slow on a cold profile. */
@@ -246,7 +247,9 @@ function createHermesAgentUpstream(options) {
   const sessionCreationIds = new Map();
   const submissions = new Map();
   const completedNativeRuns = new Set();
+  const recoveringSessions = new Map();
   const modelMutations = new Set();
+  const resetAttempts = new Map();
   /** runtime session id -> sessionKey */
   const sessionKeyByRuntimeId = new Map();
   /**
@@ -317,7 +320,7 @@ function createHermesAgentUpstream(options) {
     if (result?.running && entry.subscriptionId && Number.isInteger(entry.executionGeneration) && !runBySessionKey.has(mappedKey)) {
       const admission = (Array.isArray(result.pending) ? result.pending : [])
         .find((row) => row?.status === "started" && row.execution_generation === entry.executionGeneration);
-      handleNativeEvent("message.start", runtimeId, {}, {
+      handleNativeEvent("message.start", runtimeId, { submission_id: admission?.input_id }, {
         profile: profileForAgent(parseSessionKey(mappedKey).agentId),
         execution_generation: entry.executionGeneration, admission_id: admission?.admission_id,
       });
@@ -364,11 +367,19 @@ function createHermesAgentUpstream(options) {
   };
 
   const createSession = (scope, requestId) => client.request("session.create", {
-    title: "Hermes3D", ...scope,
+    title: MAIN_SESSION_TITLE, ...scope,
     ...(canonicalSessions ? { request_id: requestId, source: "gui" } : { idempotency_key: requestId, source: "desktop" }),
   }, SESSION_RPC_TIMEOUT_MS);
 
-  const pickMainSession = (rows) => rows.find((row) => row.title === "Hermes3D") || rows[0];
+  const pickMainSession = (rows) => rows.find((row) => row.title === MAIN_SESSION_TITLE) || rows[0];
+  const resumeOwnedMain = async (scope) => {
+    try {
+      return await client.request("session.resume", { title: MAIN_SESSION_TITLE, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
+    } catch (error) {
+      if (error?.data?.reason === "not_found" || error?.code === 4007) return null;
+      throw error;
+    }
+  };
   const storedRowId = (row) => asString(row?.id || row?.session_id);
 
   const ensureSession = async (sessionKey, create = true) => {
@@ -384,7 +395,14 @@ function createHermesAgentUpstream(options) {
       const { agentId, tail } = parseSessionKey(sessionKey);
       const scope = scopeForAgent(agentId);
       const main = tail === MAIN_KEY;
-      const row = main ? pickMainSession(await listStoredSessions(agentId, 100)) : null;
+      const rows = main ? await listStoredSessions(agentId, 100) : [];
+      const row = pickMainSession(rows);
+      if (main && canonicalSessions && row?.title !== MAIN_SESSION_TITLE) {
+        // A reset draft is omitted from the stored picker. Resolve the persisted
+        // logical conversation by title before choosing a fallback transcript.
+        const owned = await resumeOwnedMain(scope);
+        if (owned) return rememberSession(sessionKey, owned);
+      }
       const storedId = main ? storedRowId(row) : tail;
       if (storedId) {
         const result = await client.request("session.resume", { session_id: storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
@@ -458,10 +476,66 @@ function createHermesAgentUpstream(options) {
     if (runBySessionKey.get(run.sessionKey) === runId) runBySessionKey.delete(run.sessionKey);
   };
 
+  const recoverNativeEvents = async (sessionKey, entry) => {
+    if (!entry.subscriptionId || recoveringSessions.has(sessionKey)) return;
+    const queued = [];
+    recoveringSessions.set(sessionKey, queued);
+    const scope = scopeForAgent(parseSessionKey(sessionKey).agentId);
+    try {
+      // Hermes retires the subscriber if its live fan-out overflows. Re-attach
+      // first, then bridge the old cursor to the replacement subscription.
+      const snapshot = await client.request("session.resume", { session_id: entry.storedId, ...scope }, SESSION_RPC_TIMEOUT_MS);
+      if (sessions.get(sessionKey) !== entry) return;
+      const attached = rememberSession(sessionKey, snapshot);
+      const replay = await client.request("session.events.since", {
+        session_id: attached.storedId, ...scope,
+        last_sequence: entry.lastSeq ?? 0, ...(entry.replayEpoch ? { replay_epoch: entry.replayEpoch } : {}),
+      }, SESSION_RPC_TIMEOUT_MS);
+      if (!replay?.snapshot_required && !replay?.truncated && Array.isArray(replay?.events)) {
+        recoveringSessions.delete(sessionKey);
+        for (const event of replay.events) {
+          if (event.type !== "session.replay_gap") handleNativeEvent(event.type, event.session_id, event.payload, { ...event, ...scope });
+        }
+      } else {
+        // The transcript is authoritative across an unrecoverable gap. If the
+        // known admission already settled, obtain its exact result and close it.
+        attached.lastSeq = snapshot.last_sequence;
+        const runId = runBySessionKey.get(sessionKey);
+        const run = activeRuns.get(runId);
+        if (run?.admissionId && !snapshot.pending?.some((row) => row.admission_id === run.admissionId)) {
+          const receipt = await client.request("prompt.receipt", {
+            session_id: attached.storedId, admission_id: run.admissionId, include_result: true, ...scope,
+          }, SESSION_RPC_TIMEOUT_MS);
+          if (receipt?.status === "terminal") {
+            recoveringSessions.delete(sessionKey);
+            handleNativeEvent("message.complete", attached.runtimeId, {
+              text: asString(receipt.result?.final_response, run.buffer), status: receipt.outcome,
+              error: receipt.result?.error,
+            }, { admission_id: run.admissionId, execution_generation: run.generation, ...scope });
+          }
+        }
+      }
+    } catch (error) {
+      log(`[hermes-agent] replay recovery failed: ${errorMessage(error)}`);
+    } finally {
+      recoveringSessions.delete(sessionKey);
+      for (const event of queued) handleNativeEvent(...event);
+    }
+  };
+
   const handleNativeEvent = (type, runtimeSessionId, payload, frame) => {
     const sessionKey = eventSessionKey(runtimeSessionId, frame?.profile);
     if (!sessionKey) return;
     const entry = sessions.get(sessionKey);
+    if (type === "session.replay_gap") {
+      void recoverNativeEvents(sessionKey, entry);
+      return;
+    }
+    const recovering = recoveringSessions.get(sessionKey);
+    if (recovering) {
+      if (recovering.length < 512) recovering.push([type, runtimeSessionId, payload, frame]);
+      return;
+    }
     if (type === "approval.request") {
       openApproval(sessionKey, entry, { execution_generation: frame?.execution_generation, ...payload });
       return;
@@ -473,6 +547,7 @@ function createHermesAgentUpstream(options) {
     let runId = runBySessionKey.get(sessionKey);
     let run = runId ? activeRuns.get(runId) : null;
     const admissionId = asString(frame?.admission_id || payload?.admission_id);
+    const submissionId = asString(payload?.submission_id || payload?.persisted_turn?.submission_id);
     if (run?.awaitingReceipt && admissionId) {
       if (run.delayedEvents.length < 512) run.delayedEvents.push([type, runtimeSessionId, payload, frame]);
       return;
@@ -487,15 +562,22 @@ function createHermesAgentUpstream(options) {
     if (nativeIds.some((nativeId) => completedNativeRuns.has(`${sessionKey}:${nativeId}`))) return;
     if (run && ((admissionId && run.admissionId && admissionId !== run.admissionId) ||
       (Number.isInteger(generation) && Number.isInteger(run.generation) && generation !== run.generation))) return;
-    if (!run && nativeIds.length && ["message.start", "message.delta", "message.complete"].includes(type)) {
-      runId = `hermes:${sessionKey}:${nativeIds[0]}`;
+    if (!run && nativeIds.length && ["message.start", "message.delta", "message.complete", "tool.start",
+      "reasoning.delta", "thinking.delta"].includes(type)) {
+      runId = submissionId || `hermes:${sessionKey}:${nativeIds[0]}`;
       run = { sessionKey, entry, buffer: "", aborted: false, nativeIds: new Set(), admissionId, generation };
       activeRuns.set(runId, run);
       runBySessionKey.set(sessionKey, runId);
+      if (["tool.start", "reasoning.delta", "thinking.delta"].includes(type)) {
+        emitChat(runId, sessionKey, "delta", { message: { role: "assistant", content: "" } });
+      }
     }
     if (run) {
       for (const nativeId of nativeIds) run.nativeIds.add(nativeId);
-      if (Number.isInteger(generation)) run.generation = generation;
+      if (Number.isInteger(generation)) {
+        run.generation = generation;
+        run.status = "started";
+      }
     }
 
     switch (type) {
@@ -530,7 +612,7 @@ function createHermesAgentUpstream(options) {
           typeof payload?.text === "string" && payload.text ? payload.text : run.buffer;
         if (run.aborted || ["cancelled", "aborted", "interrupted"].includes(payload?.status)) {
           emitChat(runId, sessionKey, "aborted", {});
-        } else if (payload?.status === "error" || payload?.error) {
+        } else if (["error", "failed"].includes(payload?.status) || payload?.error) {
           emitChat(runId, sessionKey, "error", {
             errorMessage: asString(payload?.error, "hermes-agent reported an error"),
           });
@@ -822,8 +904,8 @@ function createHermesAgentUpstream(options) {
           }
           const storedId = asString(fence.stored_session_id, entry.storedId);
           const current = rememberSession(key, { stored_session_id: storedId, ...fence });
-          if (current.model === choice.id && current.provider === choice.provider) {
-            return resOk(id, { ok: true, key, resolved: { model: current.model, modelProvider: current.provider } });
+          if (isEffectiveModel(inventory, choice, current)) {
+            return resOk(id, { ok: true, key, resolved: { model: choice.id, modelProvider: choice.provider } });
           }
           const receipt = await client.request("session.mutate", {
             session_id: storedId, request_id: randomUUID(), expected_revision: fence.revision,
@@ -838,10 +920,10 @@ function createHermesAgentUpstream(options) {
           }
           const snapshot = await client.request("session.resume", { session_id: storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
           const actual = rememberSession(key, { stored_session_id: storedId, ...snapshot });
-          if (actual.model !== choice.id || actual.provider !== choice.provider) {
+          if (!isEffectiveModel(inventory, choice, actual)) {
             return resErr(id, "hermes_agent.model_not_applied", "Hermes did not confirm the requested model.");
           }
-          return resOk(id, { ok: true, key, resolved: { model: actual.model, modelProvider: actual.provider } });
+          return resOk(id, { ok: true, key, resolved: { model: choice.id, modelProvider: choice.provider } });
         } catch (error) {
           const code = error?.code === -32601 ? "hermes_agent.model_switch_unsupported" : "hermes_agent.model_switch_failed";
           return resErr(id, code, errorMessage(error));
@@ -859,18 +941,51 @@ function createHermesAgentUpstream(options) {
           return resErr(id, "hermes_agent.session_busy", "Wait for the current session operation to finish.");
         }
         const previous = sessions.get(key);
-        const requestId = sessionCreationIds.get(key) ?? randomUUID();
-        sessionCreationIds.set(key, requestId);
-        const creation = createSession(scope, requestId)
-          .then((result) => rememberSession(key, result));
-        sessionLoads.set(key, creation);
+        const requestId = resetAttempts.get(key)?.requestId || asString(p.idempotencyKey) || randomUUID();
+        const reset = (async () => {
+          if (!canonicalSessions) {
+            const fresh = await createSession(scope, requestId);
+            if (previous?.runtimeId === fresh?.session_id) throw new Error("Hermes returned the previous runtime for a new session.");
+            return rememberSession(key, fresh);
+          }
+          const owned = await resumeOwnedMain(scope);
+          if (!owned) return rememberSession(key, await createSession(scope, requestId));
+          const storedId = asString(owned.stored_session_id, asString(owned.session_id));
+          if (owned.running || !Number.isInteger(owned.revision) || !Number.isInteger(owned.execution_generation)) {
+            throw new Error("Hermes did not report an idle, fenced main session.");
+          }
+          let attempt = resetAttempts.get(key);
+          if (!attempt && owned.message_count === 0) return rememberSession(key, owned);
+          if (!attempt || attempt.requestId !== requestId || attempt.sessionId !== storedId) {
+            attempt = { requestId, sessionId: storedId, revision: owned.revision, generation: owned.execution_generation };
+            resetAttempts.set(key, attempt);
+          }
+          const resetReceipt = await client.request("session.mutate", {
+            ...scope, session_id: storedId, request_id: requestId,
+            expected_revision: attempt.revision, expected_generation: attempt.generation,
+            operation: "reset", payload: {},
+          }, SESSION_RPC_TIMEOUT_MS);
+          if (!asString(resetReceipt?.target_session_id) ||
+            resetReceipt.target_session_id === resetReceipt.previous_target_session_id ||
+            !Number.isInteger(resetReceipt.revision)) throw new Error("Hermes returned no committed reset receipt.");
+          const snapshot = await client.request("session.resume", { session_id: storedId, ...scope }, SESSION_RPC_TIMEOUT_MS);
+          if (!Array.isArray(snapshot?.messages) || snapshot.messages.length > 0) {
+            throw new Error("Hermes did not confirm an empty transcript for the reset.");
+          }
+          return rememberSession(key, snapshot);
+        })();
+        sessionLoads.set(key, reset);
+        let updated;
         try {
-          await creation;
+          updated = await reset;
+          resetAttempts.delete(key);
+        } catch (error) {
+          if (error?.code !== undefined) resetAttempts.delete(key);
+          return resErr(id, "hermes_agent.reset_failed", errorMessage(error));
         } finally {
           sessionLoads.delete(key);
         }
-        sessionCreationIds.delete(key);
-        if (previous?.subscriptionId) {
+        if (previous?.subscriptionId && previous.subscriptionId !== updated.subscriptionId) {
           await client.request("session.detach", { session_id: previous.storedId, subscription_id: previous.subscriptionId, ...scope })
             .catch((error) => log(`[hermes-agent] previous session detach failed: ${errorMessage(error)}`));
         }
@@ -896,9 +1011,9 @@ function createHermesAgentUpstream(options) {
         const result = (async () => {
           const entry = await ensureSession(sessionKey);
           const backendKey = eventSessionKey(entry.runtimeId) ?? sessionKey;
-          if (runBySessionKey.has(backendKey)) {
-            return resErr(id, "hermes_agent.session_busy", "This Hermes session already has an active run.");
-          }
+          const activeId = runBySessionKey.get(backendKey);
+          if (activeId === runId) return resOk(id, { status: "started", runId });
+          if (activeId) return resErr(id, "hermes_agent.session_busy", "This Hermes session already has an active run.");
           const canonical = Boolean(entry.subscriptionId);
           const run = { sessionKey: backendKey, entry, buffer: "", aborted: false, nativeIds: new Set(),
             awaitingReceipt: canonical, delayedEvents: [] };
@@ -911,15 +1026,21 @@ function createHermesAgentUpstream(options) {
               session_id: canonical ? entry.storedId : entry.runtimeId, text,
               ...(canonical ? { ...scope, submission_id: runId } : {}),
             });
+            if (canonical && receipt?.status === "unknown" && asString(receipt.admission_id)) {
+              throw new Error("Hermes retained the admission but its execution state is unknown.");
+            }
             if (!(canonical ? ["started", "queued", "terminal"].includes(receipt?.status) && asString(receipt?.admission_id)
               : receipt?.status === "streaming")) {
               throw new Error("Hermes did not confirm prompt admission.");
             }
             run.admissionId = receipt.admission_id;
+            run.status = receipt.status;
             run.generation = receipt.execution_generation ?? run.generation;
           } catch (error) {
             retireRun(runId, run);
-            return resErr(id, "hermes_agent.prompt_failed", errorMessage(error));
+            const uncertain = error?.code === undefined;
+            const code = uncertain ? (canonical ? "hermes_agent.prompt_uncertain" : "hermes_agent.legacy_prompt_uncertain") : "hermes_agent.prompt_failed";
+            return resErr(id, code, errorMessage(error));
           } finally {
             run.awaitingReceipt = false;
             for (const event of run.delayedEvents) handleNativeEvent(...event);
@@ -938,6 +1059,10 @@ function createHermesAgentUpstream(options) {
           return resOk(id, { status: "started", runId });
         })().catch((error) => resErr(id, "hermes_agent.session_failed", errorMessage(error)));
         submissions.set(runId, { sessionKey, text, result });
+        void result.then((response) => {
+          if (response.error?.code === "hermes_agent.prompt_uncertain" ||
+            response.error?.code === "hermes_agent.session_busy") submissions.delete(runId);
+        });
         // Bound memory independently of active run tracking. Hermes itself fences canonical submissions.
         if (submissions.size > 1024) submissions.delete(submissions.keys().next().value);
         return result;
@@ -950,6 +1075,20 @@ function createHermesAgentUpstream(options) {
         if (!run || (p.sessionKey && run.sessionKey !== sessionKey)) return resOk(id, { ok: true, aborted: 0 });
         try {
           const { entry } = run;
+          if (entry.subscriptionId && run.status === "queued" && run.admissionId) {
+            const cancelled = await client.request("prompt.cancel", {
+              ...scopeForAgent(parseSessionKey(run.sessionKey).agentId),
+              session_id: entry.storedId, admission_id: run.admissionId,
+            });
+            if (cancelled?.status !== "terminal" || !["cancelled", "interrupted"].includes(cancelled?.outcome)) {
+              return resErr(id, "hermes_agent.interrupt_failed", "Hermes did not confirm cancellation of this queued prompt.");
+            }
+            if (activeRuns.has(runId)) {
+              emitChat(runId, run.sessionKey, "aborted", {});
+              retireRun(runId, run);
+            }
+            return resOk(id, { ok: true, aborted: 1 });
+          }
           if (entry.subscriptionId && !Number.isInteger(run.generation)) {
             return resErr(id, "hermes_agent.run_not_started", "Hermes has not reported an active generation for this run.");
           }

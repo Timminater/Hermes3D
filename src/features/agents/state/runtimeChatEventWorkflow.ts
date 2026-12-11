@@ -170,6 +170,10 @@ export const planRuntimeChatEvent = (
     return { commands };
   }
 
+  if (payload.runId && agent?.uncertainNativeSend?.runId === payload.runId) {
+    commands.push({ kind: "applyPolicyIntents", intents: [{ kind: "dispatchUpdateAgent", agentId,
+      patch: { uncertainNativeSend: null, ...(agent.draft === agent.uncertainNativeSend.message ? { draft: "" } : {}) } }] });
+  }
   const shouldRequestHistoryRefresh =
     payload.state === "final" &&
     !nextThinking &&

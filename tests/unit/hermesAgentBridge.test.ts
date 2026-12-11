@@ -63,6 +63,10 @@ const startFakeHermesAgent = async (handlers: Record<string, RpcHandler>, canoni
           canonical && request.method === "runtime.describe" ? () => ({ capabilities: ["session-transcript-v1"] }) :
             undefined
       );
+      if (!handler && canonical && request.method === "session.resume" && at(request, "params.title")) {
+        send({ jsonrpc: "2.0", id: request.id, error: { code: 4001, message: "not_found", data: { reason: "not_found" } } });
+        return;
+      }
       if (!handler) {
         send({
           jsonrpc: "2.0",
@@ -663,7 +667,10 @@ describe("Hermes canonical sessions", () => {
       "session.resume": (params) => nativeSnapshot(params.profile, model),
       "model.options": (params) => ({
         model: "old-model", provider: "custom:loopback",
-        providers: [{ slug: "custom:loopback", models: params.profile === "second" ? [target, { id: "local:mixed", name: "Mixed" }] : ["default-only"] }],
+        providers: [
+          { slug: "loopback", aliases: ["custom:loopback"], models: params.profile === "second" ? [target, { id: "local:mixed", name: "Mixed" }] : ["default-only"] },
+          { slug: "alternate", aliases: ["custom:alternate"], models: [target] },
+        ],
       }),
       "session.mutate": (params) => {
         if (fail) throw new Error("provider offline");
@@ -675,18 +682,19 @@ describe("Hermes canonical sessions", () => {
     await bridge.call("hello", "connect");
     const catalog = await bridge.call("catalog", "models.list", { agentId: "second" });
     expect(at(catalog, "payload.models")).toEqual(expect.arrayContaining([
-      { id: target, provider: "custom:loopback", name: target },
-      { id: "local:mixed", provider: "custom:loopback", name: "Mixed" },
+      { id: target, provider: "loopback", name: target },
+      { id: target, provider: "alternate", name: target },
+      { id: "local:mixed", provider: "loopback", name: "Mixed" },
     ]));
-    const params = { key: "agent:second:main", model: `custom:loopback/${target}` };
+    const params = { key: "agent:second:main", model: `loopback/${target}` };
     expect((await bridge.call("failed", "sessions.patch", params)).ok).toBe(false);
     expect(model).toBe("old-model");
     fail = false;
     const changed = await bridge.call("changed", "sessions.patch", params);
-    expect(at(changed, "payload.resolved")).toEqual({ model: target, modelProvider: "custom:loopback" });
+    expect(at(changed, "payload.resolved")).toEqual({ model: target, modelProvider: "loopback" });
     expect(agent.received.findLast((frame) => frame.method === "session.mutate")?.params).toMatchObject({
       profile: "second", session_id: "second-stored", expected_revision: 3, expected_generation: 4,
-      payload: { model: target, provider: "custom:loopback" },
+      payload: { model: target, provider: "loopback" },
     });
   });
 
@@ -695,8 +703,9 @@ describe("Hermes canonical sessions", () => {
     const agent = await startFakeHermesAgent({
       "profiles.list": () => ({ profiles: nativeProfiles }),
       "session.resume": (params) => nativeSnapshot(params.profile),
-      "approval.respond": (params) => {
+      "approval.respond": (params, emit) => {
         if (fail) throw new Error("approval temporarily refused");
+        emit("approval.settled", { prompt_id: params.prompt_id }, "second-runtime", { profile: "second" });
         return { status: "resolved", prompt_id: params.prompt_id };
       },
     }, true);
@@ -718,6 +727,8 @@ describe("Hermes canonical sessions", () => {
     fail = false;
     expect((await bridge.call("confirmed", "exec.approval.resolve", { id, decision: "allow-always" })).ok).toBe(true);
     expect((await bridge.call("retry", "exec.approval.resolve", { id, decision: "allow-always" })).ok).toBe(true);
+    expect(bridge.frames.filter((frame) => frame.event === "exec.approval.resolved" && at(frame, "payload.id") === id)
+      .map((frame) => at(frame, "payload.decision"))).toEqual(["allow-always"]);
     const answers = agent.received.filter((frame) => frame.method === "approval.respond");
     expect(answers).toHaveLength(2);
     expect(answers[1]?.params).toEqual({
@@ -736,7 +747,7 @@ describe("native approval reconnect", () => {
     let pending = [{ kind: "approval", prompt_id: "expired", command: "Read fixture", execution_generation: 4, choices: ["once", "deny"], timeout_s: 0.02 }];
     const agent = await startFakeHermesAgent({
       "session.resume": () => ({ ...nativeSnapshot("hermes"), prompts: pending }),
-      "approval.respond": () => ({ status: "resolved" }),
+      "approval.respond": (params) => ({ status: "resolved", prompt_id: params.prompt_id }),
     }, true);
     const first = await openBridge(agent.url);
     const sessionKey = "agent:hermes:hermes-stored";
@@ -759,4 +770,101 @@ describe("native approval reconnect", () => {
       { session_id: "hermes-stored", choice: "once", prompt_id: "fresh", execution_generation: 4 },
     ]);
   });
+});
+
+describe("canonical session recovery", () => {
+  it("resets the owned main transcript and reattaches to it after reconnect", async () => {
+    let reset = false;
+    const fixture = () => ({ ...nativeSnapshot("hermes"), stored_session_id: "owned-session", message_count: reset ? 0 : 1,
+      info: { title: reset ? null : "Hermes3D" }, messages: reset ? [] : [{ role: "assistant", text: "Prior conversation" }],
+    });
+    const agent = await startFakeHermesAgent({
+      "session.list": () => ({ sessions: reset ? [{ id: "unrelated", title: "Other viewer" }] : [{ id: "owned-session", title: "Hermes3D" }] }),
+      "session.resume": (params) => {
+        if (params.session_id === "owned-session" || params.title === "Hermes3D") return fixture();
+        throw new Error("Wrong stored session");
+      },
+      "session.mutate": (params) => {
+        expect(params).toMatchObject({ operation: "reset", session_id: "owned-session", expected_revision: 3, expected_generation: 4 });
+        reset = true;
+        return { target_session_id: "new-transcript", previous_target_session_id: "old-transcript", revision: 4 };
+      },
+    }, true);
+    const first = await openBridge(agent.url);
+    const key = "agent:hermes:main";
+    expect(at(await first.call("old", "chat.history", { sessionKey: key }), "payload.messages.0.content")).toBe("Prior conversation");
+    expect((await first.call("new", "sessions.reset", { key })).ok).toBe(true);
+    expect(at(await first.call("blank", "chat.history", { sessionKey: key }), "payload.messages")).toEqual([]);
+    expect(agent.received.some((frame) => frame.method === "session.detach")).toBe(false);
+    first.upstream.terminate();
+    const second = await openBridge(agent.url);
+    expect(at(await second.call("reconnected", "chat.history", { sessionKey: key }), "payload.messages")).toEqual([]);
+    expect(agent.received.filter((frame) => frame.method === "session.mutate")).toHaveLength(1);
+    expect(agent.received.some((frame) => at(frame, "params.session_id") === "unrelated")).toBe(false);
+  });
+
+  it("adopts a tools-first external run and reattaches to replay missing deltas", async () => {
+    const params = { replay_epoch: "native-epoch", execution_generation: 5, admission_id: "external-gap" };
+    const agent = await startFakeHermesAgent({
+      "session.resume": () => nativeSnapshot("hermes"),
+      "session.events.since": (request, emit) => {
+        expect(request).toMatchObject({ session_id: "hermes-stored", last_sequence: 1, replay_epoch: "native-epoch" });
+        emit("message.complete", { text: "A recovered reply" }, "hermes-runtime", { ...params, seq: 4 });
+        return { events: [
+          { type: "message.delta", session_id: "hermes-runtime", payload: { text: "A recovered ", offset: 0 }, ...params, seq: 2 },
+          { type: "message.delta", session_id: "hermes-runtime", payload: { text: "reply", offset: 12 }, ...params, seq: 3 },
+        ] };
+      },
+    }, true);
+    const bridge = await openBridge(agent.url);
+    await bridge.call("attach", "chat.history", { sessionKey: "agent:hermes:hermes-stored" });
+    agent.push(nativeEvent("hermes-runtime", "tool.start", { name: "fixture" }, { ...params, seq: 1 }));
+    const tool = await bridge.waitFor((frame) => frame.event === "agent" && at(frame, "payload.stream") === "tool", "tool-first run");
+    const runId = at(tool, "payload.runId");
+    expect(bridge.frames.some((frame) => frame.event === "chat" && at(frame, "payload.runId") === runId)).toBe(true);
+    agent.push(nativeEvent("hermes-runtime", "session.replay_gap", {}));
+    await bridge.waitFor((frame) => at(frame, "payload.state") === "final", "replayed final");
+    expect(bridge.frames.filter((frame) => frame.event === "chat")
+      .map((frame) => at(frame, "payload.message.content"))).toEqual(["", "A recovered ", "A recovered reply", "A recovered reply"]);
+  });
+
+  it("cancels the exact queued admission without stopping a different generation", async () => {
+    const agent = await startFakeHermesAgent({
+      "session.create": () => nativeSnapshot("hermes"),
+      "prompt.submit": () => ({ status: "queued", admission_id: "queued-fixture" }),
+      "prompt.cancel": () => ({ status: "terminal", outcome: "cancelled" }),
+    }, true);
+    const bridge = await openBridge(agent.url);
+    const sessionKey = "agent:hermes:main";
+    expect((await bridge.call("submit", "chat.send", { sessionKey, message: "hello", idempotencyKey: "queued-run" })).ok).toBe(true);
+    expect(at(await bridge.call("abort", "chat.abort", { sessionKey, runId: "queued-run" }), "payload.aborted")).toBe(1);
+    expect(agent.received.find((frame) => frame.method === "prompt.cancel")?.params).toEqual({ session_id: "hermes-stored", admission_id: "queued-fixture" });
+    expect(agent.received.some((frame) => frame.method === "session.interrupt")).toBe(false);
+    expect(bridge.frames.some((frame) => at(frame, "payload.state") === "aborted")).toBe(true);
+  });
+});
+
+it("uses the canonical receipt when a prompt acceptance outlives the first bridge connection", async () => {
+  const admitted = new Set<unknown>();
+  const agent = await startFakeHermesAgent({
+    "session.resume": () => nativeSnapshot("hermes"),
+    "prompt.submit": (params) => {
+      if (admitted.has(params.submission_id)) return { status: "terminal", admission_id: "durable-one" };
+      admitted.add(params.submission_id);
+      setTimeout(() => agent.disconnect(), 1);
+      return new Promise(() => {});
+    },
+    "prompt.receipt": () => ({ status: "terminal", outcome: "completed", result: { final_response: "Only one answer" } }),
+  }, true);
+  const request = { sessionKey: "agent:hermes:hermes-stored", idempotencyKey: "one-browser-input", message: "hello" };
+  const first = await openBridge(agent.url);
+  const disconnect = new Promise((resolve) => first.upstream.once("close", resolve));
+  first.send({ type: "req", id: "send-before-disconnect", method: "chat.send", params: request });
+  await disconnect;
+  const second = await openBridge(agent.url);
+  const returned = await second.call("retry-after-disconnect", "chat.send", request);
+  expect(returned.payload).toEqual({ status: "terminal", runId: "one-browser-input", text: "Only one answer" });
+  expect(admitted.size).toBe(1);
+  expect(agent.received.filter((frame) => frame.method === "prompt.submit").map((frame) => at(frame, "params.submission_id")))
+    .toEqual(["one-browser-input", "one-browser-input"]);
 });
