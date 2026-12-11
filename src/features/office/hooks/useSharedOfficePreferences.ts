@@ -56,7 +56,10 @@ export function useSharedOfficePreferences() {
     }
   }, [acceptPreferences]);
 
-  const save = useCallback((patch: OfficeWorkspacePreferencesPatch): Promise<void> => {
+  const save = useCallback((
+    patch: OfficeWorkspacePreferencesPatch,
+    expectedFurnitureRevision?: number,
+  ): Promise<OfficeWorkspacePreferences> => {
     const generation = writeGeneration.current;
     const next = writes.current.then(async () => {
       if (generation !== writeGeneration.current) throw new Error("The shared office changed in another session.");
@@ -64,7 +67,7 @@ export function useSharedOfficePreferences() {
       const response = await fetch(ROUTE, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...patch, expectedRevision: base.revision }),
+        body: JSON.stringify({ ...patch, expectedRevision: base.revision, expectedFurnitureRevision }),
       });
       const result = await readResponse(response);
       if (response.status === 409) writeGeneration.current += 1;
@@ -72,8 +75,9 @@ export function useSharedOfficePreferences() {
       if (!response.ok || !result.preferences) {
         throw new Error(result.error ?? "Could not save shared office preferences.");
       }
+      return result.preferences;
     });
-    writes.current = next.catch(() => {});
+    writes.current = next.then(() => {}, () => {});
     return next;
   }, [acceptPreferences]);
 

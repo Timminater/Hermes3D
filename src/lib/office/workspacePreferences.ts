@@ -5,6 +5,7 @@ const MAX_FURNITURE_ITEMS = 2_000;
 
 export type OfficeWorkspacePreferences = {
   revision: number;
+  furnitureRevision: number;
   onboardingCompleted: boolean | null;
   furniture: FurnitureItem[] | null;
 };
@@ -54,5 +55,8 @@ export function parseOfficeWorkspacePreferences(value: unknown): OfficeWorkspace
     (onboardingCompleted !== null && typeof onboardingCompleted !== "boolean")) return null;
   const furniture = value.furniture === null ? null : parseOfficeFurniture(value.furniture);
   if (furniture === null && value.furniture !== null) return null;
-  return { revision, onboardingCompleted, furniture };
+  const furnitureRevision = value.furnitureRevision ?? (furniture === null ? 0 : revision);
+  if (typeof furnitureRevision !== "number" || !Number.isSafeInteger(furnitureRevision) ||
+    furnitureRevision < 0 || furnitureRevision > revision) return null;
+  return { revision, furnitureRevision, onboardingCompleted, furniture };
 }

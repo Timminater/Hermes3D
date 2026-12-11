@@ -31,6 +31,7 @@ import * as THREE from "three";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
+import { saveSharedFurniture } from "@/features/retro-office/core/sharedFurnitureSave";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -2571,6 +2572,7 @@ export function RetroOffice3D({
   storageNamespace = "default",
   layoutPreset = "office",
   sharedFurniture,
+  sharedFurnitureRevision,
   onSaveSharedFurniture,
   deskAssignmentByDeskUid = EMPTY_STRING_RECORD,
   cleaningCues = EMPTY_CLEANING_CUES,
@@ -2689,7 +2691,8 @@ export function RetroOffice3D({
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
   sharedFurniture?: FurnitureItem[] | null;
-  onSaveSharedFurniture?: (items: FurnitureItem[]) => Promise<void>;
+  sharedFurnitureRevision?: number;
+  onSaveSharedFurniture?: (items: FurnitureItem[], expectedRevision: number) => Promise<number>;
   deskAssignmentByDeskUid?: Record<string, string>;
   cleaningCues?: OfficeCleaningCue[];
   deskHoldByAgentId?: Record<string, boolean>;
@@ -3717,44 +3720,82 @@ export function RetroOffice3D({
   );
 
   const lastFurnitureSavedRef = useRef<FurnitureItem[] | null>(null);
+  const hydratedFurnitureRevisionRef = useRef<number | null>(null);
+  const layoutWriteRef = useRef<Promise<boolean> | null>(null);
+  const pendingDeskResets = useRef(new Set<string>());
   const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
+  const [layoutSaving, setLayoutSaving] = useState(false);
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
-  const saveFurnitureToWorkspace = useCallback((items: FurnitureItem[]) => {
-    if (!onSaveSharedFurniture) return;
-    lastFurnitureSavedRef.current = items;
+  const saveFurnitureToWorkspace = useCallback((items: FurnitureItem[], retry = false) => {
+    const baseRevision = retry ? sharedFurnitureRevision : hydratedFurnitureRevisionRef.current;
+    if (!onSaveSharedFurniture || baseRevision == null) return Promise.resolve(false);
+    if (layoutWriteRef.current) return layoutWriteRef.current;
+    setLayoutSaving(true);
     setLayoutSaveError(null);
-    void onSaveSharedFurniture(items).catch((error: unknown) => {
-      if (lastFurnitureSavedRef.current !== items) return;
-      setLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
-    });
-  }, [onSaveSharedFurniture]);
+    const write = saveSharedFurniture(onSaveSharedFurniture, items, baseRevision, pendingDeskResets.current, onDeskAssignmentsReset)
+      .then(({ revision, clearedDeskUids }) => {
+        hydratedFurnitureRevisionRef.current = revision;
+        lastFurnitureSavedRef.current = items;
+        for (const deskUid of clearedDeskUids) pendingDeskResets.current.delete(deskUid);
+        return true;
+      }).catch((error: unknown) => {
+        setLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
+        return false;
+      }).finally(() => {
+        layoutWriteRef.current = null;
+        setLayoutSaving(false);
+      });
+    layoutWriteRef.current = write;
+    return write;
+  }, [onDeskAssignmentsReset, onSaveSharedFurniture, sharedFurnitureRevision]);
 
   useEffect(() => {
-    if (readOnly || !onSaveSharedFurniture || sharedFurnitureHydrated || sharedFurniture === undefined) return;
+    if (readOnly || !onSaveSharedFurniture || sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
+    if (sharedFurnitureHydrated) {
+      if (layoutSaving || layoutSaveError || lastFurnitureSavedRef.current !== furniture ||
+        hydratedFurnitureRevisionRef.current === sharedFurnitureRevision) return;
+      // A server update can hydrate a clean scene. A dirty draft keeps the
+      // revision it was based on and explicitly conflicts if that changed.
+      if (sharedFurniture !== null) {
+        hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
+        lastFurnitureSavedRef.current = sharedFurniture;
+        setFurniture(sharedFurniture);
+      }
+      return;
+    }
+    hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
     // The browser's old layout only seeds an installation that has no saved layout.
     if (sharedFurniture === null) {
       lastFurnitureSavedRef.current = furniture;
-      if (loadFurniture(storageNamespace) !== null) saveFurnitureToWorkspace(furniture);
+      if (loadFurniture(storageNamespace) !== null) void saveFurnitureToWorkspace(furniture);
     } else {
       lastFurnitureSavedRef.current = sharedFurniture;
       setFurniture(sharedFurniture);
     }
     setSharedFurnitureHydrated(true);
-  }, [furniture, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurniture, sharedFurnitureHydrated, storageNamespace]);
+  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurniture, sharedFurnitureHydrated, sharedFurnitureRevision, storageNamespace]);
 
   useEffect(() => {
     if (readOnly) return;
-    if (onSaveSharedFurniture && (!sharedFurnitureHydrated || layoutSaveError || lastFurnitureSavedRef.current === furniture)) return;
+    if (onSaveSharedFurniture && (!sharedFurnitureHydrated || layoutSaving || layoutSaveError || lastFurnitureSavedRef.current === furniture)) return;
     const timeoutId = window.setTimeout(() => {
-      if (onSaveSharedFurniture) saveFurnitureToWorkspace(furniture);
+      if (onSaveSharedFurniture) void saveFurnitureToWorkspace(furniture);
       else saveFurniture(furniture, storageNamespace);
     }, 300);
     return () => window.clearTimeout(timeoutId);
-  }, [furniture, layoutSaveError, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
 
   const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
-    if (mode === "2d" && sharedFurnitureHydrated && !layoutSaveError && lastFurnitureSavedRef.current !== furniture) {
-      saveFurnitureToWorkspace(furniture);
+    if (mode === "2d" && sharedFurnitureHydrated && lastFurnitureSavedRef.current !== furniture) {
+      // Stay in the editor until the save is acknowledged so a conflict does
+      // not discard a layout draft during a renderer switch.
+      void (async () => {
+        if (layoutSaveError) return;
+        if (layoutWriteRef.current && !await layoutWriteRef.current) return;
+        if (lastFurnitureSavedRef.current !== furniture && !await saveFurnitureToWorkspace(furniture)) return;
+        onRenderModeChange?.(mode);
+      })();
+      return;
     }
     onRenderModeChange?.(mode);
   }, [furniture, layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
@@ -5487,20 +5528,19 @@ export function RetroOffice3D({
     const selectedDeskUid =
       selectedItem?.type === "desk_cubicle" ? selectedItem._uid : null;
     if (selectedDeskUid) {
-      onDeskAssignmentChange?.(selectedDeskUid, null);
+      if (onSaveSharedFurniture) pendingDeskResets.current.add(selectedDeskUid);
+      else onDeskAssignmentChange?.(selectedDeskUid, null);
     }
     setFurniture((prev) => prev.filter((i) => i._uid !== selectedUid));
     setSelectedUid(null);
     setDrawerOpen(true);
-  }, [onDeskAssignmentChange, selectedItem, selectedUid]);
+  }, [onDeskAssignmentChange, onSaveSharedFurniture, selectedItem, selectedUid]);
 
   const handleReset = () => {
     if (!window.confirm("Reset the office to the default layout?")) return;
-    onDeskAssignmentsReset?.(
-      furniture
-        .filter((item) => item.type === "desk_cubicle")
-        .map((item) => item._uid),
-    );
+    const deskUids = furniture.filter((item) => item.type === "desk_cubicle").map((item) => item._uid);
+    if (onSaveSharedFurniture) deskUids.forEach((uid) => pendingDeskResets.current.add(uid));
+    else onDeskAssignmentsReset?.(deskUids);
     setFurniture(materializeDefaults(layoutPreset));
     setSelectedUid(null);
     setDrag({ kind: "idle" });
@@ -5780,7 +5820,7 @@ export function RetroOffice3D({
       {layoutSaveError ? (
         <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
           {layoutSaveError}
-          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => saveFurnitureToWorkspace(furniture)}>
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furniture, true)}>
             Save this layout again
           </button>
         </div>

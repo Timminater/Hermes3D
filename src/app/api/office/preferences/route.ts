@@ -49,11 +49,14 @@ export async function PUT(request: Request) {
   }
 
   if (!isPreferenceObject(payload)) return respond({ error: "Invalid office preferences." }, 400);
-  const { expectedRevision, onboardingCompleted, furniture } = payload;
+  const { expectedRevision, expectedFurnitureRevision, onboardingCompleted, furniture } = payload;
   const items = furniture === undefined ? undefined : parseOfficeFurniture(furniture);
   if (typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
     (onboardingCompleted !== undefined && typeof onboardingCompleted !== "boolean") ||
-    items === null || (items === undefined && onboardingCompleted === undefined)) {
+    items === null || (items === undefined && onboardingCompleted === undefined) ||
+    (expectedFurnitureRevision !== undefined && (typeof expectedFurnitureRevision !== "number" ||
+      !Number.isSafeInteger(expectedFurnitureRevision) || expectedFurnitureRevision < 0 ||
+      items === undefined || onboardingCompleted !== undefined))) {
     return respond({ error: "Provide a valid revision and office layout or onboarding state." }, 400);
   }
 
@@ -61,7 +64,7 @@ export async function PUT(request: Request) {
     const result = saveOfficeWorkspacePreferences(expectedRevision, {
       ...(items === undefined ? {} : { furniture: items }),
       ...(onboardingCompleted === undefined ? {} : { onboardingCompleted }),
-    });
+    }, expectedFurnitureRevision);
     return result.conflict
       ? respond({ error: "The shared office changed in another session.", preferences: result.preferences }, 409)
       : respond({ preferences: result.preferences });

@@ -1131,8 +1131,10 @@ export function OfficeScreen({
       setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
     });
   }, [saveWorkspacePreferences, showLegacyOnboarding, workspacePreferences]);
-  const saveWorkspaceFurniture = useCallback((furniture: FurnitureItem[]) =>
-    saveWorkspacePreferences({ furniture }), [saveWorkspacePreferences]);
+  const saveWorkspaceFurniture = useCallback(async (furniture: FurnitureItem[], expectedRevision: number) => {
+    const saved = await saveWorkspacePreferences({ furniture }, expectedRevision);
+    return saved.furnitureRevision;
+  }, [saveWorkspacePreferences]);
   const [forceShowOnboarding, setForceShowOnboarding] = useState(false);
   const activeFloor = getOfficeFloor();
 
@@ -4645,6 +4647,7 @@ export function OfficeScreen({
           storageNamespace={activeFloor.id}
           layoutPreset="office"
           sharedFurniture={workspacePreferences?.furniture}
+          sharedFurnitureRevision={workspacePreferences?.furnitureRevision}
           onSaveSharedFurniture={saveWorkspaceFurniture}
           officeCenterSignal={officeCameraCenterSignal}
           animationState={officeAnimationState}

@@ -35,7 +35,7 @@ const resolveStorePath = () => {
 const defaultStore = (): LayoutSnapshotStore => ({
   schemaVersion: 2,
   snapshots: {},
-  workspace: { revision: 0, onboardingCompleted: null, furniture: null },
+  workspace: { revision: 0, furnitureRevision: 0, onboardingCompleted: null, furniture: null },
 });
 
 const readStore = (): { store: LayoutSnapshotStore; corrupt: boolean } => {
@@ -116,16 +116,22 @@ export const loadOfficeWorkspacePreferences = () => readStore().store.workspace;
 export function saveOfficeWorkspacePreferences(
   expectedRevision: number,
   patch: OfficeWorkspacePreferencesPatch,
+  expectedFurnitureRevision?: number,
 ): { preferences: OfficeWorkspacePreferences; conflict: boolean } {
   // Read, compare and commit synchronously in the production Studio process.
   const { store, corrupt } = readStore();
   const current = store.workspace;
   const next = { ...current, ...patch };
-  const unchanged = current.onboardingCompleted === next.onboardingCompleted &&
-    JSON.stringify(current.furniture) === JSON.stringify(next.furniture);
-  if (unchanged) return { preferences: current, conflict: false };
-  if (expectedRevision !== current.revision) return { preferences: current, conflict: true };
-  const preferences = { ...next, revision: current.revision + 1 };
+  const furnitureChanged = JSON.stringify(current.furniture) !== JSON.stringify(next.furniture);
+  if (current.onboardingCompleted === next.onboardingCompleted && !furnitureChanged) {
+    return { preferences: current, conflict: false };
+  }
+  const conflict = expectedFurnitureRevision === undefined
+    ? expectedRevision !== current.revision
+    : expectedFurnitureRevision !== current.furnitureRevision;
+  if (conflict) return { preferences: current, conflict: true };
+  const revision = current.revision + 1;
+  const preferences = { ...next, revision, furnitureRevision: furnitureChanged ? revision : current.furnitureRevision };
   writeStore({ ...store, workspace: preferences }, corrupt);
   return { preferences, conflict: false };
 }
