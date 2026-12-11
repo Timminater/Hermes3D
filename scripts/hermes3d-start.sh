@@ -94,6 +94,13 @@ fi
 GATEWAY_WS_URL="ws://localhost:$ADAPTER_PORT"
 
 # ── 3. Next.js dev server (default 3000) ─────────────────────────────────────
+start_studio() {
+  cd "$HERMES3D_DIR"
+  PORT="$APP_PORT" HERMES3D_GATEWAY_URL="$GATEWAY_WS_URL" \
+    HERMES3D_GATEWAY_ADAPTER_TYPE=hermes HERMES3D_GATEWAY_TOKEN="${HERMES_ADAPTER_TOKEN:-}" \
+    nohup npm run dev > "$LOG_DIR/hermes3d-dev.log" 2>&1 &
+}
+
 APP_PORT=3000
 if ! port_free $APP_PORT; then
   if port_owned_by $APP_PORT "node.*next|next-server|server/index\.js"; then
@@ -102,28 +109,18 @@ if ! port_free $APP_PORT; then
     APP_PORT=$(find_free_port $((APP_PORT + 1)))
     warn "Port 3000 taken by another process → using :$APP_PORT for Hermes3D."
     log "Starting Hermes3D dev server on :$APP_PORT..."
-    cd "$HERMES3D_DIR"
-    nohup env PORT="$APP_PORT" HERMES3D_GATEWAY_URL="$GATEWAY_WS_URL" \
-      npm run dev > "$LOG_DIR/hermes3d-dev.log" 2>&1 &
+    start_studio
   fi
 else
   log "Starting Hermes3D dev server on :$APP_PORT..."
-  cd "$HERMES3D_DIR"
-  nohup env PORT="$APP_PORT" HERMES3D_GATEWAY_URL="$GATEWAY_WS_URL" \
-    npm run dev > "$LOG_DIR/hermes3d-dev.log" 2>&1 &
+  start_studio
 fi
 
 # ── 4. Wait until the app responds ───────────────────────────────────────────
 log "Waiting for Hermes3D to be ready at :$APP_PORT..."
-ready=0
-for i in $(seq 1 90); do
-  if curl -fsS "http://localhost:$APP_PORT/api/health" | grep -q '"ok":true'; then
-    ready=1; break
-  fi
-  sleep 1
-done
-if [ "$ready" -eq 0 ]; then
-  warn "Timed out waiting for :$APP_PORT — check $LOG_DIR/hermes3d-dev.log"
+cd "$HERMES3D_DIR"
+if ! node "$SCRIPT_DIR/studio-ready.mjs" "http://localhost:$APP_PORT"; then
+  warn "Hermes3D did not become ready at :$APP_PORT — check $LOG_DIR/hermes3d-dev.log"
   exit 1
 fi
 

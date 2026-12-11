@@ -93,9 +93,9 @@ protocols are not compatible. See the troubleshooting section of the tutorial.
 
 To talk to that JSON-RPC endpoint on purpose, switch the backend to
 **Hermes Agent (direct)** and follow
-[`hermes-agent-tailscale.md`](hermes-agent-tailscale.md). Note that a dashboard
-bound to a public address is gated and rejects token auth, so that guide binds
-the backend to loopback and tunnels it.
+[`hermes-agent-tailscale.md`](hermes-agent-tailscale.md) for compatible listeners
+and deployment token setup. The native bridge authenticates each upgrade with a
+single-use WebSocket ticket.
 
 ### 5. Optional all-in-one local startup
 
@@ -105,8 +105,10 @@ The repo also includes:
 bash scripts/hermes3d-start.sh
 ```
 
-That script now resolves the repo root dynamically from the script
-location instead of assuming a machine-specific checkout path.
+The helper resolves the checkout from the script location, selects the
+standalone adapter for the Studio server it launches, and opens the browser
+after Studio reports healthy. If Studio requires sign-in, the readiness check
+uses the configured access token and keeps the returned cookie in memory.
 
 ## What this adapter supports
 

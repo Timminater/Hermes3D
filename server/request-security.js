@@ -1,5 +1,7 @@
 const { isIP } = require("node:net");
 
+const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const forwardedValue = (req, header) => {
   if (process.env.TRUSTED_PROXY !== "1") return "";
   const value = req.headers?.[header];
@@ -17,12 +19,22 @@ const resolveClientIp = (req) => {
 const hasSameOrigin = (req) => {
   const origin = req.headers?.origin;
   if (origin === undefined) return true;
+  const host = req.headers?.host;
+  if (typeof host !== "string" || !host || /[\s/?#@\\]/.test(host)) return false;
   try {
     const scheme = isHttpsRequest(req) ? "https:" : "http:";
-    return typeof origin === "string" && origin === new URL(scheme + "//" + req.headers.host).origin;
+    return typeof origin === "string" && origin === new URL(scheme + "//" + host).origin;
   } catch {
     return false;
   }
+};
+
+const allowHttpOrigin = (req, res) => {
+  if (READ_ONLY_METHODS.has(req.method) || hasSameOrigin(req)) return true;
+  res.statusCode = 403;
+  res.setHeader("Cache-Control", "no-store");
+  res.end();
+  return false;
 };
 
 const applySecurityHeaders = (req, res, { dev }) => {
@@ -54,4 +66,4 @@ const applySecurityHeaders = (req, res, { dev }) => {
   }
 };
 
-module.exports = { applySecurityHeaders, hasSameOrigin, isHttpsRequest, resolveClientIp };
+module.exports = { allowHttpOrigin, applySecurityHeaders, hasSameOrigin, isHttpsRequest, resolveClientIp };

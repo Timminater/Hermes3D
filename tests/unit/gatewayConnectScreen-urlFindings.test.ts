@@ -31,7 +31,8 @@ describe("GatewayConnectScreen upstream URL findings", () => {
 
     const dashboardFinding = screen.getByTestId("gateway-url-finding-hermes_agent_dashboard_port");
     expect(dashboardFinding.textContent).toMatch(/JSON-RPC 2\.0/);
-    expect(dashboardFinding.textContent).toMatch(/npm run hermes-adapter/);
+    expect(dashboardFinding.textContent).toMatch(/Select Hermes Agent \(direct\)/);
+    expect(dashboardFinding.textContent).toMatch(/listener that issues WebSocket tickets/);
     expect(screen.getByTestId("gateway-url-finding-tls_on_plain_tailnet_port")).toBeTruthy();
   });
 

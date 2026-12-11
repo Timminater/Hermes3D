@@ -4,7 +4,7 @@ const next = require("next");
 const { loadEnvConfig } = require("@next/env");
 
 const { loadBuildId } = require("./build-identity");
-const { applySecurityHeaders, hasSameOrigin } = require("./request-security");
+const { allowHttpOrigin, applySecurityHeaders, hasSameOrigin } = require("./request-security");
 const { createAccessGate } = require("./access-gate");
 const { createGatewayProxy } = require("./gateway-proxy");
 const { assertPublicHostAllowed, resolveHosts } = require("./network-policy");
@@ -128,6 +128,7 @@ async function main() {
   const httpsCert = useHttps ? await generateHttpsCert() : null;
   const handleRequest = (req, res) => {
     applySecurityHeaders(req, res, { dev });
+    if (!allowHttpOrigin(req, res)) return;
     if (accessGate.handleHttp(req, res)) return;
     void requestHandler(req, res);
   };
