@@ -826,13 +826,7 @@ const normalizeGatewayProfiles = (
 ): Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> | undefined => {
   if (!isRecord(value)) return undefined;
   const profiles: Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> = {};
-  for (const adapterType of [
-    "hermes",
-    "demo",
-    "local",
-    "hermes3d",
-    "custom",
-  ] as const) {
+  for (const adapterType of STUDIO_GATEWAY_ADAPTER_TYPES) {
     const normalized = normalizeGatewayProfile(value[adapterType]);
     if (normalized) {
       profiles[adapterType] = normalized;
@@ -892,13 +886,7 @@ const mergeGatewayProfiles = (
   const next: Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> = {
     ...(current ?? {}),
   };
-  for (const adapterType of [
-    "hermes",
-    "demo",
-    "local",
-    "hermes3d",
-    "custom",
-  ] as const) {
+  for (const adapterType of STUDIO_GATEWAY_ADAPTER_TYPES) {
     const profilePatch = patch[adapterType];
     if (profilePatch === undefined) continue;
     if (profilePatch === null) {
@@ -1292,12 +1280,21 @@ export const defaultStudioSettings = (): StudioSettings => ({
   taskBoard: {},
 });
 
+const gatewayUrlForBrowser = (value: string): string => {
+  try {
+    const url = new URL(value);
+    return url.username || url.password || url.search || url.hash ? "" : value;
+  } catch {
+    return "";
+  }
+};
+
 export const sanitizeStudioGatewaySettings = (
   value: StudioGatewaySettings | null,
 ): StudioGatewaySettingsPublic | null => {
   if (!value) return null;
   return {
-    url: value.url,
+    url: gatewayUrlForBrowser(value.url),
     tokenConfigured: value.token.length > 0,
     adapterType: value.adapterType,
     profiles: value.profiles
@@ -1305,7 +1302,7 @@ export const sanitizeStudioGatewaySettings = (
           Object.entries(value.profiles).map(([adapterType, profile]) => [
             adapterType,
             {
-              url: profile.url,
+              url: gatewayUrlForBrowser(profile.url),
               tokenConfigured: profile.token.length > 0,
             },
           ]),
@@ -1313,7 +1310,7 @@ export const sanitizeStudioGatewaySettings = (
       : undefined,
     lastKnownGood: value.lastKnownGood
       ? {
-          url: value.lastKnownGood.url,
+          url: gatewayUrlForBrowser(value.lastKnownGood.url),
           tokenConfigured: value.lastKnownGood.token.length > 0,
           adapterType: value.lastKnownGood.adapterType,
         }

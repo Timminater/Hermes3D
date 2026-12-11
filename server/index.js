@@ -1,7 +1,10 @@
 const http = require("node:http");
 const https = require("node:https");
 const next = require("next");
+const { loadEnvConfig } = require("@next/env");
 
+const { loadBuildId } = require("./build-identity");
+const { applySecurityHeaders, hasSameOrigin } = require("./request-security");
 const { createAccessGate } = require("./access-gate");
 const { createGatewayProxy } = require("./gateway-proxy");
 const { assertPublicHostAllowed, resolveHosts } = require("./network-policy");
@@ -65,6 +68,7 @@ const generateHttpsCert = async () => {
 
 async function main() {
   const dev = process.argv.includes("--dev");
+  loadEnvConfig(process.cwd(), dev);
   const useHttps = process.argv.includes("--https") || process.env.HTTPS === "true";
   const hostnames = Array.from(new Set(resolveHosts(process.env)));
   const hostname = hostnames[0] ?? "127.0.0.1";
@@ -82,7 +86,6 @@ async function main() {
     port,
     ...(dev ? { webpack: true } : null),
   });
-  const handle = app.getRequestHandler();
 
   const accessGate = createAccessGate({
     token: process.env.STUDIO_ACCESS_TOKEN,
@@ -95,52 +98,44 @@ async function main() {
     },
     log: (message) => console.info(message),
     logError: (message, error) => console.error(message, error),
-    allowWs: (req) => {
-      if (resolvePathname(req.url) !== "/api/gateway/ws") return false;
-      return true;
-    },
-    verifyClient: (info) => accessGate.allowUpgrade(info.req),
   });
 
   await app.prepare();
-  const handleUpgrade = app.getUpgradeHandler();
+  // Next's custom server wrapper automatically installs its own upgrade
+  // listener when using getRequestHandler(). Route with the prepared router
+  // handlers so each socket receives exactly one upgrade decision.
+  const { requestHandler, upgradeHandler } = app;
   const handleServerUpgrade = (req, socket, head) => {
-    if (resolvePathname(req.url) === "/api/gateway/ws") {
-      proxy.handleUpgrade(req, socket, head);
+    const pathname = resolvePathname(req.url);
+    const gateway = pathname === "/api/gateway/ws";
+    const hmr = dev && pathname === "/_next/webpack-hmr";
+    if (!gateway && !hmr) {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;
     }
-    handleUpgrade(req, socket, head);
+    if (!hasSameOrigin(req)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    if (!accessGate.allowUpgrade(req)) {
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    if (gateway) proxy.handleUpgrade(req, socket, head);
+    else void upgradeHandler(req, socket, head);
   };
 
   const httpsCert = useHttps ? await generateHttpsCert() : null;
-
-  const createServer = () =>
-    useHttps
-      ? https.createServer(httpsCert, (req, res) => {
-          if (accessGate.handleHttp(req, res)) return;
-          handle(req, res);
-        })
-      : http.createServer((req, res) => {
-          if (accessGate.handleHttp(req, res)) return;
-          handle(req, res);
-        });
-
-  const servers = hostnames.map(() => createServer());
-
-  const attachUpgradeHandlers = (server) => {
-    server.on("upgrade", handleServerUpgrade);
-    server.on("newListener", (eventName, listener) => {
-      if (eventName !== "upgrade") return;
-      if (listener === handleServerUpgrade) return;
-      process.nextTick(() => {
-        server.removeListener("upgrade", listener);
-      });
-    });
+  const handleRequest = (req, res) => {
+    applySecurityHeaders(req, res, { dev });
+    if (accessGate.handleHttp(req, res)) return;
+    void requestHandler(req, res);
   };
-
-  for (const server of servers) {
-    attachUpgradeHandlers(server);
-  }
+  const servers = hostnames.map(() => {
+    const server = useHttps ? https.createServer(httpsCert, handleRequest) : http.createServer(handleRequest);
+    server.on("upgrade", handleServerUpgrade);
+    return server;
+  });
 
   const listenOnHost = (server, host) =>
     new Promise((resolve, reject) => {
@@ -176,7 +171,7 @@ async function main() {
 
   const protocol = useHttps ? "https" : "http";
   const browserUrl = `${protocol}://${hostForBrowser}:${port}`;
-  console.info(`Open in browser: ${browserUrl}`);
+  console.info(`READY Hermes3D ${loadBuildId(dev)} at ${browserUrl}`);
   if (useHttps) {
     console.info("HTTPS mode: self-signed cert in use. You may need to accept a browser security warning once.");
     console.info(`Spotify redirect URI: ${browserUrl}/office`);

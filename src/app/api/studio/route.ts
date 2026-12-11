@@ -30,10 +30,10 @@ export async function GET() {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to load studio settings.";
-    console.error(message);
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    const error = "Failed to load Studio settings.";
+    console.error(error);
+    return NextResponse.json({ error }, { status: 500 });
   }
 }
 
@@ -43,7 +43,12 @@ export async function PUT(request: Request) {
     if (!rawBody.trim()) {
       return NextResponse.json({ error: "Invalid settings payload." }, { status: 400 });
     }
-    const body = JSON.parse(rawBody) as unknown;
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "Invalid settings payload." }, { status: 400 });
+    }
     if (!isPatch(body)) {
       return NextResponse.json({ error: "Invalid settings payload." }, { status: 400 });
     }
@@ -56,9 +61,9 @@ export async function PUT(request: Request) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to save studio settings.";
-    console.error(message);
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    const error = "Failed to save Studio settings.";
+    console.error(error);
+    return NextResponse.json({ error }, { status: 500 });
   }
 }

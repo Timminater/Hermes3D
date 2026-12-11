@@ -79,43 +79,25 @@ const createFrameRateLimiter = (
  * If UPSTREAM_ALLOWLIST env var is set, only those hosts are permitted.
  * Format: comma-separated hostnames, e.g. "gateway.percival-labs.ai,localhost"
  */
-const isUpstreamAllowed = (url) => {
-  const allowlist = (process.env.UPSTREAM_ALLOWLIST || "").trim();
-  if (!allowlist) {
-    if (process.env.NODE_ENV === "production") {
-      console.warn(
-        "[gateway-proxy] refusing upstream connection: UPSTREAM_ALLOWLIST is " +
-          "empty in production. Set UPSTREAM_ALLOWLIST=host1,host2 (comma-" +
-          "separated hostnames) to allow specific upstream hosts."
-      );
-      return false;
-    }
-    return true;
-  }
+const isUpstreamAllowed = (url, adapterType) => {
+  let parsed;
   try {
-    const parsed = new URL(url);
-    const allowed = allowlist
-      .split(",")
-      .map((h) => h.trim().toLowerCase())
-      .filter(Boolean);
-    const hostname = parsed.hostname.toLowerCase();
-    if (!allowed.includes(hostname)) {
-      console.warn(
-        `[gateway-proxy] refusing upstream connection to "${hostname}": host ` +
-          `not in UPSTREAM_ALLOWLIST (${allowlist}). Add the host to the ` +
-          `allowlist if you trust it.`
-      );
-      return false;
-    }
-    return true;
-  } catch (err) {
-    const reason = err && typeof err === "object" && "message" in err ? err.message : "invalid URL";
-    console.warn(
-      `[gateway-proxy] refusing upstream connection: could not parse URL ` +
-        `"${url}" (${reason}).`
-    );
+    parsed = new URL(url);
+  } catch {
     return false;
   }
+  const protocols = adapterType === EMBEDDED_ADAPTER_TYPE
+    ? ["http:", "https:", "ws:", "wss:"]
+    : ["ws:", "wss:"];
+  if (!protocols.includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return false;
+  }
+
+  const allowlist = (process.env.UPSTREAM_ALLOWLIST || "").split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  if (!allowlist.length) return process.env.NODE_ENV !== "production";
+  return allowlist.includes(parsed.hostname.toLowerCase());
 };
 
 const resolvePathname = (url) => {
@@ -193,7 +175,7 @@ function createGatewayProxy(options) {
     throw new Error("createGatewayProxy requires loadUpstreamSettings().");
   }
 
-  const wss = new WebSocketServer({ noServer: true, verifyClient });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_SIZE, verifyClient });
 
   wss.on("connection", (browserWs) => {
     let upstreamWs = null;
@@ -231,7 +213,7 @@ function createGatewayProxy(options) {
     };
 
     const sendConnectError = (code, message) => {
-      logError(`[gateway-proxy] connect failed (${code}): ${message}`);
+      logError(`[gateway-proxy] connect failed (${code})`);
       if (connectRequestId && !connectResponseSent) {
         connectResponseSent = true;
         sendToBrowser(buildErrorResponse(connectRequestId, code, message));
@@ -240,18 +222,17 @@ function createGatewayProxy(options) {
     };
 
     const forwardConnectFrame = (frame) => {
-      const browserHasAuth =
+      const browserHasSharedCredential =
         hasNonEmptyToken(frame.params) ||
         hasNonEmptyPassword(frame.params) ||
-        hasNonEmptyDeviceToken(frame.params) ||
-        hasCompleteDeviceAuth(frame.params);
-
-      const baseConnectFrame = browserHasAuth
-        ? frame
-        : {
-            ...frame,
-            params: injectAuthToken(frame.params, upstreamToken),
-          };
+        hasNonEmptyDeviceToken(frame.params);
+      // The standalone adapter requires a shared token even when the frame
+      // carries a signed device payload. Preserve device-only auth elsewhere.
+      const injectToken = upstreamToken && !browserHasSharedCredential &&
+        (!hasCompleteDeviceAuth(frame.params) || upstreamAdapterType === "hermes");
+      const baseConnectFrame = injectToken
+        ? { ...frame, params: injectAuthToken(frame.params, upstreamToken) }
+        : frame;
 
       const connectParams = isObject(baseConnectFrame.params)
         ? { ...baseConnectFrame.params }
@@ -280,8 +261,8 @@ function createGatewayProxy(options) {
         upstreamToken = typeof settings?.token === "string" ? settings.token.trim() : "";
         upstreamAdapterType =
           typeof settings?.adapterType === "string" ? settings.adapterType.trim() : "";
-      } catch (err) {
-        logError("Failed to load upstream gateway settings.", err);
+      } catch {
+        logError("Failed to load upstream gateway settings.");
         pendingUpstreamSetupError = {
           code: "studio.settings_load_failed",
           message: "Failed to load Studio gateway settings.",
@@ -289,6 +270,7 @@ function createGatewayProxy(options) {
         return;
       }
 
+      if (closed) return;
       if (!upstreamUrl) {
         pendingUpstreamSetupError = {
           code: "studio.gateway_url_missing",
@@ -297,10 +279,10 @@ function createGatewayProxy(options) {
         return;
       }
 
-      if (!isUpstreamAllowed(upstreamUrl)) {
+      if (!isUpstreamAllowed(upstreamUrl, upstreamAdapterType)) {
         pendingUpstreamSetupError = {
           code: "studio.gateway_url_blocked",
-          message: "Upstream gateway URL is not in the allowed hosts list.",
+          message: "Upstream gateway URL is invalid or its host is not allowed by UPSTREAM_ALLOWLIST.",
         };
         return;
       }
@@ -392,7 +374,7 @@ function createGatewayProxy(options) {
               ? reasonBuffer.toString()
               : "";
         log(
-          `[gateway-proxy] upstream closed code=${code} reason=${reason || "(none)"} hadConnect=${Boolean(connectRequestId)} responseSent=${connectResponseSent}`
+          `[gateway-proxy] upstream closed code=${code} hadConnect=${Boolean(connectRequestId)} responseSent=${connectResponseSent}`
         );
         if (!connectRequestId) {
           pendingUpstreamSetupError ||= {
@@ -422,7 +404,7 @@ function createGatewayProxy(options) {
           clearTimeout(upstreamHandshakeTimeoutId);
           upstreamHandshakeTimeoutId = null;
         }
-        logError("Upstream gateway WebSocket error.", err);
+        logError("Upstream gateway WebSocket error.");
 
         // The embedded bridge reports why hermes-agent refused (bad token,
         // gated auth, disabled chat). That detail is the whole diagnosis, so
@@ -449,7 +431,11 @@ function createGatewayProxy(options) {
       log("proxy connected");
     };
 
-    void startUpstream();
+    void startUpstream().then(() => {
+      if (connectRequestId && pendingUpstreamSetupError && !closed) {
+        sendConnectError(pendingUpstreamSetupError.code, pendingUpstreamSetupError.message);
+      }
+    }).catch(() => sendConnectError("studio.upstream_error", "Failed to connect to upstream gateway WebSocket."));
 
     browserWs.on("message", async (raw) => {
       const rawStr = String(raw ?? "");

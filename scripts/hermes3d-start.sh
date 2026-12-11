@@ -103,13 +103,13 @@ if ! port_free $APP_PORT; then
     warn "Port 3000 taken by another process → using :$APP_PORT for Hermes3D."
     log "Starting Hermes3D dev server on :$APP_PORT..."
     cd "$HERMES3D_DIR"
-    nohup env PORT="$APP_PORT" NEXT_PUBLIC_GATEWAY_URL="$GATEWAY_WS_URL" \
+    nohup env PORT="$APP_PORT" HERMES3D_GATEWAY_URL="$GATEWAY_WS_URL" \
       npm run dev > "$LOG_DIR/hermes3d-dev.log" 2>&1 &
   fi
 else
   log "Starting Hermes3D dev server on :$APP_PORT..."
   cd "$HERMES3D_DIR"
-  nohup env PORT="$APP_PORT" NEXT_PUBLIC_GATEWAY_URL="$GATEWAY_WS_URL" \
+  nohup env PORT="$APP_PORT" HERMES3D_GATEWAY_URL="$GATEWAY_WS_URL" \
     npm run dev > "$LOG_DIR/hermes3d-dev.log" 2>&1 &
 fi
 
@@ -117,13 +117,14 @@ fi
 log "Waiting for Hermes3D to be ready at :$APP_PORT..."
 ready=0
 for i in $(seq 1 90); do
-  if curl -sf "http://localhost:$APP_PORT" > /dev/null 2>&1; then
+  if curl -fsS "http://localhost:$APP_PORT/api/health" | grep -q '"ok":true'; then
     ready=1; break
   fi
   sleep 1
 done
 if [ "$ready" -eq 0 ]; then
   warn "Timed out waiting for :$APP_PORT — check $LOG_DIR/hermes3d-dev.log"
+  exit 1
 fi
 
 # ── 5. Open browser ───────────────────────────────────────────────────────────
