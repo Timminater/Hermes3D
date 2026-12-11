@@ -20,11 +20,11 @@ export function useOfficeExecApprovals(client: GatewayClient, status: GatewaySta
     setPending(next);
   }, []);
   useEffect(() => {
-    if (!enabled || status !== "connected") {
-      replace(empty);
-      return;
-    }
-    return client.onEvent((event) => {
+    if (!enabled) return;
+    const offStatus = client.onStatus((next) => {
+      if (next !== "connected") replace(empty);
+    });
+    const offEvent = client.onEvent((event) => {
       const agents = agentsRef.current();
       const approvalEffects = resolveExecApprovalEventEffects({ event, agents });
       if (!approvalEffects) return;
@@ -36,7 +36,11 @@ export function useOfficeExecApprovals(client: GatewayClient, status: GatewaySta
       });
       replace(pendingState);
     });
-  }, [client, enabled, replace, status]);
+    return () => {
+      offEvent();
+      offStatus();
+    };
+  }, [client, enabled, replace]);
 
   const resolve = useCallback((approvalId: string, decision: ExecApprovalDecision) => {
     if (!enabled || status !== "connected") return;
@@ -57,5 +61,5 @@ export function useOfficeExecApprovals(client: GatewayClient, status: GatewaySta
       isDisconnectLikeError: isGatewayDisconnectLikeError,
     });
   }, [client, enabled, replace, status]);
-  return { pending, resolve };
+  return { pending: enabled && status === "connected" ? pending : empty, resolve };
 }

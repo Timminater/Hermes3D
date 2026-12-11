@@ -115,7 +115,6 @@ import {
   logTranscriptDebugMetric,
 } from "@/features/agents/state/transcript";
 import {
-  buildGatewayModelChoices,
   type GatewayModelChoice,
 } from "@/lib/gateway/models";
 import type { GatewayModelPolicySnapshot } from "@/lib/gateway/models";
@@ -1071,7 +1070,10 @@ export function OfficeScreen({
   >({});
   // The office has a single floor — Hermes.
   const activeFloorId = DEFAULT_ACTIVE_FLOOR_ID;
-  const [gatewayModels, setGatewayModels] = useState<GatewayModelChoice[]>([]);
+  const [gatewayModelCatalog, setGatewayModelCatalog] = useState<{
+    agentId: string | null;
+    models: GatewayModelChoice[];
+  }>({ agentId: null, models: [] });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   // Office renderer preference (3D immersive vs. 2D pixel). Resolved after
@@ -2784,7 +2786,6 @@ export function OfficeScreen({
   }, [monitorAgentId, state.agents]);
 
   useEffect(() => {
-    setGatewayModels([]);
     if (!githubReviewAgentId) return;
     if (state.agents.some((agent) => agent.agentId === githubReviewAgentId)) {
       return;
@@ -2800,34 +2801,28 @@ export function OfficeScreen({
     setQaTestingAgentId(null);
   }, [qaTestingAgentId, state.agents]);
 
+  const modelCatalogAgentId =
+    activeAdapterType === "hermes-agent" && selectedChatAgentId && !selectedChatAgentId.startsWith("remote:")
+      ? selectedChatAgentId : null;
   useEffect(() => {
-    if (status !== "connected") return;
-    if (!runtimeSupportsModels) return;
+    if (status !== "connected" || !runtimeSupportsModels) return;
     let cancelled = false;
     void (async () => {
       try {
         const result = await provider.call<{ models: GatewayModelChoice[] }>(
           "models.list",
-          activeAdapterType === "hermes-agent" && selectedChatAgentId && !selectedChatAgentId.startsWith("remote:")
-            ? { agentId: selectedChatAgentId } : {},
+          modelCatalogAgentId ? { agentId: modelCatalogAgentId } : {},
         );
         if (!cancelled) {
-          setGatewayModels(
-            buildGatewayModelChoices(
-              Array.isArray(result.models) ? result.models : [],
-              null,
-            ),
-          );
+          setGatewayModelCatalog({ agentId: modelCatalogAgentId, models: Array.isArray(result.models) ? result.models : [] });
         }
       } catch {
-        // Models are optional - chat still works without model selection.
+        if (!cancelled) setGatewayModelCatalog({ agentId: modelCatalogAgentId, models: [] });
       }
-    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [status, provider, runtimeSupportsModels, activeAdapterType, selectedChatAgentId]);
+    return () => { cancelled = true; };
+  }, [status, provider, runtimeSupportsModels, modelCatalogAgentId]);
+  const gatewayModels = gatewayModelCatalog.agentId === modelCatalogAgentId ? gatewayModelCatalog.models : [];
 
   useEffect(() => {
     if (chatOpen && !selectedChatAgentId && state.agents.length > 0) {
@@ -2841,16 +2836,8 @@ export function OfficeScreen({
   );
 
   const chatController = useChatInteractionController({
-  const focusedChatSessionKey = focusedChatAgent?.sessionKey;
-  const focusedChatSessionEpoch = focusedChatAgent?.sessionEpoch;
-  const focusedChatHistoryLoaded = focusedChatAgent?.historyLoadedAt != null;
-  useEffect(() => {
-    if (chatOpen && selectedLocalChatAgentId && focusedChatSessionKey && !focusedChatHistoryLoaded) {
-      void requestAgentHistoryRefresh({ agentId: selectedLocalChatAgentId, reason: "chat-open" });
-    }
-  }, [chatOpen, selectedLocalChatAgentId, focusedChatSessionKey, focusedChatSessionEpoch, focusedChatHistoryLoaded, requestAgentHistoryRefresh]);
-  const officeApprovals = useOfficeExecApprovals(client, status, runtimeSupportsApprovals, () => stateRef.current.agents);
     client: provider,
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     status,
     agents: state.agents,
     dispatch: (action) => dispatch(action as never),
@@ -2869,6 +2856,15 @@ export function OfficeScreen({
       null)
     : null;
   const selectedLocalChatAgentId = focusedChatAgent?.agentId ?? null;
+  const focusedChatSessionKey = focusedChatAgent?.sessionKey;
+  const focusedChatSessionEpoch = focusedChatAgent?.sessionEpoch;
+  const focusedChatHistoryLoaded = focusedChatAgent?.historyLoadedAt != null;
+  useEffect(() => {
+    if (chatOpen && selectedLocalChatAgentId && focusedChatSessionKey && !focusedChatHistoryLoaded) {
+      void requestAgentHistoryRefresh({ agentId: selectedLocalChatAgentId, reason: "chat-open" });
+    }
+  }, [chatOpen, selectedLocalChatAgentId, focusedChatSessionKey, focusedChatSessionEpoch, focusedChatHistoryLoaded, requestAgentHistoryRefresh]);
+  const officeApprovals = useOfficeExecApprovals(client, status, runtimeSupportsApprovals, () => stateRef.current.agents);
   const agentEditorAgent = agentEditorAgentId
     ? (state.agents.find((agent) => agent.agentId === agentEditorAgentId) ?? null)
     : null;
@@ -5353,12 +5349,6 @@ export function OfficeScreen({
                 ) : (
                   chatRosterEntries.map((agent) => {
                     const isSelected = agent.id === selectedChatAgentId;
-                  canChangeModel={activeAdapterType !== "hermes-agent" ||
-                    client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
-                  canChangeThinking={activeAdapterType !== "hermes-agent"}
-                  pendingExecApprovals={(officeApprovals.pending.approvalsByAgentId[focusedChatAgent.agentId] ?? [])
-                    .filter((approval) => !approval.sessionKey || isSameSessionKey(approval.sessionKey, focusedChatAgent.sessionKey))}
-                  onResolveExecApproval={officeApprovals.resolve}
                     const isRunning = agent.isRunning;
                     return (
                       <button
@@ -5399,6 +5389,12 @@ export function OfficeScreen({
                   isSelected={false}
                   canSend={status === "connected"}
                   models={gatewayModels}
+                  canChangeModel={activeAdapterType !== "hermes-agent" ||
+                    client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                  canChangeThinking={activeAdapterType !== "hermes-agent"}
+                  pendingExecApprovals={(officeApprovals.pending.approvalsByAgentId[focusedChatAgent.agentId] ?? [])
+                    .filter((approval) => !approval.sessionKey || isSameSessionKey(approval.sessionKey, focusedChatAgent.sessionKey))}
+                  onResolveExecApproval={officeApprovals.resolve}
                   stopBusy={
                     chatController.stopBusyAgentId === focusedChatAgent.agentId
                   }
