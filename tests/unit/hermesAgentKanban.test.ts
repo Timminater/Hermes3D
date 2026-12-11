@@ -89,6 +89,14 @@ describe("toHermes3dKanbanTaskRecord", () => {
     ]);
   });
 
+  it("leaves whitespace in the gateway's confirmed task record intact", () => {
+    const title = " Preserved title ";
+    const body = "  First line\n\nSecond line  ";
+    const record = mustMap(sampleTask({ title, body }));
+    expect(record.title).toBe(title);
+    expect(record.description).toBe(body);
+  });
+
   it("rejects rows without an id or title", () => {
     expect(toHermes3dKanbanTaskRecord(sampleTask({ id: "" }))).toBeNull();
     expect(toHermes3dKanbanTaskRecord(sampleTask({ title: "  " }))).toBeNull();
@@ -142,21 +150,23 @@ describe("toKanbanPatchBody", () => {
     );
   });
 
-  it("maps title, description, and assignee onto the kanban fields", () => {
+  it("maps untrimmed text and the assignee onto the native Kanban fields", () => {
     expect(
       toKanbanPatchBody({
         title: "  New title ",
-        description: "Body text.",
+        description: "  Body text.\n\nNext line. ",
         assignedAgentId: "pr-reviewer",
       }),
     ).toEqual({
-      title: "New title",
-      body: "Body text.",
+      title: "  New title ",
+      body: "  Body text.\n\nNext line. ",
       assignee: "pr-reviewer",
     });
     // Explicit unassignment sends the empty string the PATCH API expects.
     expect(toKanbanPatchBody({ assignedAgentId: null }).assignee).toBe("");
     expect(toKanbanPatchBody({})).toEqual({});
+    expect(toKanbanPatchBody({ description: "" })).toEqual({ body: "" });
+    expect(() => toKanbanPatchBody({ title: "  " })).toThrow("Task title is required.");
   });
 });
 

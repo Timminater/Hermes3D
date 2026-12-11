@@ -1,9 +1,9 @@
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
-import type { TaskBoardCard } from "@/features/office/tasks/types";
+import type { TaskBoardCard, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { AgentState } from "@/features/agents/state/store";
 import type { CronJobSummary } from "@/lib/cron/types";
 
@@ -89,10 +89,13 @@ describe("TaskBoardView", () => {
     const onUpdateCard = vi.fn();
     const onDeleteCard = vi.fn();
     const onRefreshCronJobs = vi.fn();
-    const selectedCard = createCard();
-
-    render(
-      createElement(TaskBoardView, {
+    function ControlledBoard() {
+      const [selectedCard, setSelectedCard] = useState(createCard);
+      const updateCard: UpdateTaskBoardCard = (...args) => {
+        onUpdateCard(...args);
+        if (args[2] === "draft") setSelectedCard((card) => ({ ...card, ...args[1] }));
+      };
+      return createElement(TaskBoardView, {
         title: "Kanban",
         subtitle: "Track tasks.",
         agents: [createAgent()],
@@ -111,18 +114,31 @@ describe("TaskBoardView", () => {
         onCreateCard,
         onMoveCard,
         onSelectCard,
-        onUpdateCard,
+        onUpdateCard: updateCard,
         onDeleteCard,
         onRefreshCronJobs,
-      })
-    );
+      });
+    }
+
+    render(createElement(ControlledBoard));
 
     fireEvent.click(screen.getAllByRole("button", { name: /new task/i })[0]!);
     fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     fireEvent.click(screen.getAllByRole("button", { name: /new task/i })[1]!);
-    fireEvent.change(screen.getByLabelText("Title"), {
-      target: { value: "Create marketing website" },
-    });
+    const title = "Create marketing website ";
+    const description = "  First line\nSecond line  ";
+    const titleInput = screen.getByLabelText("Title");
+    const descriptionInput = screen.getByLabelText("Description");
+    fireEvent.change(titleInput, { target: { value: title } });
+    fireEvent.change(descriptionInput, { target: { value: description } });
+    expect(titleInput).toHaveValue(title);
+    expect(descriptionInput).toHaveValue(description);
+    expect(onUpdateCard.mock.calls).toEqual([
+      ["task-1", { title }, "draft"],
+      ["task-1", { description }, "draft"],
+    ]);
+    fireEvent.blur(titleInput);
+    fireEvent.blur(descriptionInput);
     fireEvent.change(screen.getByLabelText("Status"), {
       target: { value: "working" },
     });
@@ -134,7 +150,8 @@ describe("TaskBoardView", () => {
     expect(onCreateCard).toHaveBeenCalledTimes(1);
     expect(onRefreshCronJobs).toHaveBeenCalledTimes(1);
     expect(onSelectCard).toHaveBeenCalledWith(null);
-    expect(onUpdateCard).toHaveBeenCalledWith("task-1", { title: "Create marketing website" });
+    expect(onUpdateCard).toHaveBeenNthCalledWith(3, "task-1", { title }, "save");
+    expect(onUpdateCard).toHaveBeenNthCalledWith(4, "task-1", { description }, "save");
     expect(onMoveCard).toHaveBeenCalledWith("task-1", "working");
     expect(onUpdateCard).toHaveBeenCalledWith("task-1", { assignedAgentId: "agent-1" });
     expect(onDeleteCard).toHaveBeenCalledWith("task-1");
