@@ -251,20 +251,35 @@ Important runtime paths:
 Common environment variables:
 
 - `HOST` and `PORT` control the Studio server bind address and port.
-- `STUDIO_ACCESS_TOKEN` protects Studio when binding to a public host.
+- `STUDIO_ACCESS_TOKEN` is required when Studio binds outside loopback. Enter it at `/studio-login` to obtain a 12-hour HttpOnly session cookie. Restarting Studio expires outstanding sessions.
+- `HTTPS=true` or `npm run start -- --https` enables Studio's self-signed TLS. For a reverse proxy terminating TLS, preserve the public `Host`, overwrite `X-Forwarded-Proto`, replace `X-Forwarded-For` or append the immediate client's address, and set `TRUSTED_PROXY=1`. Limit direct access to Studio to the proxy before enabling that setting.
 - `UPSTREAM_ALLOWLIST` restricts which upstream gateway hosts Studio may proxy to. Set this in production.
 - `CUSTOM_RUNTIME_ALLOWLIST` restricts which hosts `/api/runtime/custom` may fetch. If unset, it falls back to `UPSTREAM_ALLOWLIST`.
-- `NEXT_PUBLIC_GATEWAY_URL` provides the default upstream gateway URL when Studio settings are empty. **Note:** this is a build-time variable — changes require `npm run build` to take effect.
-- `HERMES3D_GATEWAY_URL` and `HERMES3D_GATEWAY_TOKEN` provide a runtime alternative to `NEXT_PUBLIC_GATEWAY_URL` that takes effect on server restart without a rebuild.
-- `HERMES3D_GATEWAY_ADAPTER_TYPE` can pair with `HERMES3D_GATEWAY_URL` to mark those runtime defaults as `hermes`, `demo`, `local`, `hermes3d`, or `custom`.
-- If `HERMES3D_GATEWAY_URL` is not set, Studio can still surface local Hermes or demo adapter defaults from `HERMES_ADAPTER_PORT` / `DEMO_ADAPTER_PORT`.
-- `HERMES_API_URL` points the gateway adapter at the Hermes HTTP API. It defaults to `http://localhost:8642`.
-- Hermes file defaults come from `~/.hermes/hermes.json` when present.
+- A nonempty `HERMES3D_GATEWAY_URL` configures the deployed upstream and takes priority over saved Studio settings. Set `HERMES3D_GATEWAY_TOKEN` and `HERMES3D_GATEWAY_ADAPTER_TYPE` alongside it. The adapter types are `hermes` (standalone or gateway-protocol endpoint), `hermes-agent` (native Hermes Agent), `demo`, `local`, `hermes3d`, and `custom`. Restart Studio to pick up environment changes.
+- Without an explicit runtime URL, the saved Studio gateway takes priority, followed by local defaults from `HERMES_ADAPTER_PORT`, `DEMO_ADAPTER_PORT`, and Hermes configuration. A local default token can seed a saved connection only when the endpoint and adapter match. The legacy `NEXT_PUBLIC_GATEWAY_URL` is a fallback and carries only a nonsecret URL.
+- `HERMES_API_URL` is the OpenAI-compatible endpoint for the standalone adapter and defaults to `http://localhost:8642`. `HERMES_API_KEY` authenticates outbound requests to that endpoint.
+- `HERMES_ADAPTER_HOST` defaults to `127.0.0.1`. To reach the standalone adapter on a different host or container, set its bind address explicitly and configure `HERMES_ADAPTER_TOKEN` there and the same value as Studio's `HERMES3D_GATEWAY_TOKEN`.
 - `HERMES_STATE_DIR` and `HERMES_CONFIG_PATH` override the default Hermes paths.
 - `HERMES_GATEWAY_SSH_TARGET`, `HERMES_GATEWAY_SSH_USER`, `HERMES_GATEWAY_SSH_PORT`, and `HERMES_GATEWAY_SSH_STRICT_HOST_KEY_CHECKING` support advanced gateway-host operations over SSH when needed.
 - `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and `ELEVENLABS_MODEL_ID` enable voice reply integration.
 
 See [`.env.example`](.env.example) for the full local development template.
+
+### Container deployment
+
+Build the image with a public revision identifier. CI supplies the commit SHA. A local build without this input uses Next.js's generated build ID.
+
+```bash
+docker build --build-arg HERMES3D_BUILD_ID="$(git rev-parse HEAD)" -t hermes3d:local .
+docker volume create hermes3d-state
+docker run --rm --name hermes3d -p 127.0.0.1:3000:3000 \
+  --env-file .env.production.local -e HOST=0.0.0.0 \
+  -v hermes3d-state:/app/state hermes3d:local
+```
+
+Set `STUDIO_ACCESS_TOKEN` in the environment file before starting. For a sibling gateway container, add Studio and the gateway to the same Docker network. Set `HERMES3D_GATEWAY_URL` to the gateway's network service name and include that hostname in `UPSTREAM_ALLOWLIST`. Keep the published Studio port on loopback or use a TLS reverse proxy for remote access.
+
+After signing in, check `/api/health` for `ok: true`, the build ID in the JSON body and the `X-Hermes3D-Build` header. The browser connects through `/api/gateway/ws`. Restart the container with the same volume to retain saved Studio settings. Host directory mounts for `/app/state` need write access for the image's `node` user (UID 1000).
 
 ## Scripts
 
@@ -311,7 +326,7 @@ If the UI loads but Connect fails, the problem is usually on the Studio -> Gatew
 - Confirm the upstream URL and token in Studio settings.
 - `EPROTO` or `wrong version number` usually means `wss://` was used against a non-TLS endpoint.
 - `INVALID_REQUEST` errors mentioning `minProtocol` or `maxProtocol` usually mean the gateway is too old for Hermes3D protocol v3. Update the gateway you are connecting to, run the bundled Hermes adapter, or run `npm run demo-gateway`.
-- `401 Studio access token required` usually means `STUDIO_ACCESS_TOKEN` is enabled and the request is missing the expected `studio_access` cookie.
+- `401 Studio sign-in required` means the request needs a valid Studio session. Open `/studio-login` and enter the configured `STUDIO_ACCESS_TOKEN`.
 - If `/api/runtime/custom` returns a blocked-host error in production, set `CUSTOM_RUNTIME_ALLOWLIST` or include the runtime host in `UPSTREAM_ALLOWLIST`.
 - Helpful proxy error codes include `studio.gateway_url_missing`, `studio.gateway_token_missing`, `studio.upstream_error`, and `studio.upstream_closed`.
 

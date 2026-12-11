@@ -2,6 +2,9 @@ import { OfficeBuilderPanel } from "@/features/office/components/OfficeBuilderPa
 import { createStarterOfficeMap, normalizeOfficeMap } from "@/lib/office/schema";
 import { getPublishedOfficeMap } from "@/lib/office/store";
 
+// Read published office data from the runtime state volume on each request.
+export const dynamic = "force-dynamic";
+
 const WORKSPACE_ID = "default";
 const OFFICE_ID = "hq";
 

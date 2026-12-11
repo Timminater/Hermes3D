@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bebas_Neue, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,22 +7,28 @@ export const metadata: Metadata = {
   description: "Focused operator studio for the Hermes gateway.",
 };
 
-const display = Bebas_Neue({
+const display = localFont({
+  src: "./fonts/bebas-neue.woff2",
   variable: "--font-display",
   weight: "400",
-  subsets: ["latin"],
+  display: "swap",
 });
 
-const sans = IBM_Plex_Sans({
+const sans = localFont({
+  src: "./fonts/ibm-plex-sans.woff2",
   variable: "--font-sans",
-  weight: ["400", "500", "600", "700"],
-  subsets: ["latin"],
+  weight: "400 700",
+  display: "swap",
 });
 
-const mono = IBM_Plex_Mono({
+const mono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-400.woff2", weight: "400" },
+    { path: "./fonts/ibm-plex-mono-500.woff2", weight: "500" },
+    { path: "./fonts/ibm-plex-mono-600.woff2", weight: "600" },
+  ],
   variable: "--font-mono",
-  weight: ["400", "500", "600"],
-  subsets: ["latin"],
+  display: "swap",
 });
 
 export default function RootLayout({
