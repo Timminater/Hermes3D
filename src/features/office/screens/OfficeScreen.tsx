@@ -152,6 +152,7 @@ import type {
 import { AnalyticsPanel } from "@/features/office/components/panels/AnalyticsPanel";
 import { HistoryPanel } from "@/features/office/components/panels/HistoryPanel";
 import { InboxPanel } from "@/features/office/components/panels/InboxPanel";
+import { KanbanImmersiveScreen } from "@/features/office/screens/KanbanImmersiveScreen";
 import { KanbanDisabledPanel } from "@/features/office/components/panels/KanbanDisabledPanel";
 import { PlaybooksPanel } from "@/features/office/components/panels/PlaybooksPanel";
 import { SkillsMarketplaceModal } from "@/features/office/components/panels/SkillsMarketplaceModal";
@@ -1077,10 +1078,13 @@ export function OfficeScreen({
   useEffect(() => {
     setOfficeRenderMode(resolveInitialOfficeRenderMode());
   }, []);
+  const [pixelKanbanOpen, setPixelKanbanOpen] = useState(false);
+  const closePixelKanban = useCallback(() => setPixelKanbanOpen(false), []);
   const handleOfficeRenderModeChange = useCallback((mode: OfficeRenderMode) => {
     saveOfficeRenderMode(mode);
+    if (mode === "3d") closePixelKanban();
     setOfficeRenderMode(mode);
-  }, []);
+  }, [closePixelKanban]);
   const [kanbanInstallPromptOpen, setKanbanInstallPromptOpen] = useState(false);
   const [kanbanInstallProgress, setKanbanInstallProgress] = useState<{
     active: boolean;
@@ -4564,7 +4568,8 @@ export function OfficeScreen({
             setJukeboxOpen(true);
           }}
           onKanbanInteract={() => {
-            setKanbanInstallPromptOpen(true);
+            if (kanbanDeskEnabled) setPixelKanbanOpen(true);
+            else setKanbanInstallPromptOpen(true);
           }}
           officeTitle={officeTitle}
           officeTitleLoaded={officeTitleLoaded}
@@ -4842,6 +4847,31 @@ export function OfficeScreen({
             progressPercent={kanbanInstallProgress.percent}
             progressMessage={kanbanInstallProgress.message}
             errorMessage={kanbanInstallProgress.error}
+          />
+        ) : null}
+        {officeRenderMode === "2d" && pixelKanbanOpen ? (
+          <KanbanImmersiveScreen
+            agents={state.agents}
+            cardsByStatus={taskBoard.cardsByStatus}
+            selectedCard={taskBoard.selectedCard}
+            activeRuns={taskBoard.activeRuns}
+            cronJobs={taskBoard.cronJobs}
+            cronLoading={taskBoard.cronLoading}
+            cronError={
+              taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
+            }
+            taskCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+            onCreateCard={() => void taskBoard.createManualCard()}
+            onMoveCard={taskBoard.moveCard}
+            onSelectCard={taskBoard.selectCard}
+            onUpdateCard={taskBoard.updateCard}
+            onDeleteCard={taskBoard.removeCard}
+            onRefreshCronJobs={() => {
+              void taskBoard.refreshSharedTasks();
+              void taskBoard.refreshRemoteTasks();
+              void taskBoard.refreshCronJobs();
+            }}
+            onClose={closePixelKanban}
           />
         ) : null}
       </section>

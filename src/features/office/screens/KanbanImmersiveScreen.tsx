@@ -2,6 +2,7 @@
 
 import { type ComponentProps, useCallback, useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { isCompositionKey } from "@/lib/isTypingTarget";
 
 import type { AgentState } from "@/features/agents/state/store";
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
@@ -45,7 +46,7 @@ export function KanbanImmersiveScreen({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isCompositionKey(event)) {
         event.stopPropagation();
         onClose();
       }
@@ -84,25 +85,23 @@ export function KanbanImmersiveScreen({
       role="dialog"
       aria-modal="true"
       aria-label="Kanban Board"
-      className="fixed inset-0 z-50 flex items-center justify-center"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-3 sm:bg-transparent sm:px-7"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative">
+      <div ref={dialogRef} tabIndex={-1} className="relative w-full max-w-[1280px] outline-none sm:w-[80vw]">
         <button
           type="button"
           onClick={onClose}
           aria-label="Close Kanban Board"
-          className="absolute -right-5 -top-5 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/20 bg-[#0e0b07]/90 text-amber-200/70 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-white"
+          className="absolute right-1 top-1 z-10 sm:-right-5 sm:-top-5 flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/20 bg-[#0e0b07]/90 text-amber-200/70 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>
 
         <div
-          ref={dialogRef}
-          tabIndex={-1}
-          className="flex h-[min(75vh,800px)] w-[min(80vw,1280px)] flex-col overflow-hidden rounded-2xl border border-amber-500/20 bg-[#0e0b07]/85 shadow-2xl outline-none backdrop-blur-md"
+          className="flex h-[min(90dvh,800px)] w-full pt-10 sm:h-[min(75dvh,800px)] sm:pt-0 flex-col overflow-hidden rounded-2xl border border-amber-500/20 bg-[#0e0b07]/85 shadow-2xl outline-none backdrop-blur-md"
         >
           <div className="min-h-0 flex-1">
           <TaskBoardView
