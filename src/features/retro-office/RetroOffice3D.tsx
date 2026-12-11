@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import {
   type ComponentProps,
+  type RefObject,
+  type SetStateAction,
   memo,
   Suspense,
   useCallback,
@@ -31,7 +33,7 @@ import * as THREE from "three";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
-import { saveSharedFurniture } from "@/features/retro-office/core/sharedFurnitureSave";
+import { finishSharedFurnitureSwitch, saveSharedFurniture } from "@/features/retro-office/core/sharedFurnitureSave";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -2626,6 +2628,7 @@ export function RetroOffice3D({
   onOpenOnboarding,
   renderMode = "3d",
   onRenderModeChange,
+  renderModeRequestRef,
   atmAnalytics = null,
   feedEvents = EMPTY_FEED_EVENTS,
   gatewayStatus = "disconnected",
@@ -2748,6 +2751,7 @@ export function RetroOffice3D({
   onOpenOnboarding?: () => void;
   renderMode?: OfficeRenderMode;
   onRenderModeChange?: (mode: OfficeRenderMode) => void;
+  renderModeRequestRef?: RefObject<((mode: OfficeRenderMode) => void) | null>;
   atmAnalytics?: OfficeUsageAnalyticsParams | null;
   feedEvents?: FeedEvent[];
   gatewayStatus?: string;
@@ -2834,11 +2838,21 @@ export function RetroOffice3D({
     Boolean,
   );
 
-  const [furniture, setFurniture] = useState<FurnitureItem[]>(() =>
+  const [furniture, setFurnitureState] = useState<FurnitureItem[]>(() =>
     buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
       (item) => !isRetiredPingPongLamp(item),
     ),
   );
+  const furnitureRef = useRef(furniture);
+  const furnitureWritesClosedRef = useRef(false);
+  const setFurniture = useCallback((update: SetStateAction<FurnitureItem[]>) => {
+    if (furnitureWritesClosedRef.current) return;
+    // Record queued edits synchronously so a settled save cannot switch the
+    // renderer before React commits a newer furniture update.
+    const next = typeof update === "function" ? update(furnitureRef.current) : update;
+    furnitureRef.current = next;
+    setFurnitureState(next);
+  }, []);
   const defaultRemoteLayoutFurniture = useMemo(
     () =>
       remoteOfficeEnabled
@@ -2907,7 +2921,7 @@ export function RetroOffice3D({
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-  }, [layoutPreset, storageNamespace]);
+  }, [layoutPreset, setFurniture, storageNamespace]);
   // New Idea 3: speech bubble agent IDs. Holds at most the one agent currently
   // granted the floor — see the speech-turn queue below.
   const [speechAgentIds, setSpeechAgentIds] = useState<Set<string>>(new Set());
@@ -3338,12 +3352,6 @@ export function RetroOffice3D({
     [furniture],
   );
 
-  // Keep a stable ref to furniture so the tick callback can read it without
-  // being recreated every time furniture changes.
-  const furnitureRef = useRef<FurnitureItem[]>(furniture);
-  useEffect(() => {
-    furnitureRef.current = furniture;
-  }, [furniture]);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -3755,7 +3763,7 @@ export function RetroOffice3D({
   useEffect(() => {
     if (readOnly || !onSaveSharedFurniture || sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
     if (sharedFurnitureHydrated) {
-      if (layoutSaving || layoutSaveError || lastFurnitureSavedRef.current !== furniture ||
+      if (layoutSaving || layoutSaveError || lastFurnitureSavedRef.current !== furnitureRef.current ||
         hydratedFurnitureRevisionRef.current === sharedFurnitureRevision) return;
       // A server update can hydrate a clean scene. A dirty draft keeps the
       // revision it was based on and explicitly conflicts if that changed.
@@ -3776,7 +3784,7 @@ export function RetroOffice3D({
       setFurniture(sharedFurniture);
     }
     setSharedFurnitureHydrated(true);
-  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurniture, sharedFurnitureHydrated, sharedFurnitureRevision, storageNamespace]);
+  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, setFurniture, sharedFurniture, sharedFurnitureHydrated, sharedFurnitureRevision, storageNamespace]);
 
   useEffect(() => {
     if (readOnly) return;
@@ -3788,21 +3796,33 @@ export function RetroOffice3D({
     return () => window.clearTimeout(timeoutId);
   }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
 
+  const switchingRendererRef = useRef(false);
   const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
-    if (mode === "2d" && sharedFurnitureHydrated && lastFurnitureSavedRef.current !== furniture) {
-      // Stay in the editor until the save is acknowledged so a conflict does
-      // not discard a layout draft during a renderer switch.
-      void (async () => {
-        if (layoutSaveError) return;
-        if (layoutWriteRef.current && !await layoutWriteRef.current) return;
-        const latest = furnitureRef.current;
-        if (lastFurnitureSavedRef.current !== latest && !await saveFurnitureToWorkspace(latest)) return;
-        onRenderModeChange?.(mode);
-      })();
+    if (!onRenderModeChange || switchingRendererRef.current || furnitureWritesClosedRef.current) return;
+    if (mode !== "2d" || !sharedFurnitureHydrated) {
+      onRenderModeChange(mode);
       return;
     }
-    onRenderModeChange?.(mode);
-  }, [furniture, layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+    if (layoutSaveError) return;
+    switchingRendererRef.current = true;
+    void finishSharedFurnitureSwitch({
+      readDraft: () => furnitureRef.current,
+      readSaved: () => lastFurnitureSavedRef.current,
+      readPending: () => layoutWriteRef.current,
+      save: saveFurnitureToWorkspace,
+      switchRenderer: () => {
+        furnitureWritesClosedRef.current = true;
+        onRenderModeChange(mode);
+      },
+    }).finally(() => {
+      switchingRendererRef.current = false;
+    });
+  }, [layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+  useEffect(() => {
+    if (!renderModeRequestRef) return;
+    renderModeRequestRef.current = changeOfficeRenderMode;
+    return () => { renderModeRequestRef.current = null; };
+  }, [changeOfficeRenderMode, renderModeRequestRef]);
 
   const restoreSharedLayout = () => {
     if (sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
@@ -5441,7 +5461,7 @@ export function RetroOffice3D({
         );
       }
     },
-    [drag, worldToCanvas],
+    [drag, setFurniture, worldToCanvas],
   );
 
   const handleFloorClick = useCallback(
@@ -5489,7 +5509,7 @@ export function RetroOffice3D({
       }
       if (drag.kind === "moving") setDrag({ kind: "idle" });
     },
-    [drag, furniture, wallDrawStart, worldToCanvas],
+    [drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
   );
 
   const startPlacing = useCallback((type: string) => {
@@ -5513,7 +5533,7 @@ export function RetroOffice3D({
         prev.map((item) => (item._uid === selectedUid ? updater(item) : item)),
       );
     },
-    [selectedUid],
+    [selectedUid, setFurniture],
   );
 
   const moveSelectedItem = useCallback(
@@ -5552,7 +5572,7 @@ export function RetroOffice3D({
     setFurniture((prev) => prev.filter((i) => i._uid !== selectedUid));
     setSelectedUid(null);
     setDrawerOpen(true);
-  }, [onDeskAssignmentChange, onSaveSharedFurniture, selectedItem, selectedUid]);
+  }, [onDeskAssignmentChange, onSaveSharedFurniture, selectedItem, selectedUid, setFurniture]);
 
   const handleReset = () => {
     if (!window.confirm("Reset the office to the default layout?")) return;

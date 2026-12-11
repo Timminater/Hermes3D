@@ -1076,6 +1076,7 @@ export function OfficeScreen({
   // Office renderer preference (3D immersive vs. 2D pixel). Resolved after
   // mount so SSR markup stays deterministic.
   const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode | null>(null);
+  const request3dRenderMode = useRef<((mode: OfficeRenderMode) => void) | null>(null);
   useEffect(() => {
     setOfficeRenderMode(resolveInitialOfficeRenderMode());
   }, []);
@@ -1119,6 +1120,9 @@ export function OfficeScreen({
     useSharedOfficePreferences();
   const [workspaceSaveError, setWorkspaceSaveError] = useState<string | null>(null);
   const [didDismissOnboarding, setDidDismissOnboarding] = useState(false);
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+  const [onboardingSaveError, setOnboardingSaveError] = useState<string | null>(null);
+  const onboardingSaveInFlight = useRef(false);
   const legacyOnboardingMigrated = useRef(false);
   const showOnboarding = !didDismissOnboarding &&
     (workspacePreferences?.onboardingCompleted === null || !workspacePreferences
@@ -1246,22 +1250,38 @@ export function OfficeScreen({
     speed: voiceRepliesPreference.speed,
   });
   const showOnboardingWizard = forceShowOnboarding || (showOnboarding && companyCreatedSignal > 0);
+  const handleCloseOnboarding = useCallback(() => {
+    setOnboardingSaveError(null);
+    setCompanyCreatedSignal(0);
+    setCreatedCompanyName(null);
+    setForceShowOnboarding(false);
+  }, []);
   const handleOpenOnboarding = useCallback(() => {
+    setOnboardingSaveError(null);
     setCompanyCreatedSignal(0);
     setCreatedCompanyName(null);
     setForceShowOnboarding(true);
   }, []);
-  const handleCompleteOnboarding = useCallback(() => {
-    setDidDismissOnboarding(true);
-    setWorkspaceSaveError(null);
-    void saveWorkspacePreferences({ onboardingCompleted: true }).catch((error: unknown) => {
-      setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
-    });
-    setCompanyCreatedSignal(0);
-    setCreatedCompanyName(null);
-    setForceShowOnboarding(false);
-    setOfficeCameraCenterSignal((current) => current + 1);
-  }, [saveWorkspacePreferences]);
+  const handleCompleteOnboarding = useCallback(async () => {
+    if (onboardingSaveInFlight.current) return;
+    onboardingSaveInFlight.current = true;
+    setForceShowOnboarding(true);
+    setOnboardingSaving(true);
+    setOnboardingSaveError(null);
+    try {
+      const saved = await saveWorkspacePreferences({ onboardingCompleted: true });
+      if (saved.onboardingCompleted !== true) throw new Error("The shared office did not confirm setup completion.");
+      setDidDismissOnboarding(true);
+      setWorkspaceSaveError(null);
+      handleCloseOnboarding();
+      setOfficeCameraCenterSignal((current) => current + 1);
+    } catch (error) {
+      setOnboardingSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+    } finally {
+      onboardingSaveInFlight.current = false;
+      setOnboardingSaving(false);
+    }
+  }, [handleCloseOnboarding, saveWorkspacePreferences]);
 
   const handleAvatarProfileSave = useCallback(
     (agentId: string, profile: AgentAvatarProfile) => {
@@ -4554,7 +4574,10 @@ export function OfficeScreen({
           <div className="min-h-0 overflow-y-auto p-3">
             <GatewayConnectScreen
               renderMode={officeRenderMode ?? undefined}
-              onRenderModeChange={handleOfficeRenderModeChange}
+              onRenderModeChange={(mode) => {
+                const request = request3dRenderMode.current ?? handleOfficeRenderModeChange;
+                request(mode);
+              }}
               gatewayUrl={gatewayUrl}
               token={token}
               selectedAdapterType={selectedAdapterType}
@@ -4714,6 +4737,7 @@ export function OfficeScreen({
           onOpenOnboarding={handleOpenOnboarding}
           renderMode={officeRenderMode}
           onRenderModeChange={handleOfficeRenderModeChange}
+          renderModeRequestRef={request3dRenderMode}
           feedEvents={feedEvents}
           gatewayStatus={status}
           runCountByAgentId={runCountByAgentId}
@@ -5071,7 +5095,10 @@ export function OfficeScreen({
           onConnect={() => {
             void connect();
           }}
-          onComplete={handleCompleteOnboarding}
+          onComplete={() => void handleCompleteOnboarding()}
+          completing={onboardingSaving}
+          completionError={onboardingSaveError}
+          onReturnToOffice={handleCloseOnboarding}
           onOpenCompanyBuilder={handleOpenCompanyBuilder}
           initialStep={companyCreatedSignal > 0 ? "complete" : "welcome"}
           initialCompletedSteps={

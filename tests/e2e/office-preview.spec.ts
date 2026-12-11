@@ -151,3 +151,54 @@ test("preserves the original 3D canvas across a roster change and reconnect", as
   await page.getByRole("button", { name: "Studio settings" }).click();
   await expect(page.getByLabel("Reduce motion in the 3D office")).toBeChecked();
 });
+
+test("keeps shared onboarding unfinished and retryable when a completion conflicts", async ({ page }) => {
+  await stubStudioRoute(page);
+  await page.addInitScript(() => localStorage.setItem("hermes-office-render-mode-v1", "2d"));
+  await page.routeWebSocket("**/api/gateway/ws", (route) => route.close({ code: 1012, reason: "offline fixture" }));
+  const attempts: number[] = [];
+  let releaseFirst!: () => void;
+  const firstConfirmation = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  await page.route("**/api/office/preferences", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({ json: { preferences: { revision: 0, furnitureRevision: 0, onboardingCompleted: false, furniture: null } } });
+      return;
+    }
+    const patch = request.postDataJSON() as { expectedRevision: number; onboardingCompleted: boolean };
+    expect(patch.onboardingCompleted).toBe(true);
+    attempts.push(patch.expectedRevision);
+    if (attempts.length === 1) await firstConfirmation;
+    const confirmed = attempts.length === 3;
+    await route.fulfill({
+      status: confirmed ? 200 : 409,
+      json: {
+        preferences: { revision: attempts.length, furnitureRevision: 0, onboardingCompleted: confirmed, furniture: null },
+        ...(confirmed ? {} : { error: "The shared office changed in another session." }),
+      },
+    });
+  });
+  await page.goto("/office");
+  const setup = page.getByRole("button", { name: "Set up office" });
+  const dialog = page.getByRole("dialog", { name: "Office onboarding" });
+  const close = dialog.getByRole("button", { name: "Close onboarding" });
+  await setup.click();
+  await close.click();
+  await expect.poll(() => attempts).toEqual([0]);
+  await expect(dialog).toBeVisible();
+  await expect(close).toBeDisabled();
+  releaseFirst();
+  await expect(dialog.getByRole("alert")).toHaveText("The shared office changed in another session.");
+  await dialog.getByRole("button", { name: "Return to office" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(setup).toBeVisible();
+  expect(attempts).toEqual([0]);
+
+  await setup.click();
+  await close.click();
+  await expect(dialog.getByRole("alert")).toHaveText("The shared office changed in another session.");
+  await dialog.getByRole("button", { name: "Retry saving setup" }).click();
+  await expect.poll(() => attempts).toEqual([0, 1, 2]);
+  await expect(dialog).toHaveCount(0);
+  await expect(setup).toHaveCount(0);
+});

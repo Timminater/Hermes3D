@@ -12,3 +12,31 @@ export async function saveSharedFurniture(
   if (deskUids.length) resetDeskAssignments?.(deskUids);
   return { revision, clearedDeskUids: deskUids };
 }
+
+export async function finishSharedFurnitureSwitch({
+  readDraft,
+  readSaved,
+  readPending,
+  save,
+  switchRenderer,
+}: {
+  readDraft: () => FurnitureItem[];
+  readSaved: () => FurnitureItem[] | null;
+  readPending: () => Promise<boolean> | null;
+  save: (items: FurnitureItem[]) => Promise<boolean>;
+  switchRenderer: () => void;
+}) {
+  while (true) {
+    const pending = readPending();
+    if (pending) {
+      if (!await pending) return;
+      continue;
+    }
+    const latest = readDraft();
+    if (latest === readSaved()) {
+      switchRenderer();
+      return;
+    }
+    if (!await save(latest)) return;
+  }
+}
