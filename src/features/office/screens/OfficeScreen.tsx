@@ -128,6 +128,7 @@ import {
   type PersonalityBuilderDraft,
 } from "@/lib/agents/personalityBuilder";
 import { writeGatewayAgentFiles } from "@/lib/gateway/agentFiles";
+import { writeNativeWizardIdentity, type CreatedNativeProfile } from "@/features/agents/operations/nativeProfileWizard";
 import { randomUUID } from "@/lib/uuid";
 import {
   HQSidebar,
@@ -1960,6 +1961,7 @@ export function OfficeScreen({
     }
     return `Deleting ${deleteAgentBlock.agentName}.`;
   }, [deleteAgentBlock]);
+  const pendingNativeProfileRef = useRef<CreatedNativeProfile | null>(null);
   const handleCreateAgentFromIdentity = useCallback(
     async (identity: AgentIdentityValues) => {
       let createdAgentId: string | null = null;
@@ -1977,8 +1979,11 @@ export function OfficeScreen({
         {
           enqueueConfigMutation,
           createAgent: async (name) => {
-            const created = await createGatewayAgent({ client, name });
             const files = buildIdentityFileDraft(identity);
+            if (client.getLastHello()?.adapterType === "hermes-agent") {
+              return writeNativeWizardIdentity({ client, name, content: files["IDENTITY.md"], pending: pendingNativeProfileRef });
+            }
+            const created = await createGatewayAgent({ client, name });
             await writeGatewayAgentFiles({
               client,
               agentId: created.id,
@@ -2014,7 +2019,7 @@ export function OfficeScreen({
               stateRef.current.agents.find(
                 (entry) => entry.agentId === completion.agentId,
               ) ?? null;
-            if (createdAgent?.sessionKey) {
+            if (createdAgent?.sessionKey && client.getLastHello()?.adapterType !== "hermes-agent") {
               try {
                 await applyCreateAgentBootstrapPermissions({
                   client,
@@ -2079,7 +2084,9 @@ export function OfficeScreen({
           stateRef.current.agents.find((entry) => entry.agentId === params.agentId) ?? null;
         const nextName = params.draft.identity.name.trim();
         const currentName = currentAgent?.name.trim() ?? "";
-        if (nextName && nextName !== currentName) {
+        const hello = client.getLastHello();
+        const canRename = hello?.adapterType !== "hermes-agent" || hello.features?.methods?.includes("agents.update");
+        if (canRename && nextName && nextName !== currentName) {
           const renamed = await renameGatewayAgent({
             client,
             agentId: params.agentId,
@@ -2091,6 +2098,7 @@ export function OfficeScreen({
         }
         handleAvatarProfileSave(params.agentId, params.profile);
         await loadAgents({ forceSettings: true });
+        if (pendingNativeProfileRef.current?.agentId === params.agentId) pendingNativeProfileRef.current = null;
         setCreateAgentWizardOpen(false);
         setCreateAgentModalError(null);
         openAgentEditor(params.agentId, "IDENTITY.md");
