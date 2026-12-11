@@ -14,6 +14,8 @@
  */
 
 const { WebSocket } = require("ws");
+const { HermesHttpError } = require("./http");
+const { mintSocketProtocols, parseNativeWsUrl } = require("./socket-auth");
 
 /** Where the dashboard fans published frames out to subscribers. */
 const HERMES_AGENT_EVENTS_PATH = "/api/events";
@@ -32,29 +34,12 @@ const FRAME_KIND = "agent.turn";
  */
 const MAX_TURN_AGE_MS = 20_000;
 
-/** Same loopback-Host fallback the JSON-RPC client uses; see its rationale. */
-const LOOPBACK_HOST_HEADER = "localhost";
-
-const buildEventsUrl = (baseUrl, token, channel) => {
-  const raw = typeof baseUrl === "string" ? baseUrl.trim() : "";
-  if (!raw) throw new Error("hermes-agent URL is empty.");
-
-  const parsed = new URL(raw);
-  if (parsed.protocol === "https:") parsed.protocol = "wss:";
-  else if (parsed.protocol === "http:") parsed.protocol = "ws:";
-  else if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
-    throw new Error(`Unsupported scheme "${parsed.protocol}" for a hermes-agent URL.`);
-  }
-
+const buildEventsUrl = (baseUrl, channel) => {
+  const parsed = parseNativeWsUrl(baseUrl);
   parsed.pathname = HERMES_AGENT_EVENTS_PATH;
   parsed.searchParams.set("channel", channel || DEFAULT_CHANNEL);
-  if (typeof token === "string" && token.trim()) {
-    parsed.searchParams.set("token", token.trim());
-  }
   return parsed.toString();
 };
-
-const redactUrl = (url) => String(url).replace(/([?&]token=)[^&]*/gi, "$1***");
 
 /**
  * Validate one published frame.
@@ -109,14 +94,12 @@ function createOfficeSpeechSubscriber(options) {
     token,
     channel = DEFAULT_CHANNEL,
     onTurn,
-    hostHeader = "",
-    loopbackHostFallback = true,
     log = () => {},
   } = options || {};
 
   let eventsUrl;
   try {
-    eventsUrl = buildEventsUrl(url, token, channel);
+    eventsUrl = buildEventsUrl(url, channel);
   } catch (err) {
     log(`[office-speech] disabled: ${err.message}`);
     return { close() {} };
@@ -126,7 +109,7 @@ function createOfficeSpeechSubscriber(options) {
   let closed = false;
   let failures = 0;
   let timer = null;
-  let triedLoopbackHost = false;
+  let connectAbort = null;
 
   const scheduleReconnect = () => {
     if (closed || timer) return;
@@ -134,22 +117,41 @@ function createOfficeSpeechSubscriber(options) {
     failures += 1;
     timer = setTimeout(() => {
       timer = null;
-      open(triedLoopbackHost ? LOOPBACK_HOST_HEADER : hostHeader);
+      void open();
     }, gap);
     if (typeof timer.unref === "function") timer.unref();
   };
 
-  function open(host) {
+  async function open() {
     if (closed) return;
-    const wsOptions = { handshakeTimeout: 10_000, maxPayload: 64 * 1024 };
-    if (host) wsOptions.headers = { Host: host };
+    connectAbort = new AbortController();
+    let protocols;
+    try {
+      protocols = await mintSocketProtocols({ wsUrl: url, token, signal: connectAbort.signal, channel: true });
+    } catch (error) {
+      if (closed) return;
+      if (error instanceof HermesHttpError && [401, 403, 404, 405].includes(error.status)) {
+        log(`[office-speech] event channel tickets unavailable (HTTP ${error.status}); server requires a gated event bus.`);
+        return;
+      }
+      scheduleReconnect();
+      return;
+    } finally {
+      connectAbort = null;
+    }
+    if (closed) return;
 
-    const ws = new WebSocket(eventsUrl, wsOptions);
+    // Hermes accepts the ticket offer but selects no subprotocol on the event bus.
+    const ws = new WebSocket(eventsUrl, {
+      headers: { "Sec-WebSocket-Protocol": protocols.join(", ") },
+      handshakeTimeout: 10_000,
+      maxPayload: 64 * 1024,
+    });
     socket = ws;
 
     ws.on("open", () => {
       failures = 0;
-      log(`[office-speech] subscribed to ${redactUrl(eventsUrl)}`);
+      log("[office-speech] subscribed to the Hermes event bus");
     });
 
     ws.on("message", (raw) => {
@@ -166,17 +168,7 @@ function createOfficeSpeechSubscriber(options) {
       }
     });
 
-    ws.on("close", (code) => {
-      if (closed) return;
-      // A loopback-bound backend refuses a foreign Host; retry once the way
-      // the JSON-RPC client does before falling back to plain reconnects.
-      if (code === 4403 && loopbackHostFallback && !host && !triedLoopbackHost) {
-        triedLoopbackHost = true;
-        open(LOOPBACK_HOST_HEADER);
-        return;
-      }
-      scheduleReconnect();
-    });
+    ws.on("close", scheduleReconnect);
 
     ws.on("unexpected-response", (request, response) => {
       response.resume();
@@ -189,11 +181,12 @@ function createOfficeSpeechSubscriber(options) {
     });
   }
 
-  open(hostHeader);
+  void open();
 
   return {
     close() {
       closed = true;
+      connectAbort?.abort();
       if (timer) clearTimeout(timer);
       timer = null;
       try {

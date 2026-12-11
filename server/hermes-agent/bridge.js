@@ -286,7 +286,7 @@ function createHermesAgentUpstream(options) {
     if (!rosterKnown || !agent) throw new Error("Unknown Hermes profile.");
     return agent;
   };
-  const apiOptions = () => ({ wsUrl: url, token, useLoopbackHost: client.usedLoopbackHost });
+  const apiOptions = () => ({ wsUrl: url, token });
   const profileRequest = (path, options) => requestHermesJson({ ...apiOptions(), path, ...options });
   const profileApi = createHermesProfileApi(profileRequest);
   const probeOptions = { timeoutMs: capabilityProbeTimeoutMs };

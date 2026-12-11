@@ -20,27 +20,15 @@ silently does nothing.
 - The `hermes-agent` backend, connected to Hermes3D through the **Hermes Agent
   (direct)** backend type. See
   [`hermes-agent-tailscale.md`](hermes-agent-tailscale.md) for that setup.
-- A pinned `HERMES3D_OFFICE_TOKEN`. An unpinned backend mints a random token
-  every start, which nothing else can know. The installer warns you if it is
-  missing; pin one with:
-
-```bash
-echo "HERMES3D_OFFICE_TOKEN=$(openssl rand -hex 32)" >> ~/.hermes/.env
-```
-
-  `~/.hermes/.env` is the only place you need it, even if you run profiles.
-  Profiles each have their own `.env`, but this token identifies the one local
-  backend they all publish to, so the plugin falls back to the default home
-  rather than making you copy the same secret into every profile.
-
-> **Do not pin `HERMES_DASHBOARD_SESSION_TOKEN` in `~/.hermes/.env`.** Hermes
-> loads that file with `override=True`, so the pinned value is forced on *every*
-> backend the machine starts. The Hermes desktop app mints a fresh token per
-> launch and hands it to the backend it spawns; a pin overrides it, and the app
-> then fails to start with "the WebSocket (/api/ws) rejected the session token".
-> Pin `HERMES3D_OFFICE_TOKEN` instead and pass it to the office backend on the
-> command line, as [`hermes-agent-tailscale.md`](hermes-agent-tailscale.md)
-> shows. The desktop app keeps minting its own and both run side by side.
+- A gated Hermes listener that supports `POST /api/auth/ws-ticket` and the
+  `/api/pub` and `/api/events` routes. The two event clients each mint an
+  unnamed one-use ticket and offer it in the WebSocket handshake. The
+  loopback Webapp gateway ticket is scoped to chat and cannot open the event bus.
+- The deployment session credential for that listener. Set
+  `HERMES3D_OFFICE_TOKEN` in the publisher's environment or in the default
+  Hermes home's private `.env`. Use the same credential in Hermes3D's native
+  gateway token setting. Scope `HERMES_DASHBOARD_SESSION_TOKEN` to the
+  native listener process, as shown in the [native setup](hermes-agent-tailscale.md).
 
 ## Install
 
@@ -52,7 +40,7 @@ backend:
 ```
 
 Then restart anything already running an agent so the plugin loads — the
-backend (`hermes serve …`) and, if it is open, the desktop app. A process that
+native listener and, if it is open, the desktop app. A process that
 started before the install keeps the old plugin state until it restarts.
 
 Plugins are scoped to a `HERMES_HOME`, and every Hermes profile has its own, so
@@ -139,9 +127,8 @@ go to the meeting room instead.
 
 ## Configuration
 
-Defaults suit a backend on the same machine, which is the only topology the
-plugin targets — it always publishes locally and never across a network. To
-change them, add to `~/.hermes/config.yaml`:
+By default the publisher uses a loopback connection to the native listener.
+For a different configured listener, set its host, port and TLS policy in `~/.hermes/config.yaml`:
 
 ```yaml
 plugins:
@@ -151,10 +138,11 @@ plugins:
         host: 127.0.0.1
         port: 9119
         channel: hermes3d
+        secure: false
 ```
 
-`channel` must match the channel the Hermes3D server subscribes to. Change it
-only if something else is already using `hermes3d` on your event bus.
+Use `secure: true` for a TLS listener. The channel must match the Hermes3D
+subscriber, which defaults to `hermes3d`.
 
 ## Troubleshooting
 
@@ -162,8 +150,8 @@ only if something else is already using `hermes3d` on your event bus.
 | --- | --- | --- |
 | Nothing happens when you chat | Plugin not loaded | Restart the backend after installing; check `hermes plugins list` |
 | Works for one agent, not the others | Installed in the default home only | Re-run `install.sh`, which covers every profile |
-| Warning about the session token at install | Token not pinned | Add `HERMES3D_OFFICE_TOKEN` to `~/.hermes/.env` and restart |
-| The desktop app will not start: "the WebSocket (/api/ws) rejected the session token" | `HERMES_DASHBOARD_SESSION_TOKEN` is pinned in `~/.hermes/.env` and overrides the token the app minted for its own backend | Rename that line to `HERMES3D_OFFICE_TOKEN` and pass it to the office backend on its command line |
+| Warning about the session token at install | Publisher credential is missing | Set `HERMES3D_OFFICE_TOKEN` and restart |
+| Event ticket request returns HTTP 401 or 404 | Ungated listener, wrong credential or unsupported native version | Use a gated ticket-capable native listener and verify the configured deployment session credential |
 | Still silent with everything enabled | A stale `HERMES3D_OFFICE_TOKEN` exported in the shell that started the backend overrides the pinned one | `unset` it, or start the backend from a clean shell |
 | One agent replies but no circle forms | A conversation needs two speakers | Ask a question the whole group answers |
 | Agents gather but the office is silent | Browser audio is locked until you interact | Click once anywhere on the page |

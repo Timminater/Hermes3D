@@ -25,7 +25,8 @@ import logging
 import threading
 import time
 from typing import Any, Optional
-from urllib.parse import quote
+from ipaddress import IPv6Address
+from urllib.parse import urlencode, urlunsplit
 from uuid import uuid4
 
 from .publisher import OfficePublisher
@@ -78,17 +79,16 @@ def build_turn_frame(
     }
 
 
-def build_publish_url(*, host: str, port: int, channel: str, token: str) -> str:
-    """URL for the dashboard publisher endpoint.
-
-    ``/api/pub`` accepts ``?token=`` only on an ungated (loopback) bind, which
-    is the topology this plugin targets — it always publishes to the local
-    backend, never across a network.
-    """
-    return (
-        f"ws://{host}:{int(port)}/api/pub"
-        f"?channel={quote(channel, safe='')}&token={quote(token, safe='')}"
-    )
+def build_publish_url(*, host: str, port: int, channel: str, secure: bool = False) -> str:
+    """Keep the deployment token out of the publisher URL."""
+    hostname = host.strip()
+    if ":" in hostname:
+        hostname = f"[{IPv6Address(hostname.removeprefix('[').removesuffix(']'))}]"
+    elif not hostname or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for c in hostname):
+        raise ValueError("Invalid Hermes event publisher host")
+    if not 0 < port <= 65535:
+        raise ValueError("Invalid Hermes event publisher port")
+    return urlunsplit(("wss" if secure else "ws", f"{hostname}:{port}", "/api/pub", urlencode({"channel": channel}), ""))
 
 
 def _default_home_token(key: str) -> str:
@@ -138,14 +138,7 @@ def _resolve_token() -> str:
     token = (os.environ.get("HERMES3D_OFFICE_TOKEN") or "").strip()
     if token:
         return token
-    token = _default_home_token("HERMES3D_OFFICE_TOKEN")
-    if token:
-        return token
-    # Back-compat for setups written against the earlier guide, which pinned the
-    # dashboard token. Only the pinned file counts: this process's own
-    # ``HERMES_DASHBOARD_SESSION_TOKEN`` authenticates whichever backend it
-    # happens to be, which is rarely the office backend it publishes to.
-    return _default_home_token("HERMES_DASHBOARD_SESSION_TOKEN")
+    return _default_home_token("HERMES3D_OFFICE_TOKEN")
 
 
 def _resolve_profile() -> str:
@@ -258,14 +251,17 @@ def register(ctx: Any) -> None:
             return fallback
         return fallback if value in (None, "") else value
 
-    _publisher = OfficePublisher(
-        build_publish_url(
+    try:
+        url = build_publish_url(
             host=str(setting("host", DEFAULT_HOST)),
             port=int(setting("port", DEFAULT_PORT)),
             channel=str(setting("channel", DEFAULT_CHANNEL)),
-            token=token,
+            secure=setting("secure", False) is True,
         )
-    )
+    except (TypeError, ValueError):
+        _log.warning("hermes3d-office-bridge: invalid publisher address")
+        return
+    _publisher = OfficePublisher(url, token)
     # A one-shot CLI turn ends its process the moment the hook returns, well
     # before a background send completes. Give the queue a bounded chance to
     # drain so those turns reach the office too, not just long-lived backends.

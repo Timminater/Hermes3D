@@ -8,7 +8,12 @@ import { createHermesAgentUpstream } from "../../server/hermes-agent/bridge";
 
 it("does not wait for unavailable native REST capabilities to admit a healthy WebSocket", async () => {
   const requests: string[] = [];
-  const server = createServer((request) => { requests.push(request.url ?? ""); });
+  const server = createServer((request, response) => {
+    requests.push(request.url ?? "");
+    if (request.url === "/api/webapp/socket-ticket?socket=gateway") {
+      response.writeHead(200).end(JSON.stringify({ ticket: "fixture-one-use-gateway-ticket-id" }));
+    }
+  });
   const wss = new WebSocketServer({ server });
   wss.on("connection", (ws, request) => {
     if (!request.url?.startsWith("/api/ws")) return;
@@ -22,7 +27,7 @@ it("does not wait for unavailable native REST capabilities to admit a healthy We
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const upstream = createHermesAgentUpstream({ url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    capabilityProbeTimeoutMs: 100 });
+    token: "fixture-deployment-token", capabilityProbeTimeoutMs: 100 });
   upstream.on("error", () => {});
   try {
     await once(upstream, "open");

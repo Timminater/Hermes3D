@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
 import type { AddressInfo } from "node:net";
 
-const { buildJsonRpcUrl, redactUrl } = await import("../../server/hermes-agent/jsonrpc-client");
+const { HermesAgentJsonRpcClient, buildJsonRpcUrl, redactUrl } = await import("../../server/hermes-agent/jsonrpc-client");
 const { createHermesAgentUpstream, toHermes3dMessages } = await import(
   "../../server/hermes-agent/bridge"
 );
@@ -18,6 +21,11 @@ const at = (source: unknown, path: string): unknown =>
     .reduce<unknown>((acc, key) => (acc as Record<string, unknown> | undefined)?.[key], source);
 
 const servers: WebSocketServer[] = [];
+const httpServers: Server[] = [];
+const DEPLOYMENT_TOKEN = "fixture-deployment-token";
+const WEBAPP_TICKET_PATH = "/api/webapp/socket-ticket?socket=gateway";
+const GATED_TICKET_PATH = "/api/auth/ws-ticket";
+const TICKET_PREFIX = "hermes-gateway-ticket.";
 const upstreams: { terminate: () => void }[] = [];
 
 afterEach(async () => {
@@ -27,6 +35,10 @@ afterEach(async () => {
     } catch {}
   }
   for (const server of servers.splice(0)) {
+    for (const client of server.clients) client.terminate();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  for (const server of httpServers.splice(0)) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
@@ -35,10 +47,47 @@ afterEach(async () => {
  * Minimal stand-in for hermes-agent's /api/ws: emits gateway.ready on connect,
  * answers JSON-RPC requests from `handlers`, and lets a handler push events.
  */
-const startFakeHermesAgent = async (handlers: Record<string, RpcHandler>, canonical = false) => {
-  const wss = new WebSocketServer({ port: 0 });
+const startFakeHermesAgent = async (
+  handlers: Record<string, RpcHandler>, canonical = false,
+  { namedStatus = 200, gatedStatus = 200, refuseUpgrade = false } = {},
+) => {
+  const tickets = new Set<string>();
+  const mints: { method: string | undefined; path: string; token: string | string[] | undefined }[] = [];
+  const upgrades: { path: string | undefined; host: string | undefined; token: string | string[] | undefined }[] = [];
+  const http = createServer((request, response) => {
+    const path = request.url ?? "";
+    if (path !== WEBAPP_TICKET_PATH && path !== GATED_TICKET_PATH) {
+      response.writeHead(404).end();
+      return;
+    }
+    const token = request.headers["x-hermes-session-token"];
+    mints.push({ method: request.method, path, token });
+    const status = request.method === "POST" && token === DEPLOYMENT_TOKEN
+      ? path === WEBAPP_TICKET_PATH ? namedStatus : gatedStatus
+      : 401;
+    if (status !== 200) {
+      response.writeHead(status).end();
+      return;
+    }
+    const ticket = randomBytes(32).toString("base64url");
+    tickets.add(ticket);
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ticket }));
+  });
+  httpServers.push(http);
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const wss = new WebSocketServer({ noServer: true });
   servers.push(wss);
-  await new Promise<void>((resolve) => wss.on("listening", () => resolve()));
+  http.on("upgrade", (request, socket, head) => {
+    const protocols = request.headers["sec-websocket-protocol"]?.split(/,\s*/) ?? [];
+    const ticket = protocols.find((protocol) => protocol.startsWith(TICKET_PREFIX))?.slice(TICKET_PREFIX.length);
+    upgrades.push({ path: request.url, host: request.headers.host, token: request.headers["x-hermes-session-token"] });
+    if (refuseUpgrade || request.url !== "/api/ws" || !protocols.includes("hermes-gateway-v1") || !ticket || !tickets.delete(ticket)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+  });
 
   const received: Frame[] = [];
   const connections = new Set<WsSocket>();
@@ -47,7 +96,7 @@ const startFakeHermesAgent = async (handlers: Record<string, RpcHandler>, canoni
     connections.add(ws);
     ws.on("close", () => connections.delete(ws));
     const url = new URL(req.url ?? "/", "http://localhost");
-    received.push({ __connect: true, path: url.pathname, token: url.searchParams.get("token") });
+    received.push({ __connect: true, path: url.pathname, query: url.search, protocol: ws.protocol });
 
     const send = (obj: unknown) => ws.send(JSON.stringify(obj));
     const emit = (type: string, payload: Frame, sessionId = "s1", metadata?: Frame) =>
@@ -84,17 +133,17 @@ const startFakeHermesAgent = async (handlers: Record<string, RpcHandler>, canoni
     });
   });
 
-  const { port } = wss.address() as AddressInfo;
+  const { port } = http.address() as AddressInfo;
   const push = (frame: Frame) => {
     for (const ws of connections) ws.send(JSON.stringify({ jsonrpc: "2.0", ...frame }));
   };
-  return { url: `ws://127.0.0.1:${port}`, received, push, disconnect: () => {
+  return { url: `ws://127.0.0.1:${port}`, mints, upgrades, received, push, disconnect: () => {
     for (const ws of connections) ws.terminate();
   } };
 };
 
 /** Drive the bridge and collect the frames it sends back toward the browser. */
-const openBridge = async (url: string, token = "") => {
+const openBridge = async (url: string, token = DEPLOYMENT_TOKEN) => {
   const frames: Frame[] = [];
   const upstream = createHermesAgentUpstream({ url, token });
   upstreams.push(upstream);
@@ -125,138 +174,50 @@ const openBridge = async (url: string, token = "") => {
   return { upstream, frames, send, waitFor, call };
 };
 
-describe("buildJsonRpcUrl", () => {
-  it("appends the gateway path and maps https to wss", () => {
-    expect(buildJsonRpcUrl("https://host.ts.net:8443", "abc")).toBe(
-      "wss://host.ts.net:8443/api/ws?token=abc",
-    );
+describe("native Hermes socket authentication", () => {
+  it("maps HTTP origins to their WebSocket gateway and keeps a supplied path", () => {
+    expect(buildJsonRpcUrl("https://host.example:8443")).toBe("wss://host.example:8443/api/ws");
+    expect(buildJsonRpcUrl("http://localhost:9119/")).toBe("ws://localhost:9119/api/ws");
+    expect(buildJsonRpcUrl("wss://host.example/api/ws")).toBe("wss://host.example/api/ws");
   });
 
-  it("keeps a path the caller already supplied", () => {
-    expect(buildJsonRpcUrl("wss://host.ts.net:8443/api/ws", "")).toBe(
-      "wss://host.ts.net:8443/api/ws",
-    );
+  it.each(["ftp://host", "wss://host/api/ws?token=secret", "wss://secret@host", "wss://host#secret"])(
+    "rejects an invalid or credential-bearing URL", (url) => {
+      expect(() => buildJsonRpcUrl(url)).toThrow();
+    },
+  );
+
+  it("redacts URL user information, query and fragment in diagnostics", () => {
+    expect(redactUrl("wss://user:secret@host/api/ws?ticket=other-secret#credential")).toBe("wss://host/api/ws");
+    expect(redactUrl("invalid(secret)")).toBe("(invalid URL)");
   });
 
-  it("maps http to ws and tolerates a trailing slash", () => {
-    expect(buildJsonRpcUrl("http://localhost:9119/", "t")).toBe(
-      "ws://localhost:9119/api/ws?token=t",
-    );
+  it("uses the gated mint when the Webapp mint is unavailable", async () => {
+    const agent = await startFakeHermesAgent({}, false, { namedStatus: 404 });
+    await openBridge(agent.url);
+    expect(agent.mints.map((mint) => mint.path)).toEqual([WEBAPP_TICKET_PATH, GATED_TICKET_PATH]);
+    expect(agent.upgrades).toHaveLength(1);
   });
 
-  it("rejects a scheme that is not http(s) or ws(s)", () => {
-    expect(() => buildJsonRpcUrl("ftp://host", "")).toThrow(/Unsupported scheme/);
-  });
-
-  it("keeps the token out of logged URLs", () => {
-    expect(redactUrl("wss://h/api/ws?token=secret")).toBe("wss://h/api/ws?token=***");
-  });
-});
-
-describe("loopback Host fallback", () => {
-  /**
-   * Stands in for a loopback-bound hermes-agent behind Tailscale Serve, which
-   * forwards the client's Host verbatim: the tailnet name is refused with 4403
-   * and only a loopback Host gets through.
-   */
-  const startHostStrictAgent = async () => {
-    const wss = new WebSocketServer({ port: 0 });
-    servers.push(wss);
-    await new Promise<void>((resolve) => wss.on("listening", () => resolve()));
-
-    const hostsSeen: string[] = [];
-    wss.on("connection", (ws: WsSocket, req) => {
-      const host = String(req.headers.host ?? "");
-      hostsSeen.push(host);
-      const hostOnly = host.split(":")[0].toLowerCase();
-      if (!["localhost", "127.0.0.1", "::1"].includes(hostOnly)) {
-        ws.close(4403, "host_mismatch");
-        return;
-      }
-      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "gateway.ready", payload: {} } }));
-    });
-
-    const { port } = wss.address() as AddressInfo;
-    return { port, hostsSeen };
-  };
-
-  it("retries with a loopback Host when the backend refuses the forwarded one", async () => {
-    const { port, hostsSeen } = await startHostStrictAgent();
-    const { HermesAgentJsonRpcClient } = await import("../../server/hermes-agent/jsonrpc-client");
-
-    // 127.0.0.1 resolves, but the Host header carries a name the backend rejects.
-    const client = new HermesAgentJsonRpcClient({ url: `ws://127.0.0.1:${port}`, token: "t" });
-    client.hostHeader = "box.ts.net";
-    client.loopbackHostFallback = true;
-
-    const ready = new Promise<void>((resolve, reject) => {
-      client.on("ready", () => resolve());
-      client.on("close", (code: number) => reject(new Error(`closed ${code}`)));
-      setTimeout(() => reject(new Error("never became ready")), 5000);
-    });
+  it("does not fall back or send an upgrade after rejected credentials", async () => {
+    const agent = await startFakeHermesAgent({});
+    const client = new HermesAgentJsonRpcClient({ url: agent.url, token: "wrong-credential" });
+    const error = once(client, "error");
     client.connect();
-    await ready;
+    expect(await error).toEqual([expect.objectContaining({ message: expect.stringContaining("HTTP 401") })]);
+    expect(agent.mints.map((mint) => mint.path)).toEqual([WEBAPP_TICKET_PATH]);
+    expect(agent.upgrades).toEqual([]);
+  });
 
-    expect(hostsSeen[0]).toBe("box.ts.net");
-    expect(hostsSeen[1]).toBe("localhost");
-    expect(client.usedLoopbackHost).toBe(true);
+  it("refuses an upgrade without changing the configured Host or retrying", async () => {
+    const agent = await startFakeHermesAgent({}, false, { refuseUpgrade: true });
+    const client = new HermesAgentJsonRpcClient({ url: agent.url, token: DEPLOYMENT_TOKEN });
+    const error = once(client, "error");
+    client.connect();
+    expect(await error).toEqual([expect.objectContaining({ message: expect.stringContaining("HTTP 403") })]);
+    expect(agent.mints).toHaveLength(1);
+    expect(agent.upgrades).toEqual([{ path: "/api/ws", host: new URL(agent.url).host, token: undefined }]);
     client.terminate();
-  });
-
-  it("retries when the upgrade is refused with HTTP 403 before accepting", async () => {
-    // How a loopback-bound hermes-agent actually refuses a foreign Host on
-    // /api/ws: the handshake is rejected outright rather than accepted-then-closed.
-    const hostsSeen: string[] = [];
-    const wss = new WebSocketServer({
-      port: 0,
-      verifyClient: ({ req }, done) => {
-        const host = String(req.headers.host ?? "");
-        hostsSeen.push(host);
-        done(host.split(":")[0].toLowerCase() === "localhost", 403);
-      },
-    });
-    servers.push(wss);
-    await new Promise<void>((resolve) => wss.on("listening", () => resolve()));
-    wss.on("connection", (ws: WsSocket) => {
-      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "gateway.ready", payload: {} } }));
-    });
-    const { port } = wss.address() as AddressInfo;
-
-    const { HermesAgentJsonRpcClient } = await import("../../server/hermes-agent/jsonrpc-client");
-    const client = new HermesAgentJsonRpcClient({ url: `ws://127.0.0.1:${port}`, token: "t" });
-    client.hostHeader = "box.ts.net";
-
-    const ready = new Promise<void>((resolve, reject) => {
-      client.on("ready", () => resolve());
-      client.on("error", (e: Error) => reject(e));
-      setTimeout(() => reject(new Error("never became ready")), 5000);
-    });
-    client.connect();
-    await ready;
-
-    expect(hostsSeen[0]).toBe("box.ts.net");
-    expect(hostsSeen[1]).toBe("localhost");
-    client.terminate();
-  });
-
-  it("gives up after one retry rather than looping", async () => {
-    const wss = new WebSocketServer({ port: 0 });
-    servers.push(wss);
-    await new Promise<void>((resolve) => wss.on("listening", () => resolve()));
-    let attempts = 0;
-    wss.on("connection", (ws: WsSocket) => {
-      attempts += 1;
-      ws.close(4403, "host_mismatch");
-    });
-    const { port } = wss.address() as AddressInfo;
-
-    const { HermesAgentJsonRpcClient } = await import("../../server/hermes-agent/jsonrpc-client");
-    const client = new HermesAgentJsonRpcClient({ url: `ws://127.0.0.1:${port}`, token: "t" });
-
-    const closed = new Promise<number>((resolve) => client.on("close", (code: number) => resolve(code)));
-    client.connect();
-    expect(await closed).toBe(4403);
-    expect(attempts).toBe(2);
   });
 });
 
@@ -458,14 +419,18 @@ describe("toHermes3dMessages", () => {
 });
 
 describe("hermes-agent bridge", () => {
-  it("sends the token as a query param on /api/ws", async () => {
+  it("posts the deployment token to mint a fresh ticket for each connection", async () => {
     const agent = await startFakeHermesAgent({});
-    await openBridge(agent.url, "tok-123");
+    await openBridge(agent.url);
+    await openBridge(agent.url);
 
-    expect(agent.received.find((frame) => frame.__connect)).toMatchObject({
-      path: "/api/ws",
-      token: "tok-123",
-    });
+    expect(agent.mints).toEqual([1, 2].map(() => ({
+      path: WEBAPP_TICKET_PATH, method: "POST", token: DEPLOYMENT_TOKEN,
+    })));
+    expect(agent.received.filter((frame) => frame.__connect)).toEqual([1, 2].map(() => ({
+      __connect: true, path: "/api/ws", query: "", protocol: "hermes-gateway-v1",
+    })));
+    expect(agent.upgrades.map((upgrade) => upgrade.token)).toEqual([undefined, undefined]);
   });
 
   it("answers connect with a hello-ok advertising one agent", async () => {
