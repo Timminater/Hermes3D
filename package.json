@@ -30,6 +30,7 @@
     "lucide-react": "^0.563.0",
     "next": "16.1.7",
     "phaser": "^3.90.0",
+    "postprocessing": "6.39.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-markdown": "^10.1.0",
@@ -37,7 +38,8 @@
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.4.0",
     "three": "^0.185.1",
-    "ws": "^8.18.3"
+    "ws": "^8.18.3",
+    "zustand": "5.0.11"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.0",
