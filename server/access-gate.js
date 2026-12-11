@@ -158,7 +158,7 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
     if (!enabled) return false;
     if (req.url?.split("?")[0] === LOGIN_PATH) {
       res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("Referrer-Policy", "same-origin");
       if (req.method === "GET") {
         const next = new URL(req.url, "http://studio.invalid").searchParams.get("next");
         sendLogin(res, 200, safeDestination(next));
