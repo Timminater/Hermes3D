@@ -11,22 +11,22 @@ const boardQuery = (board) => `?board=${encodeURIComponent(board)}`;
 
 const createNativeTasks = (request, backend) => {
   let board;
-  const readBoard = async (target, includeArchived = false) => {
-    const response = await request(`/board${boardQuery(target)}&include_archived=${includeArchived}`);
+  const readBoard = async (target, includeArchived = false, options = undefined) => {
+    const response = await request(`/board${boardQuery(target)}&include_archived=${includeArchived}`, options);
     if (!Array.isArray(response?.columns) || response.columns.some((column) => !Array.isArray(column?.tasks))) {
       throw new Error("Invalid Hermes Kanban board.");
     }
     return response;
   };
-  const detect = async () => {
+  const detect = async (options = undefined) => {
     try {
-      const available = await request("/boards");
+      const available = await request("/boards", options);
       if (!Array.isArray(available?.boards) || !isSlug(available.current) ||
           !available.boards.some((entry) => entry?.slug === available.current)) {
         throw new Error("Invalid Hermes Kanban board selection.");
       }
       const selected = available.current;
-      await readBoard(selected);
+      await readBoard(selected, false, options);
       board = selected;
       return true;
     } catch (error) {

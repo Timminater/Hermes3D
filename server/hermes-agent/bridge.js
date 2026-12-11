@@ -22,7 +22,7 @@ const { HermesAgentJsonRpcClient, redactUrl } = require("./jsonrpc-client");
 const { createOfficeSpeechSubscriber } = require("./office-speech");
 const { kanbanRequest } = require("./kanban");
 const { HermesHttpError, requestHermesJson } = require("./http");
-const { subscribeKanbanActivity, resolveKanbanActivityIntervalMs } = require("./kanban-activity");
+const { subscribeKanbanActivity, resolveKanbanActivityIntervalMs, KANBAN_ACTIVITY_LEASE_MS } = require("./kanban-activity");
 const { createNativeTasks } = require("./native-tasks");
 const { createNativeCron } = require("./native-cron");
 const { createCronReceipts } = require("./cron-receipts");
@@ -235,6 +235,7 @@ function createHermesAgentUpstream(options) {
     token,
     handshakeTimeoutMs,
     kanbanActivityIntervalMs = resolveKanbanActivityIntervalMs(),
+    capabilityProbeTimeoutMs = 1_500,
     cronStateDir,
     log = () => {},
     logError = () => {},
@@ -286,9 +287,10 @@ function createHermesAgentUpstream(options) {
     return agent;
   };
   const apiOptions = () => ({ wsUrl: url, token, useLoopbackHost: client.usedLoopbackHost });
-  const profileApi = createHermesProfileApi((path, options) => requestHermesJson({
-    ...apiOptions(), path, ...options,
-  }));
+  const profileRequest = (path, options) => requestHermesJson({ ...apiOptions(), path, ...options });
+  const profileApi = createHermesProfileApi(profileRequest);
+  const probeOptions = { timeoutMs: capabilityProbeTimeoutMs };
+  const profileProbe = createHermesProfileApi((path, options) => profileRequest(path, { ...options, ...probeOptions }));
   const kanban = (path, options) => kanbanRequest({ ...apiOptions(), path, ...options });
   const tasks = createNativeTasks(kanban, backendIdentity(url, token));
   const cron = createNativeCron({
@@ -741,10 +743,10 @@ function createHermesAgentUpstream(options) {
 
   const loadAgentRoster = async () => {
     try {
-      const result = await client.request("profiles.list", {}, 4_000);
+      const result = await client.request("profiles.list", {}, 2_500);
       applyProfileRoster(profileRows(result));
     } catch {
-      try { applyProfileRoster(await profileApi.listProfiles()); }
+      try { applyProfileRoster(await profileProbe.listProfiles()); }
       catch { log("[hermes-agent] profile discovery unavailable; using one chat desk."); }
     }
   };
@@ -756,12 +758,12 @@ function createHermesAgentUpstream(options) {
     };
     const agent = agentRoster.find((entry) => entry.id === defaultAgentId);
     return new Set((await Promise.all([
-      optional(tasks.detect, ["tasks.list", "tasks.create", "tasks.update", "tasks.delete"]),
+      optional(() => tasks.detect(probeOptions), ["tasks.list", "tasks.create", "tasks.update", "tasks.delete"]),
       ...(rosterKnown ? [
-        optional(() => profileApi.listProfiles(), ["agents.create", "agents.delete"]),
-        optional(() => profileApi.fileCapabilities(agent), ["agents.files.get", "agents.files.list", "agents.files.set"]),
-        optional(() => profileApi.skillStatus(agent), ["skills.status", "skills.update"]),
-        optional(() => cron.listForAgent(agent), ["cron.list", "cron.add", "cron.update", "cron.remove", "cron.pause", "cron.resume", "cron.run"]),
+        optional(() => profileProbe.listProfiles(), ["agents.create", "agents.delete"]),
+        optional(() => profileProbe.fileCapabilities(agent), ["agents.files.get", "agents.files.list", "agents.files.set"]),
+        optional(() => profileProbe.skillStatus(agent), ["skills.status", "skills.update"]),
+        optional(() => cron.listForAgent(agent, probeOptions), ["cron.list", "cron.add", "cron.update", "cron.remove", "cron.pause", "cron.resume", "cron.run"]),
       ] : []),
     ])).flat());
   };
@@ -779,15 +781,17 @@ function createHermesAgentUpstream(options) {
     stopKanbanActivity = subscribeKanbanActivity({
       backend: backendIdentity(url, token), request: kanban, intervalMs: kanbanActivityIntervalMs, log,
       onSnapshot(snapshot) {
-        const next = new Map(snapshot.filter((run) => agentRoster.some((agent) => agent.id === run.profile))
-          .map((run) => [run.key, run]));
+        const now = Date.now();
+        const next = new Map(snapshot.filter((run) => now - run.observedAt < KANBAN_ACTIVITY_LEASE_MS &&
+          agentRoster.some((agent) => agent.id === run.profile)).map((run) => [run.key, run]));
         for (const [runId, run] of previous) {
           if (!next.has(runId) || next.get(runId).profile !== run.profile) {
             emitObservedActivity(run.profile, runId, "kanban-activity", "end", 0);
           }
         }
         for (const [runId, run] of next) {
-          emitObservedActivity(run.profile, runId, "kanban-activity", "start", 90_000, run.title);
+          emitObservedActivity(run.profile, runId, "kanban-activity", "start",
+            KANBAN_ACTIVITY_LEASE_MS - (now - run.observedAt), run.title);
         }
         previous = next;
       },
@@ -837,9 +841,12 @@ function createHermesAgentUpstream(options) {
   };
 
   const handleConnect = async (id) => {
-    await loadAgentRoster();
-    // Legacy dispatch needs this registration before it sends interactive requests.
-    await client.request("client.capabilities", { server_requests: true }, 5_000).catch(() => {});
+    // Bound optional metadata probes separately from the interactive gateway.
+    await Promise.all([
+      loadAgentRoster(),
+      // Legacy dispatch needs this registration before it sends interactive requests.
+      client.request("client.capabilities", { server_requests: true }, 2_500).catch(() => {}),
+    ]);
     // Only worth subscribing once the roster exists to map turns onto.
     remoteCapabilities = await discoverCapabilities();
     if (!closed) startOfficeSpeech();
@@ -1344,7 +1351,7 @@ function createHermesAgentUpstream(options) {
   client.on("ready", async (payload) => {
     canonicalSessions = payload?.session_authority === true;
     if (canonicalSessions) {
-      const description = await client.request("runtime.describe", {}, 5_000).catch(() => null);
+      const description = await client.request("runtime.describe", {}, 3_000).catch(() => null);
       canMutateModel = description?.capabilities?.includes("session-transcript-v1") ?? false;
     }
     if (closed) return;

@@ -1,5 +1,6 @@
 /** Read-only Kanban worker activity, shared by tabs connected to one backend. */
 const DEFAULT_KANBAN_ACTIVITY_INTERVAL_MS = 15_000;
+const KANBAN_ACTIVITY_LEASE_MS = 90_000;
 const MAX_BACKENDS = 16;
 const MAX_BOARDS_PER_POLL = 12;
 const MAX_WORKERS_PER_BOARD = 256;
@@ -30,6 +31,11 @@ const readWorkers = (board, response) => {
 
 const createKanbanActivityWatcher = ({ request, publish, intervalMs, log }) => {
   let current = new Map();
+  const active = () => {
+    const now = Date.now();
+    return [...current.values()].filter((entry) => now - entry.observedAt < KANBAN_ACTIVITY_LEASE_MS)
+      .flatMap((entry) => entry.runs.map((run) => ({ ...run, observedAt: entry.observedAt })));
+  };
   let timer;
   let offset = 0;
   let stopped = false;
@@ -52,15 +58,16 @@ const createKanbanActivityWatcher = ({ request, publish, intervalMs, log }) => {
       offset = start + selected.length;
       const results = await Promise.allSettled(selected.map(async (board) => {
         const workers = await request(`/workers/active?board=${encodeURIComponent(board)}`);
-        next.set(board, readWorkers(board, workers));
+        next.set(board, { runs: readWorkers(board, workers), observedAt: Date.now() });
       }));
       if (stopped) return;
       current = next;
-      publish([...next.values()].flat());
       const failed = results.find((result) => result.status === "rejected");
       if (failed) throw failed.reason;
+      publish(active());
       lastError = "";
     } catch (error) {
+      if (!stopped) publish(active());
       if (!stopped && error.message !== lastError) {
         lastError = error.message;
         log(`[kanban-activity] ${lastError}`);
@@ -96,7 +103,9 @@ const subscribeKanbanActivity = ({ backend, request, intervalMs, log, onSnapshot
   watcher.subscribers.add(onSnapshot);
   // Wait until the bridge has sent hello-ok before replaying the latest snapshot.
   const replay = setImmediate(() => {
-    if (watcher.subscribers.has(onSnapshot)) onSnapshot(watcher.snapshot);
+    if (watcher.subscribers.has(onSnapshot)) {
+      onSnapshot(watcher.snapshot.filter((run) => Date.now() - run.observedAt < KANBAN_ACTIVITY_LEASE_MS));
+    }
   });
   return () => {
     clearImmediate(replay);
@@ -108,4 +117,4 @@ const subscribeKanbanActivity = ({ backend, request, intervalMs, log, onSnapshot
   };
 };
 
-module.exports = { subscribeKanbanActivity, resolveKanbanActivityIntervalMs };
+module.exports = { subscribeKanbanActivity, resolveKanbanActivityIntervalMs, KANBAN_ACTIVITY_LEASE_MS };

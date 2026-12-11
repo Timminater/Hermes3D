@@ -65,8 +65,8 @@ const cronFields = (params, { update = false } = {}) => {
 };
 
 const createNativeCron = ({ api, roster, requireAgent, receipts, mapJobs }) => {
-  const listForAgent = async (agent) => {
-    const result = await api.request(ROOT, agent);
+  const listForAgent = async (agent, options = undefined) => {
+    const result = await api.request(ROOT, agent, options);
     const rows = Array.isArray(result) ? result : result?.jobs;
     if (!Array.isArray(rows) || result?.ok === false || result?.success === false) {
       throw new Error("Hermes returned an invalid cron list.");
