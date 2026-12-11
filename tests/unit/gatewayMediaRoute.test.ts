@@ -9,6 +9,12 @@ import * as path from "node:path";
 
 const ORIGINAL_ENV = { ...process.env };
 
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:os")>();
+  const homedir = vi.fn(actual.homedir);
+  return { ...actual, default: { ...actual, homedir }, homedir };
+});
+
 vi.mock("node:child_process", async () => {
   const actual = await vi.importActual<typeof import("node:child_process")>(
     "node:child_process"
@@ -57,6 +63,7 @@ describe("/api/gateway/media route", () => {
     delete process.env.HERMES_GATEWAY_SSH_USER;
     delete process.env.HERMES_STATE_DIR;
     mockedSpawnSync.mockReset();
+    vi.mocked(os.homedir).mockReset();
   });
 
   afterEach(() => {
@@ -126,8 +133,9 @@ describe("/api/gateway/media route", () => {
 
   it("rejects symlinked local media paths", async () => {
     tempDir = makeTempDir("gateway-media-route-local-symlink");
-    const realHome = os.homedir();
-    const allowedRoot = path.join(realHome, ".hermes");
+    const testHome = path.join(tempDir, "home");
+    vi.mocked(os.homedir).mockReturnValue(testHome);
+    const allowedRoot = path.join(testHome, ".hermes");
     const imagesDir = path.join(allowedRoot, "images");
     const outsideDir = path.join(tempDir, "outside");
     fs.mkdirSync(imagesDir, { recursive: true });
