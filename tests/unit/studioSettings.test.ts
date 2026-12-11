@@ -169,7 +169,7 @@ describe("studio settings normalization", () => {
     );
     expect(normalized.office.bad).toEqual(
       expect.objectContaining({
-        title: "Luke Headquarters",
+        title: "Office Headquarters",
       }),
     );
   });
@@ -182,6 +182,9 @@ describe("studio settings normalization", () => {
         },
       },
     });
+
+    expect(current.office["ws://localhost:18789"]?.title).toBe("Luke Headquarters");
+    expect(mergeStudioSettings(current, {}).office["ws://localhost:18789"]?.title).toBe("Luke Headquarters");
 
     const merged = mergeStudioSettings(current, {
       office: {
