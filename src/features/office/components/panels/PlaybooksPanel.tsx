@@ -161,6 +161,15 @@ export function PlaybooksPanel({
   const [deleteBusyJobId, setDeleteBusyJobId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
+  const connected = status === "connected";
+  const hello = connected ? client.getLastHello?.() : null;
+  const nativeCron = hello?.adapterType === "hermes-agent";
+  const methods = hello?.features?.methods;
+  const canList = connected && cronEnabled && (!nativeCron || methods?.includes("cron.list"));
+  const canCreate = connected && cronEnabled && (!nativeCron || methods?.includes("cron.add"));
+  const canRun = connected && cronEnabled && (!nativeCron || methods?.includes("cron.run"));
+  const canRemove = connected && cronEnabled && (!nativeCron || methods?.includes("cron.remove"));
+
   const agentById = useMemo(
     () => new Map(agents.map((agent) => [agent.agentId, agent])),
     [agents]
@@ -219,7 +228,7 @@ export function PlaybooksPanel({
   }, [standup.config, standupAgentId]);
 
   const loadJobs = useCallback(async () => {
-    if (!cronEnabled || status !== "connected") {
+    if (!canList) {
       setJobs([]);
       setError(null);
       setLoading(false);
@@ -239,15 +248,15 @@ export function PlaybooksPanel({
     } finally {
       setLoading(false);
     }
-  }, [client, cronEnabled, status]);
+  }, [canList, client]);
 
   useEffect(() => {
     void loadJobs();
   }, [loadJobs]);
 
   const handleCreate = useCallback(async () => {
-    if (!cronEnabled) {
-      setError("This runtime does not expose scheduled playbooks.");
+    if (!canCreate) {
+      setError("Playbook creation is unavailable on this connection.");
       return;
     }
     if (!activeTemplate) return;
@@ -261,7 +270,13 @@ export function PlaybooksPanel({
     setError(null);
     setActionMessage(null);
     try {
-      await createCronJob(client, activeTemplate.buildInput(agent, nameOverride.trim()));
+      const input = activeTemplate.buildInput(agent, nameOverride.trim());
+      if (nativeCron) {
+        delete input.sessionKey;
+        input.sessionTarget = "isolated";
+        if (input.payload.kind === "agentTurn") delete input.payload.thinking;
+      }
+      await createCronJob(client, input);
       setActionMessage(`Created "${nameOverride.trim() || activeTemplate.name}".`);
       setSelectedTemplateId(null);
       setSelectedAgentId("");
@@ -273,12 +288,12 @@ export function PlaybooksPanel({
     } finally {
       setCreateBusy(false);
     }
-  }, [activeTemplate, agentById, client, cronEnabled, loadJobs, nameOverride, selectedAgentId]);
+  }, [activeTemplate, agentById, canCreate, client, loadJobs, nameOverride, nativeCron, selectedAgentId]);
 
   const handleRunNow = useCallback(
     async (jobId: string, agentId?: string) => {
-      if (!cronEnabled) {
-        setError("This runtime does not expose scheduled playbooks.");
+      if (!canRun) {
+        setError("Run Now is unavailable on this connection.");
         return;
       }
       setRunBusyJobId(jobId);
@@ -294,13 +309,13 @@ export function PlaybooksPanel({
         setRunBusyJobId(null);
       }
     },
-    [client, cronEnabled, loadJobs]
+    [canRun, client, loadJobs]
   );
 
   const handleDelete = useCallback(
     async (jobId: string, agentId?: string) => {
-      if (!cronEnabled) {
-        setError("This runtime does not expose scheduled playbooks.");
+      if (!canRemove) {
+        setError("Playbook deletion is unavailable on this connection.");
         return;
       }
       setDeleteBusyJobId(jobId);
@@ -316,7 +331,7 @@ export function PlaybooksPanel({
         setDeleteBusyJobId(null);
       }
     },
-    [client, cronEnabled, loadJobs]
+    [canRemove, client, loadJobs]
   );
 
   const handleSaveStandupConfig = useCallback(async () => {
@@ -401,15 +416,17 @@ export function PlaybooksPanel({
           <button
             type="button"
             onClick={() => void loadJobs()}
-            disabled={!cronEnabled}
+            disabled={!canList}
             className="rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
           >
             Refresh
           </button>
         </div>
-        {!cronEnabled ? (
+        {!connected || !canList || !canCreate ? (
           <div className="mt-2 font-mono text-[11px] text-white/35">
-            This runtime does not expose scheduled playbooks.
+            {!connected ? "Connect to a runtime to manage playbooks." : !canList
+              ? "Scheduled playbooks are unavailable on this connection."
+              : "Playbook creation is unavailable on this connection."}
           </div>
         ) : null}
         {error ? <div className="mt-2 font-mono text-[11px] text-rose-300">{error}</div> : null}
@@ -424,7 +441,7 @@ export function PlaybooksPanel({
             Active Jobs
           </div>
           <div className="mt-3 space-y-2">
-            {loading ? (
+            {!canList ? null : loading ? (
               <div className="font-mono text-[11px] text-white/40">Loading scheduled jobs.</div>
             ) : jobs.length === 0 ? (
               <div className="font-mono text-[11px] text-white/35">No active playbooks yet.</div>
@@ -458,7 +475,7 @@ export function PlaybooksPanel({
                       <button
                         type="button"
                         onClick={() => void handleRunNow(job.id, job.agentId)}
-                        disabled={runBusyJobId === job.id || deleteBusyJobId === job.id}
+                        disabled={!canRun || runBusyJobId === job.id || deleteBusyJobId === job.id}
                         className="rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-amber-200 transition-colors hover:border-amber-400/50 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {runBusyJobId === job.id ? "Running" : "Run now"}
@@ -466,7 +483,7 @@ export function PlaybooksPanel({
                       <button
                         type="button"
                         onClick={() => void handleDelete(job.id, job.agentId)}
-                        disabled={deleteBusyJobId === job.id || runBusyJobId === job.id}
+                        disabled={!canRemove || deleteBusyJobId === job.id || runBusyJobId === job.id}
                         className="rounded border border-rose-500/25 bg-rose-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-200 transition-colors hover:border-rose-400/50 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {deleteBusyJobId === job.id ? "Deleting" : "Delete"}
@@ -798,7 +815,7 @@ export function PlaybooksPanel({
                       <button
                         type="button"
                         onClick={() => void handleCreate()}
-                        disabled={createBusy}
+                        disabled={!canCreate || createBusy || !agentById.has(selectedAgentId)}
                         className="w-full rounded border border-cyan-500/25 bg-cyan-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-100 transition-colors hover:border-cyan-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {createBusy ? "Creating playbook" : "Launch playbook"}

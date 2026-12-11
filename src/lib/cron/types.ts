@@ -136,6 +136,7 @@ export const formatCronJobDisplay = (job: CronJobSummary) => {
 };
 
 export type CronListParams = {
+  agentId?: string;
   includeDisabled?: boolean;
 };
 
@@ -189,8 +190,9 @@ export const listCronJobs = async (
   params: CronListParams = {}
 ): Promise<CronJobsResult> => {
   const includeDisabled = params.includeDisabled ?? true;
+  const native = client.getLastHello?.()?.adapterType === "hermes-agent";
   return client.call<CronJobsResult>("cron.list", {
-    includeDisabled,
+    includeDisabled, ...(native && params.agentId ? { agentId: resolveAgentId(params.agentId) } : {}),
   });
 };
 

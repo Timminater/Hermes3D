@@ -9,6 +9,7 @@ import {
   sortCronJobsByUpdatedAt,
   type CronJobCreateInput,
   type CronJobSummary,
+  type CronListParams,
 } from "@/lib/cron/types";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 
@@ -36,7 +37,7 @@ type CronCreateDeps = {
   createCronJob?: (client: GatewayClient, input: CronJobCreateInput) => Promise<unknown>;
   listCronJobs?: (
     client: GatewayClient,
-    params: { includeDisabled?: boolean }
+    params: CronListParams
   ) => Promise<{ jobs: CronJobSummary[] }>;
 };
 
@@ -85,7 +86,9 @@ export const performCronCreateFlow = async (params: {
     }
     const created = await createCronJob(params.client, input);
     try {
-      const listResult = await listCronJobs(params.client, { includeDisabled: true });
+      const listResult = await listCronJobs(params.client, {
+        includeDisabled: true, ...(native ? { agentId: resolvedAgentId } : {}),
+      });
       const jobs = sortCronJobsByUpdatedAt(filterCronJobsForAgent(listResult.jobs, resolvedAgentId));
       params.onJobs(jobs);
     } catch (error) {

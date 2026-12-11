@@ -235,7 +235,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       setSettingsCronLoading(true);
       setSettingsCronError(null);
       try {
-        const result = await listCronJobs(params.client, { includeDisabled: true });
+        const result = await listCronJobs(params.client, { includeDisabled: true, agentId: resolvedAgentId });
         const filtered = filterCronJobsForAgent(result.jobs, resolvedAgentId);
         setSettingsCronJobs(sortCronJobsByUpdatedAt(filtered));
       } catch (err) {
