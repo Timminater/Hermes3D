@@ -26,6 +26,8 @@ export const createOfficeBuilderScene = (params: {
 
     create() {
       this.cameras.main.setBackgroundColor("#0f1a26");
+      this.events.once(PhaserLib.Scenes.Events.SHUTDOWN, this.releaseBridge, this);
+      this.events.once(PhaserLib.Scenes.Events.DESTROY, this.releaseBridge, this);
       this.unsubscribe = bridge.subscribe(() => {
         this.renderMap();
       });
@@ -68,7 +70,9 @@ export const createOfficeBuilderScene = (params: {
       });
     }
 
-    shutdown() {
+    private releaseBridge() {
+      this.events.off(PhaserLib.Scenes.Events.SHUTDOWN, this.releaseBridge, this);
+      this.events.off(PhaserLib.Scenes.Events.DESTROY, this.releaseBridge, this);
       this.unsubscribe?.();
       this.unsubscribe = null;
       for (const item of this.layer.values()) {
@@ -76,6 +80,7 @@ export const createOfficeBuilderScene = (params: {
       }
       this.layer.clear();
       this.selected.clear();
+      this.dragId = null;
     }
 
     private renderMap() {
