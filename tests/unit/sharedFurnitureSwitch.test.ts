@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { finishSharedFurnitureSwitch } from "@/features/retro-office/core/sharedFurnitureSave";
+import { finishSharedFurnitureSwitch, scheduleSharedFurnitureAutosave } from "@/features/retro-office/core/sharedFurnitureSave";
 import type { FurnitureItem } from "@/features/retro-office/core/types";
 
 const layout = (x: number): FurnitureItem[] => [{ _uid: "desk", type: "desk_cubicle", x, y: 0 }];
@@ -74,4 +74,48 @@ it("stays in the current renderer when the pending layout save conflicts", async
   await transition;
   expect(save).not.toHaveBeenCalled();
   expect(switchRenderer).not.toHaveBeenCalled();
+});
+
+
+it("does not write an older layout against a newer revision after the clean editor hydrates", async () => {
+  vi.useFakeTimers();
+  try {
+    const staleRenderA = layout(100);
+    const acceptedB = layout(125);
+    let persisted = { revision: 1, furniture: staleRenderA };
+    let hydratedRevision = 1;
+    let saved = staleRenderA;
+    let draft = layout(110);
+    const save = vi.fn(async (items: FurnitureItem[]) => {
+      if (hydratedRevision !== persisted.revision) return false;
+      persisted = { revision: persisted.revision + 1, furniture: items };
+      return true;
+    });
+    const schedule = () => scheduleSharedFurnitureAutosave(() => draft === saved ? null : draft, save);
+
+    // A previous effect could have set a timer before the edit was reverted.
+    const cleanup = schedule();
+    draft = staleRenderA;
+    persisted = { revision: 2, furniture: acceptedB };
+    // The conflict response to an unrelated write hydrates the clean editor.
+    hydratedRevision = 2;
+    draft = acceptedB;
+    saved = acceptedB;
+    expect(schedule()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(save).not.toHaveBeenCalled();
+    expect(persisted).toEqual({ revision: 2, furniture: acceptedB });
+    cleanup?.();
+
+    // A genuinely stale dirty draft still uses its own base and conflicts.
+    hydratedRevision = 1;
+    saved = staleRenderA;
+    draft = layout(150);
+    schedule();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(save).toHaveBeenCalledWith(draft);
+    expect(persisted).toEqual({ revision: 2, furniture: acceptedB });
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -40,3 +40,16 @@ export async function finishSharedFurnitureSwitch({
     if (!await save(latest)) return;
   }
 }
+
+export function scheduleSharedFurnitureAutosave(
+  readUnsavedDraft: () => FurnitureItem[] | null,
+  save: (items: FurnitureItem[]) => Promise<boolean>,
+) {
+  if (!readUnsavedDraft()) return;
+  const timer = window.setTimeout(() => {
+    // Hydration or another write may have settled while this timer waited.
+    const latest = readUnsavedDraft();
+    if (latest) void save(latest);
+  }, 300);
+  return () => window.clearTimeout(timer);
+}

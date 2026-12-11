@@ -33,7 +33,7 @@ import * as THREE from "three";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
-import { finishSharedFurnitureSwitch, saveSharedFurniture } from "@/features/retro-office/core/sharedFurnitureSave";
+import { finishSharedFurnitureSwitch, saveSharedFurniture, scheduleSharedFurnitureAutosave } from "@/features/retro-office/core/sharedFurnitureSave";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -2844,6 +2844,7 @@ export function RetroOffice3D({
     ),
   );
   const furnitureRef = useRef(furniture);
+  const hydratedFurnitureRevisionRef = useRef<number | null>(null);
   const furnitureWritesClosedRef = useRef(false);
   const setFurniture = useCallback((update: SetStateAction<FurnitureItem[]>) => {
     if (furnitureWritesClosedRef.current) return;
@@ -2910,18 +2911,20 @@ export function RetroOffice3D({
   const [deskAssignPickerOpen, setDeskAssignPickerOpen] = useState(false);
   // Sits below every state it resets so the setters exist when it runs.
   useEffect(() => {
-    setFurniture(
-      buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
-        (item) => !isRetiredPingPongLamp(item),
-      ),
-    );
+    if (!onSaveSharedFurniture || hydratedFurnitureRevisionRef.current === null) {
+      setFurniture(
+        buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+          (item) => !isRetiredPingPongLamp(item),
+        ),
+      );
+    }
     setSelectedUid(null);
     setDeskActionUid(null);
     setDeskAssignPickerOpen(false);
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-  }, [layoutPreset, setFurniture, storageNamespace]);
+  }, [layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
   // New Idea 3: speech bubble agent IDs. Holds at most the one agent currently
   // granted the floor — see the speech-turn queue below.
   const [speechAgentIds, setSpeechAgentIds] = useState<Set<string>>(new Set());
@@ -3731,18 +3734,22 @@ export function RetroOffice3D({
   );
 
   const lastFurnitureSavedRef = useRef<FurnitureItem[] | null>(null);
-  const hydratedFurnitureRevisionRef = useRef<number | null>(null);
   const layoutWriteRef = useRef<Promise<boolean> | null>(null);
   const pendingDeskResets = useRef(new Set<string>());
   const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
   const [layoutSaving, setLayoutSaving] = useState(false);
+  const layoutSaveErrorRef = useRef<string | null>(null);
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
+  const reportLayoutSaveError = useCallback((error: string | null) => {
+    layoutSaveErrorRef.current = error;
+    setLayoutSaveError(error);
+  }, []);
   const saveFurnitureToWorkspace = useCallback((items: FurnitureItem[], retry = false) => {
     const baseRevision = retry ? sharedFurnitureRevision : hydratedFurnitureRevisionRef.current;
-    if (!onSaveSharedFurniture || baseRevision == null) return Promise.resolve(false);
+    if (!onSaveSharedFurniture || baseRevision == null || items !== furnitureRef.current) return Promise.resolve(false);
     if (layoutWriteRef.current) return layoutWriteRef.current;
     setLayoutSaving(true);
-    setLayoutSaveError(null);
+    reportLayoutSaveError(null);
     const write = saveSharedFurniture(onSaveSharedFurniture, items, baseRevision, pendingDeskResets.current, onDeskAssignmentsReset)
       .then(({ revision, clearedDeskUids }) => {
         hydratedFurnitureRevisionRef.current = revision;
@@ -3750,7 +3757,7 @@ export function RetroOffice3D({
         for (const deskUid of clearedDeskUids) pendingDeskResets.current.delete(deskUid);
         return true;
       }).catch((error: unknown) => {
-        setLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
+        reportLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
         return false;
       }).finally(() => {
         layoutWriteRef.current = null;
@@ -3758,7 +3765,7 @@ export function RetroOffice3D({
       });
     layoutWriteRef.current = write;
     return write;
-  }, [onDeskAssignmentsReset, onSaveSharedFurniture, sharedFurnitureRevision]);
+  }, [onDeskAssignmentsReset, onSaveSharedFurniture, reportLayoutSaveError, sharedFurnitureRevision]);
 
   useEffect(() => {
     if (readOnly || !onSaveSharedFurniture || sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
@@ -3777,8 +3784,9 @@ export function RetroOffice3D({
     hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
     // The browser's old layout only seeds an installation that has no saved layout.
     if (sharedFurniture === null) {
-      lastFurnitureSavedRef.current = furniture;
-      if (loadFurniture(storageNamespace) !== null) void saveFurnitureToWorkspace(furniture);
+      const latest = furnitureRef.current;
+      lastFurnitureSavedRef.current = latest;
+      if (loadFurniture(storageNamespace) !== null) void saveFurnitureToWorkspace(latest);
     } else {
       lastFurnitureSavedRef.current = sharedFurniture;
       setFurniture(sharedFurniture);
@@ -3788,12 +3796,17 @@ export function RetroOffice3D({
 
   useEffect(() => {
     if (readOnly) return;
-    if (onSaveSharedFurniture && (!sharedFurnitureHydrated || layoutSaving || layoutSaveError || lastFurnitureSavedRef.current === furniture)) return;
-    const timeoutId = window.setTimeout(() => {
-      if (onSaveSharedFurniture) void saveFurnitureToWorkspace(furniture);
-      else saveFurniture(furniture, storageNamespace);
-    }, 300);
-    return () => window.clearTimeout(timeoutId);
+    if (onSaveSharedFurniture) {
+      if (!sharedFurnitureHydrated) return;
+      return scheduleSharedFurnitureAutosave(() => {
+        const latest = furnitureRef.current;
+        if (furnitureWritesClosedRef.current || layoutWriteRef.current || layoutSaveErrorRef.current ||
+          lastFurnitureSavedRef.current === latest) return null;
+        return latest;
+      }, saveFurnitureToWorkspace);
+    }
+    const timer = window.setTimeout(() => saveFurniture(furnitureRef.current, storageNamespace), 300);
+    return () => window.clearTimeout(timer);
   }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
 
   const switchingRendererRef = useRef(false);
@@ -3803,7 +3816,7 @@ export function RetroOffice3D({
       onRenderModeChange(mode);
       return;
     }
-    if (layoutSaveError) return;
+    if (layoutSaveErrorRef.current) return;
     switchingRendererRef.current = true;
     void finishSharedFurnitureSwitch({
       readDraft: () => furnitureRef.current,
@@ -3817,7 +3830,7 @@ export function RetroOffice3D({
     }).finally(() => {
       switchingRendererRef.current = false;
     });
-  }, [layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+  }, [onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
   useEffect(() => {
     if (!renderModeRequestRef) return;
     renderModeRequestRef.current = changeOfficeRenderMode;
@@ -3835,7 +3848,7 @@ export function RetroOffice3D({
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-    setLayoutSaveError(null);
+    reportLayoutSaveError(null);
   };
 
   useEffect(() => {
@@ -5858,7 +5871,7 @@ export function RetroOffice3D({
       {layoutSaveError ? (
         <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
           {layoutSaveError}
-          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furniture, true)}>
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furnitureRef.current, true)}>
             Save this layout again
           </button>
           <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
