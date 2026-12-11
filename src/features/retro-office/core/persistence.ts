@@ -8,6 +8,7 @@ import {
   STORAGE_KEY,
 } from "@/features/retro-office/core/constants";
 import type { FurnitureItem } from "@/features/retro-office/core/types";
+import { parseOfficeFurniture } from "@/lib/office/workspacePreferences";
 
 const resolveStorageKey = (key: string, namespace = "default") =>
   namespace === "default" ? key : `${key}:${namespace}`;
@@ -40,8 +41,7 @@ export const loadFurniture = (namespace = "default"): FurnitureItem[] | null => 
   try {
     const raw = localStorage.getItem(resolveStorageKey(STORAGE_KEY, namespace));
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as FurnitureItem[]) : null;
+    return parseOfficeFurniture(JSON.parse(raw));
   } catch {
     return null;
   }

@@ -3795,13 +3795,28 @@ export function RetroOffice3D({
       void (async () => {
         if (layoutSaveError) return;
         if (layoutWriteRef.current && !await layoutWriteRef.current) return;
-        if (lastFurnitureSavedRef.current !== furniture && !await saveFurnitureToWorkspace(furniture)) return;
+        const latest = furnitureRef.current;
+        if (lastFurnitureSavedRef.current !== latest && !await saveFurnitureToWorkspace(latest)) return;
         onRenderModeChange?.(mode);
       })();
       return;
     }
     onRenderModeChange?.(mode);
   }, [furniture, layoutSaveError, onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+
+  const restoreSharedLayout = () => {
+    if (sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
+    const saved = sharedFurniture ?? buildInitialFurnitureLayout(storageNamespace, layoutPreset);
+    hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
+    lastFurnitureSavedRef.current = saved;
+    pendingDeskResets.current.clear();
+    setFurniture(saved);
+    setSelectedUid(null);
+    setDrag({ kind: "idle" });
+    setGhostPos(null);
+    setWallDrawStart(null);
+    setLayoutSaveError(null);
+  };
 
   useEffect(() => {
     if (readOnly || onSaveSharedFurniture || storageNamespace !== "default") return;
@@ -5825,6 +5840,9 @@ export function RetroOffice3D({
           {layoutSaveError}
           <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furniture, true)}>
             Save this layout again
+          </button>
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
+            Use saved layout
           </button>
         </div>
       ) : null}
