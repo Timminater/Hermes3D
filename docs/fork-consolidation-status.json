@@ -4,9 +4,11 @@
     {
       "id": "R01",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "409e546166f634c7e8e1580b1ff872fbbfce24e3"
+      ],
+      "remaining": "Full-branch regression suite and telemetry ingress review."
     },
     {
       "id": "R02",
@@ -61,7 +63,9 @@
       "id": "R09",
       "status": "in-progress",
       "validation": "not-run",
-      "implementationCommits": [],
+      "implementationCommits": [
+        "8ab86ba49b4995e636622c6424aa59537e96aec5"
+      ],
       "remaining": "Integration and validation in progress."
     },
     {
@@ -96,7 +100,9 @@
       "id": "R14",
       "status": "in-progress",
       "validation": "not-run",
-      "implementationCommits": [],
+      "implementationCommits": [
+        "4cf74296b4f9928b9171371608006b18278f9caa"
+      ],
       "remaining": "Integration and validation in progress."
     },
     {
@@ -158,22 +164,28 @@
     {
       "id": "R23",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "d542394a86f53037c1fd069e3403b9054f3fabb6"
+      ],
+      "remaining": "Full-branch regression suite and telemetry ingress review."
     },
     {
       "id": "R24",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "409e546166f634c7e8e1580b1ff872fbbfce24e3"
+      ],
+      "remaining": "Full-branch regression suite and telemetry ingress review."
     },
     {
       "id": "R25",
       "status": "in-progress",
       "validation": "not-run",
-      "implementationCommits": [],
+      "implementationCommits": [
+        "4cf74296b4f9928b9171371608006b18278f9caa"
+      ],
       "remaining": "Integration and validation in progress."
     },
     {
@@ -194,7 +206,9 @@
       "id": "R28",
       "status": "in-progress",
       "validation": "not-run",
-      "implementationCommits": [],
+      "implementationCommits": [
+        "c1d183c4e9938865083d6498483daae839945c08"
+      ],
       "remaining": "Integration and validation in progress."
     },
     {
