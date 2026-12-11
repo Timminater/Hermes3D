@@ -4498,7 +4498,7 @@ export function OfficeScreen({
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
       {workspaceLoadError || workspaceSaveError ? (
-        <div role="alert" className="absolute bottom-24 left-3 right-10 z-30 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:right-auto">
+        <div role="alert" className="absolute bottom-24 left-3 right-10 z-[34] rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:right-auto">
           {workspaceLoadError ?? workspaceSaveError}
           {workspaceLoadError ? (
             <button type="button" className="ui-btn-secondary ml-2 px-2 py-1" onClick={() => void reloadWorkspacePreferences()}>
@@ -4508,7 +4508,7 @@ export function OfficeScreen({
         </div>
       ) : null}
       {connectionNotice || showOnboarding ? (
-        <div className="pointer-events-none absolute bottom-14 left-3 right-9 z-30 flex flex-wrap items-center gap-2 sm:right-auto">
+        <div className="pointer-events-none absolute bottom-14 left-3 right-9 z-[35] flex flex-wrap items-center gap-2 sm:right-auto">
           {connectionNotice ? (
             <span role="status" className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground">
               {connectionNotice}
