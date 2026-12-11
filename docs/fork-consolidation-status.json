@@ -16,9 +16,11 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
+        "64a70029f8c40a5698938a349a6ae3226af2511b",
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
       ],
-      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
+      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
     },
     {
       "id": "R03",
@@ -34,39 +36,49 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
+        "64a70029f8c40a5698938a349a6ae3226af2511b",
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
       ],
-      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
+      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
     },
     {
       "id": "R05",
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
+        "64a70029f8c40a5698938a349a6ae3226af2511b",
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86"
       ],
-      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
+      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
     },
     {
       "id": "R06",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+      ],
+      "remaining": "Integrated final suite and backend-specific smoke verification."
     },
     {
       "id": "R07",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+      ],
+      "remaining": "Integrated final suite and backend-specific smoke verification."
     },
     {
       "id": "R08",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+      ],
+      "remaining": "Integrated final suite and backend-specific smoke verification."
     },
     {
       "id": "R09",
@@ -172,10 +184,12 @@
     },
     {
       "id": "R21",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+      ],
+      "remaining": "Integrated final suite and backend-specific smoke verification."
     },
     {
       "id": "R22",
@@ -226,9 +240,12 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
+        "64a70029f8c40a5698938a349a6ae3226af2511b",
+        "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
+        "5090718769cb60108e565650df06b14f2354c0be"
       ],
-      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
+      "remaining": "Integrated final suite. Canonical sessions and effective models use acknowledged backend state. Legacy admission lacks a durable backend receipt."
     },
     {
       "id": "R28",
