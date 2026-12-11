@@ -868,3 +868,27 @@ it("uses the canonical receipt when a prompt acceptance outlives the first bridg
   expect(agent.received.filter((frame) => frame.method === "prompt.submit").map((frame) => at(frame, "params.submission_id")))
     .toEqual(["one-browser-input", "one-browser-input"]);
 });
+
+it("binds a queued prompt to its admitted turn after an older session info generation", async () => {
+  const agent = await startFakeHermesAgent({
+    "session.create": () => nativeSnapshot("hermes"),
+    "prompt.submit": (_params, emit) => {
+      emit("session.info", { execution_generation: 4 }, "hermes-runtime", { seq: 1, replay_epoch: "native-epoch" });
+      emit("message.start", {}, "hermes-runtime", {
+        seq: 2, replay_epoch: "native-epoch", admission_id: "durable-queued", execution_generation: 5,
+      });
+      emit("session.info", {}, "hermes-runtime", { seq: 3, replay_epoch: "native-epoch" });
+      emit("message.complete", { text: "App received the native reply" }, "hermes-runtime", {
+        seq: 4, replay_epoch: "native-epoch", admission_id: "durable-queued", execution_generation: 5,
+      });
+      return { status: "queued", admission_id: "durable-queued", execution_generation: null };
+    },
+  }, true);
+  const bridge = await openBridge(agent.url);
+  expect((await bridge.call("queued-turn", "chat.send", {
+    sessionKey: "agent:hermes:main", idempotencyKey: "app-run", message: "hello",
+  })).ok).toBe(true);
+  const final = await bridge.waitFor((frame) => at(frame, "payload.state") === "final", "queued turn settled");
+  expect(at(final, "payload.runId")).toBe("app-run");
+  expect(at(final, "payload.message.content")).toBe("App received the native reply");
+});

@@ -42,6 +42,10 @@ const MAIN_SESSION_KEY = `agent:${AGENT_ID}:${MAIN_KEY}`;
 
 /** hermes-agent's `session.create` / `session.resume` can be slow on a cold profile. */
 const SESSION_RPC_TIMEOUT_MS = 60_000;
+const NATIVE_RUN_EVENTS = new Set([
+  "message.start", "message.delta", "message.complete", "tool.start", "tool.complete",
+  "reasoning.delta", "thinking.delta", "status.update", "error",
+]);
 
 /**
  * The slice of the `ws` WebSocket surface `gateway-proxy.js` relies on.
@@ -578,7 +582,7 @@ function createHermesAgentUpstream(options) {
     let run = runId ? activeRuns.get(runId) : null;
     const admissionId = asString(frame?.admission_id || payload?.admission_id);
     const submissionId = asString(payload?.submission_id || payload?.persisted_turn?.submission_id);
-    if (run?.awaitingReceipt && admissionId) {
+    if (run?.awaitingReceipt) {
       if (run.delayedEvents.length < 512) run.delayedEvents.push([type, runtimeSessionId, payload, frame]);
       return;
     }
@@ -587,6 +591,10 @@ function createHermesAgentUpstream(options) {
       if (entry.lastSeq !== undefined && frame.seq <= entry.lastSeq) return;
       entry.lastSeq = frame.seq;
     }
+    // session.info metadata can carry the last execution generation while a
+    // new admission is queued. It must not fence that admission's live turn.
+    if (!NATIVE_RUN_EVENTS.has(type)) return;
+    if (run?.status === "queued" && run.admissionId && admissionId !== run.admissionId) return;
     const generation = frame?.execution_generation ?? payload?.execution_generation;
     const nativeIds = [admissionId, asString(payload?.turn_id), Number.isInteger(generation) ? `generation-${generation}` : ""].filter(Boolean);
     if (nativeIds.some((nativeId) => completedNativeRuns.has(`${sessionKey}:${nativeId}`))) return;
