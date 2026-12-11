@@ -29,14 +29,18 @@ export const useRuntimeConnection = (
     [gateway.activeAdapterType, gateway.client, gateway.gatewayUrl]
   );
   const capabilities = useMemo(() => {
-    if (gateway.activeAdapterType !== "hermes-agent") return provider.capabilities;
+    const standalone = gateway.activeAdapterType === "hermes";
+    if (!standalone && gateway.activeAdapterType !== "hermes-agent") return provider.capabilities;
     const methods = gateway.status === "connected" ? gateway.client.getLastHello()?.features?.methods ?? [] : [];
-    const required: Partial<Record<RuntimeCapability, string>> = {
-      skills: "skills.status", cron: "cron.list", files: "agents.files.get",
+    const required: Partial<Record<RuntimeCapability, string[]>> = standalone ? {
+      skills: ["skills.status", "skills.update"], cron: ["cron.list", "cron.run"],
+      files: ["agents.files.get", "agents.files.set"], config: ["config.get", "config.patch"],
+      approvals: ["exec.approval.resolve"],
+    } : {
+      skills: ["skills.status"], cron: ["cron.list"], files: ["agents.files.get"],
     };
     return new Set([...provider.capabilities].filter((capability) => {
-      const method = required[capability];
-      return !method || methods.includes(method);
+      return required[capability]?.every((method) => methods.includes(method)) ?? true;
     }));
   }, [gateway.activeAdapterType, gateway.client, gateway.status, provider.capabilities]);
 

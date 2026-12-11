@@ -17,7 +17,7 @@ import { deriveHydrateAgentFleetResult } from "@/features/agents/operations/agen
 
 type GatewayClientLike = {
   call: (method: string, params: unknown) => Promise<unknown>;
-  getLastHello?: () => { snapshot?: unknown } | null;
+  getLastHello?: () => { snapshot?: unknown; adapterType?: string; features?: { methods?: string[] } } | null;
 };
 
 type AgentsListResult = {
@@ -159,21 +159,22 @@ export async function hydrateAgentFleetFromGateway(params: {
     }
   }
 
+  const hello = params.client.getLastHello?.();
   let execApprovalsSnapshot: ExecApprovalsSnapshot | null = null;
-  try {
-    execApprovalsSnapshot = (await params.client.call(
-      "exec.approvals.get",
-      {}
-    )) as ExecApprovalsSnapshot;
-  } catch (err) {
-    if (!params.isDisconnectLikeError(err)) {
-      logError("Failed to load exec approvals while loading agents.", err);
+  if (hello?.adapterType !== "hermes" || hello.features?.methods?.includes("exec.approvals.get")) {
+    try {
+      execApprovalsSnapshot = (await params.client.call(
+        "exec.approvals.get",
+        {}
+      )) as ExecApprovalsSnapshot;
+    } catch (err) {
+      if (!params.isDisconnectLikeError(err)) {
+        logError("Failed to load exec approvals while loading agents.", err);
+      }
     }
   }
 
-  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(
-    params.client.getLastHello?.()?.snapshot
-  );
+  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(hello?.snapshot);
   let agentsResult: AgentsListResult;
   try {
     agentsResult = (await params.client.call("agents.list", {})) as AgentsListResult;
