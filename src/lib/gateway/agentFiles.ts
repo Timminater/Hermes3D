@@ -52,6 +52,7 @@ export const writeGatewayAgentFile = async (params: {
     throw new Error("Install and enable the Hermes3D profile file extension on the Hermes backend to edit this profile.");
   }
   await params.client.call("agents.files.set", { agentId, name: params.name, content: params.content });
+  if (hello && params.client.getLastHello?.() !== hello) throw new Error("Gateway connection changed before the profile file could be verified.");
   const saved = await readGatewayAgentFile(params);
   if (!saved.exists || saved.content !== params.content) throw new Error(`${params.name} readback did not match the saved text.`);
   return saved;
