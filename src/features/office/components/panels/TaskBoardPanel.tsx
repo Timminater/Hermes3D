@@ -3,7 +3,7 @@
 import type { ComponentProps } from "react";
 import type { AgentState } from "@/features/agents/state/store";
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
-import type { TaskBoardCard, TaskBoardStatus, UpdateTaskBoardCard } from "@/features/office/tasks/types";
+import type { TaskBoardCard, TaskBoardStatus, TaskBoardWriteCapabilities, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { CronJobSummary } from "@/lib/cron/types";
 
 export function TaskBoardPanel({
@@ -16,6 +16,7 @@ export function TaskBoardPanel({
   cronError,
   taskCaptureDebug,
   onCreateCard,
+  writeCapabilities,
   onMoveCard,
   onSelectCard,
   onUpdateCard,
@@ -31,6 +32,7 @@ export function TaskBoardPanel({
   cronError: string | null;
   taskCaptureDebug?: ComponentProps<typeof TaskBoardView>["taskCaptureDebug"];
   onCreateCard: () => void;
+  writeCapabilities?: TaskBoardWriteCapabilities;
   onMoveCard: (cardId: string, status: TaskBoardStatus) => void;
   onSelectCard: (cardId: string | null) => void;
   onUpdateCard: UpdateTaskBoardCard;
@@ -50,6 +52,7 @@ export function TaskBoardPanel({
       cronError={cronError}
       taskCaptureDebug={taskCaptureDebug}
       onCreateCard={onCreateCard}
+      writeCapabilities={writeCapabilities}
       onMoveCard={onMoveCard}
       onSelectCard={onSelectCard}
       onUpdateCard={onUpdateCard}

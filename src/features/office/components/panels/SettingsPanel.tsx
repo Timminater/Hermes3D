@@ -112,6 +112,7 @@ export function SettingsPanel({
     selectedAdapterType === "hermes3d" ||
     selectedAdapterType === "custom";
   const [remoteOfficeTokenDraft, setRemoteOfficeTokenDraft] = useState("");
+  const selectedVoice = CURATED_ELEVENLABS_VOICES.find((voice) => voice.id === voiceRepliesVoiceId);
 
   return (
     <div className="px-4 py-4">
@@ -556,10 +557,8 @@ export function SettingsPanel({
               <button
                 key={voice.id ?? "default"}
                 type="button"
-                onClick={() => {
-                  onVoiceRepliesVoiceChange(voice.id);
-                  onVoiceRepliesPreview(voice.id, voice.label);
-                }}
+                onClick={() => onVoiceRepliesVoiceChange(voice.id)}
+                aria-pressed={selected}
                 disabled={!voiceRepliesLoaded}
                 className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                   selected
@@ -573,6 +572,16 @@ export function SettingsPanel({
             );
           })}
         </div>
+        <button
+          type="button"
+          disabled={!voiceRepliesLoaded || !selectedVoice}
+          className="ui-btn-secondary mt-3 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
+          onClick={() => {
+            if (selectedVoice) onVoiceRepliesPreview(selectedVoice.id, selectedVoice.label);
+          }}
+        >
+          Preview selected voice
+        </button>
       </div>
       <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-center justify-between gap-3">

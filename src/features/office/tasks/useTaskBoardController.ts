@@ -809,6 +809,7 @@ export const useTaskBoardController = ({
   const stateRef = useRef(state);
   const hydratedRef = useRef(false);
   const nativeBoardRef = useRef<{ gatewayUrl: string; board: string } | null>(null);
+  const [verifiedNativeGateway, setVerifiedNativeGateway] = useState<string | null>(null);
   const nativeRevisionRef = useRef(0);
   const nativeCreateBusyRef = useRef(false);
   const recoveredAgentRequestKeyRef = useRef<Record<string, string>>({});
@@ -1082,6 +1083,7 @@ export const useTaskBoardController = ({
   const refreshRemoteTasks = useCallback(async () => {
     if (status !== "connected") {
       nativeBoardRef.current = null;
+      setVerifiedNativeGateway(null);
       nativeRevisionRef.current += 1;
       setGatewayTasksLoading(false);
       setGatewayTasksError(null);
@@ -1099,6 +1101,7 @@ export const useTaskBoardController = ({
       if (nativeKanban) {
         if (!result.board || !Array.isArray(result.tasks)) throw new Error("Hermes did not confirm the active Kanban board.");
         nativeBoardRef.current = { gatewayUrl, board: result.board };
+        setVerifiedNativeGateway(gatewayUrl);
         const existing = new Map(stateRef.current.cards.map((card) => [card.id, card]));
         const cards = result.tasks.map((task) => buildCardFromGatewayTask(task, existing.get(task.id) ?? null));
         dispatch({ type: "replaceKanban", cards });
@@ -1107,6 +1110,11 @@ export const useTaskBoardController = ({
         for (const task of result.tasks) applyGatewayTaskRecord(task);
       }
     } catch (error) {
+      if (revision !== nativeRevisionRef.current || readEpoch !== writeEpoch.current) return;
+      if (nativeKanban) {
+        nativeBoardRef.current = null;
+        setVerifiedNativeGateway(null);
+      }
       if (isUnsupportedTaskGatewayError(error)) {
         setGatewayTasksSupported("unsupported");
         setGatewayTasksError(nativeKanban ? "The native Hermes Kanban board is unavailable." : null);
@@ -1575,6 +1583,15 @@ export const useTaskBoardController = ({
     ],
   );
 
+  const nativeMethods = status === "connected" && verifiedNativeGateway === gatewayUrl
+    ? client.getLastHello()?.features?.methods ?? []
+    : [];
+  const writeCapabilities = {
+    create: nativeKanban ? nativeMethods.includes("tasks.create") : sharedTasksSupported,
+    updateNative: nativeMethods.includes("tasks.update"),
+    deleteNative: nativeMethods.includes("tasks.delete"),
+  };
+
   return {
     state,
     loading,
@@ -1588,6 +1605,7 @@ export const useTaskBoardController = ({
     cronError,
     cardsByStatus,
     selectedCard,
+    writeCapabilities,
     activeRuns,
     taskCaptureDebug: taskCaptureDebugInfo,
     createManualCard,

@@ -6,7 +6,7 @@ import { isCompositionKey } from "@/lib/isTypingTarget";
 
 import type { AgentState } from "@/features/agents/state/store";
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
-import type { TaskBoardCard, TaskBoardStatus, UpdateTaskBoardCard } from "@/features/office/tasks/types";
+import type { TaskBoardCard, TaskBoardStatus, TaskBoardWriteCapabilities, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { CronJobSummary } from "@/lib/cron/types";
 
 export function KanbanImmersiveScreen({
@@ -19,6 +19,7 @@ export function KanbanImmersiveScreen({
   cronError,
   taskCaptureDebug,
   onCreateCard,
+  writeCapabilities,
   onMoveCard,
   onSelectCard,
   onUpdateCard,
@@ -35,6 +36,7 @@ export function KanbanImmersiveScreen({
   cronError: string | null;
   taskCaptureDebug?: ComponentProps<typeof TaskBoardView>["taskCaptureDebug"];
   onCreateCard: () => void;
+  writeCapabilities?: TaskBoardWriteCapabilities;
   onMoveCard: (cardId: string, status: TaskBoardStatus) => void;
   onSelectCard: (cardId: string | null) => void;
   onUpdateCard: UpdateTaskBoardCard;
@@ -116,6 +118,7 @@ export function KanbanImmersiveScreen({
             cronError={cronError}
             taskCaptureDebug={taskCaptureDebug}
             onCreateCard={onCreateCard}
+            writeCapabilities={writeCapabilities}
             onMoveCard={onMoveCard}
             onSelectCard={onSelectCard}
             onUpdateCard={onUpdateCard}

@@ -133,3 +133,9 @@ export type UpdateTaskBoardCard = (
   patch: Partial<TaskBoardCard>,
   textAction?: "draft" | "save",
 ) => void;
+
+export type TaskBoardWriteCapabilities = {
+  create: boolean;
+  updateNative: boolean;
+  deleteNative: boolean;
+};

@@ -61,6 +61,7 @@ import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
 import type {
   TaskBoardCard,
   TaskBoardStatus,
+  TaskBoardWriteCapabilities,
   UpdateTaskBoardCard,
 } from "@/features/office/tasks/types";
 import { extractSpeechImage } from "@/lib/text/speech-image";
@@ -2667,6 +2668,7 @@ export function RetroOffice3D({
   taskBoardCronError = null,
   taskBoardCaptureDebug,
   onTaskBoardCreateCard,
+  taskBoardWriteCapabilities,
   onTaskBoardMoveCard,
   onTaskBoardSelectCard,
   onTaskBoardUpdateCard,
@@ -2792,6 +2794,7 @@ export function RetroOffice3D({
     typeof KanbanImmersiveScreen
   >["taskCaptureDebug"];
   onTaskBoardCreateCard?: () => void;
+  taskBoardWriteCapabilities?: TaskBoardWriteCapabilities;
   onTaskBoardMoveCard?: (cardId: string, status: TaskBoardStatus) => void;
   onTaskBoardSelectCard?: (cardId: string | null) => void;
   onTaskBoardUpdateCard?: UpdateTaskBoardCard;
@@ -7115,6 +7118,7 @@ export function RetroOffice3D({
           cronError={taskBoardCronError}
           taskCaptureDebug={taskBoardCaptureDebug}
           onCreateCard={() => onTaskBoardCreateCard?.()}
+          writeCapabilities={taskBoardWriteCapabilities}
           onMoveCard={(cardId, status) => onTaskBoardMoveCard?.(cardId, status)}
           onSelectCard={(cardId) => onTaskBoardSelectCard?.(cardId)}
           onUpdateCard={(cardId, patch) =>

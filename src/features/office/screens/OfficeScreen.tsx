@@ -4776,6 +4776,7 @@ export function OfficeScreen({
             taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
           }
           taskBoardCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+          taskBoardWriteCapabilities={taskBoard.writeCapabilities}
           onTaskBoardCreateCard={() => {
             taskBoard.createManualCard();
           }}
@@ -4891,6 +4892,7 @@ export function OfficeScreen({
             }
             taskCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
             onCreateCard={() => void taskBoard.createManualCard()}
+            writeCapabilities={taskBoard.writeCapabilities}
             onMoveCard={taskBoard.moveCard}
             onSelectCard={taskBoard.selectCard}
             onUpdateCard={taskBoard.updateCard}
@@ -4999,8 +5001,9 @@ export function OfficeScreen({
                 taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
               }
               taskCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+              writeCapabilities={taskBoard.writeCapabilities}
               onCreateCard={() => {
-                taskBoard.createManualCard();
+                void taskBoard.createManualCard();
                 setActiveSidebarTab("kanban");
               }}
               onMoveCard={taskBoard.moveCard}
