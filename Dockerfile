@@ -34,7 +34,7 @@ COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/server ./server
 COPY --from=builder --chown=node:node /app/package.json /app/next.config.mjs ./
-COPY --from=builder --chown=node:node /app/src/app/fonts/*-OFL.txt ./licenses/
+COPY --from=builder --chown=node:node /app/LICENSE /app/src/app/fonts/*-OFL.txt ./licenses/
 COPY --from=deps /app/node_modules ./node_modules
 
 USER node
