@@ -1,0 +1,229 @@
+{
+  "base": "beb76292747b816ef317aa6f9a3992e0014f81d9",
+  "packages": [
+    {
+      "id": "R01",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R02",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R03",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R04",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R05",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R06",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R07",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R08",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R09",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R10",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R11",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R12",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R13",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R14",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R15",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R16",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R17",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R18",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Ship theme, avatars and task details separately. Verify disposal of cloned materials, default appearance and task identity before enabling any option."
+    },
+    {
+      "id": "R19",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Keep each provider behind independent capabilities. Require persistent run identity, authenticated cancellation and replay-safe approvals in provider fixture tests."
+    },
+    {
+      "id": "R20",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Apply owner filtering before listing, reading or acting on a project. Verify denied owners cannot trigger reviews and permitted owners still require upstream permission."
+    },
+    {
+      "id": "R21",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R22",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Keep speech opt-in and separate from sound effects. Verify disabled speech makes zero requests, cancellation stops playback and cloud fallback requires explicit consent."
+    },
+    {
+      "id": "R23",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R24",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R25",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R26",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R27",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R28",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R29",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Package MCP separately. Require bounded history with stable message/run cursors, authorization per agent and reconnect tests that cover a rotated history window."
+    },
+    {
+      "id": "R30",
+      "status": "in-progress",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Integration and validation in progress."
+    },
+    {
+      "id": "R31",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Keep the CLI adapter separate. Test queue and output limits, single-writer restart recovery, cancellation and usage-limit backpressure before advertising it."
+    },
+    {
+      "id": "R32",
+      "status": "optional-backlog",
+      "validation": "not-run",
+      "implementationCommits": [],
+      "remaining": "Keep wall display opt-in. Measure frames from the renderer, preserve camera-only mode and verify pause/resume and WebGL context recovery."
+    }
+  ]
+}
