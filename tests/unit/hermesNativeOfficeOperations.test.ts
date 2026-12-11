@@ -190,6 +190,15 @@ describe("profile-owned cron", () => {
 });
 
 describe("native profile files and skill status", () => {
+  it("rejects reserved native selector names before sending a skill or cron request", async () => {
+    const request = vi.fn();
+    const api = createHermesProfileApi(request);
+    await expect(api.updateSkill({ ...beta, id: "current" }, { skillKey: "daily", enabled: false }))
+      .rejects.toThrow("REST selector");
+    expect(() => api.request("/api/cron/jobs", { ...alpha, id: "all" }, undefined))
+      .toThrow("REST selector");
+    expect(request).not.toHaveBeenCalled();
+  });
   it("routes to the selected profile, validates readback and rejects mismatched remote paths", async () => {
     let content = "before";
     let path = "/profiles/beta/SOUL.md";

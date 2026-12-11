@@ -29,7 +29,14 @@ const profileNameFromDisplay = (display) => {
   return name;
 };
 
-const scopePath = (path, profile, query) => `${path}?${new URLSearchParams({ profile, ...query })}`;
+const scopePath = (path, profile) => {
+  // Hermes treats these named selectors as aggregate or ambient scope even
+  // if a profile directory with the same name exists.
+  if (typeof profile !== "string" || !PROFILE_NAME.test(profile) || ["all", "current"].includes(profile)) {
+    throw new Error("This Hermes profile name cannot be routed by the native REST selector.");
+  }
+  return `${path}?${new URLSearchParams({ profile })}`;
+};
 
 /** These are backend paths; the Studio filesystem must never see them. */
 const profileFile = (agent, name) => {
