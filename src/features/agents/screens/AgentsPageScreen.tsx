@@ -1702,7 +1702,7 @@ const AgentsPageScreen = () => {
                         models={gatewayModels}
                         canChangeModel={activeAdapterType !== "hermes-agent" ||
                           client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
-                        canChangeThinking={activeAdapterType !== "hermes-agent"}
+                        canChangeThinking={activeAdapterType !== "hermes-agent" && client.getLastHello()?.adapterType !== "hermes"}
                         stopBusy={stopBusyAgentId === focusedAgent.agentId}
                         stopDisabledReason={focusedAgentStopDisabledReason}
                         onLoadMoreHistory={() => loadMoreAgentHistory(focusedAgent.agentId)}

@@ -165,11 +165,35 @@ describe("sendChatMessageViaStudio", () => {
     const params = { client: { call, getLastHello: () => ({ adapterType: "hermes-agent" }) },
       dispatch, getAgent: () => agent, agentId: agent.agentId, sessionKey: agent.sessionKey, message: "hello" };
     await sendChatMessageViaStudio({ ...params, generateRunId: () => "first-run" });
-    expect(agent.uncertainNativeSend?.runId).toBe("first-run");
+    expect(agent.uncertainSend?.runId).toBe("first-run");
     await sendChatMessageViaStudio({ ...params, generateRunId: () => "unused-new-run" });
     expect(call.mock.calls.map(([, body]) => body.idempotencyKey)).toEqual(["first-run", "first-run"]);
     expect(actions.filter((action) => action.line === "> hello")).toHaveLength(1);
-    expect(agent.uncertainNativeSend).toBeNull();
+    expect(agent.uncertainSend).toBeNull();
+  });
+
+  it("retries a standalone send with the original identity after losing the acknowledgment", async () => {
+    let agent = createAgent({ sessionSettingsSynced: false, sessionCreated: false, thinkingLevel: "high" });
+    const actions: Array<{ type: string; patch?: Partial<AgentState>; line?: string }> = [];
+    const dispatch = (action: (typeof actions)[number]) => {
+      actions.push(action);
+      if (action.patch) agent = { ...agent, ...action.patch };
+    };
+    const call = vi.fn()
+      .mockRejectedValueOnce(new Error("Gateway closed"))
+      .mockResolvedValueOnce({ status: "completed", runId: "first-run" });
+    const params = { client: { call, getLastHello: () => ({ adapterType: "hermes" }) },
+      dispatch, getAgent: () => agent, agentId: agent.agentId, sessionKey: agent.sessionKey, message: "hello" };
+    await sendChatMessageViaStudio({ ...params, generateRunId: () => "first-run" });
+    expect(agent.uncertainSend).toMatchObject({ runId: "first-run", retryable: true });
+    await sendChatMessageViaStudio({ ...params, message: "another message", generateRunId: () => "disallowed" });
+    await sendChatMessageViaStudio({ ...params, generateRunId: () => "unused-new-run" });
+    expect(call.mock.calls).toEqual([
+      ["chat.send", expect.objectContaining({ idempotencyKey: "first-run" })],
+      ["chat.send", expect.objectContaining({ idempotencyKey: "first-run" })],
+    ]);
+    expect(actions.filter((action) => action.line === "> hello")).toHaveLength(1);
+    expect(agent.uncertainSend).toBeNull();
   });
 
   it("continues_send_when_webchat_patch_is_blocked", async () => {

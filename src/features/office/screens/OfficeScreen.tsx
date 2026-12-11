@@ -47,6 +47,7 @@ import {
 } from "@/features/agents/operations/studioBootstrapOperation";
 import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
+import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
 import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import {
@@ -1823,6 +1824,14 @@ export function OfficeScreen({
         throw new Error(message);
       }
       const existingAgentIds = stateRef.current.agents.map((entry) => entry.agentId);
+      const hello = client.getLastHello();
+      const standalone = hello?.adapterType === "hermes";
+      const primaryAgentId = standalone ? resolveAgentsListFromHelloSnapshot(hello.snapshot)?.defaultId : undefined;
+      if (standalone && existingAgentIds.length > 0 && !primaryAgentId) {
+        const message = "The standalone gateway did not identify its primary agent.";
+        setCompanyBuilderError(message);
+        throw new Error(message);
+      }
       const shouldSkipWorkspaceCleanupError = (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         return (
@@ -1848,6 +1857,7 @@ export function OfficeScreen({
           input: params.input,
           plan: params.plan,
           existingAgentIds,
+          primaryAgentId,
           deleteExistingAgent: async (agentId) => {
             try {
               await deleteAgentViaStudio({
@@ -1867,6 +1877,7 @@ export function OfficeScreen({
             }
           },
           clearReusedAgentState: async (agentId) => {
+            if (standalone) return;
             try {
               await trashAgentStateViaStudio({ agentId });
             } catch (error) {
@@ -5398,7 +5409,7 @@ export function OfficeScreen({
                   models={gatewayModels}
                   canChangeModel={activeAdapterType !== "hermes-agent" ||
                     client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
-                  canChangeThinking={activeAdapterType !== "hermes-agent"}
+                  canChangeThinking={activeAdapterType !== "hermes-agent" && client.getLastHello()?.adapterType !== "hermes"}
                   pendingExecApprovals={(officeApprovals.pending.approvalsByAgentId[focusedChatAgent.agentId] ?? [])
                     .filter((approval) => !approval.sessionKey || isSameSessionKey(approval.sessionKey, focusedChatAgent.sessionKey))}
                   onResolveExecApproval={officeApprovals.resolve}

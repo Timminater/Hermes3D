@@ -79,7 +79,7 @@ const parseIdentityNameFromContent = (content: string): string | null => {
   return null;
 };
 
-const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsListResult | null => {
+export const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsListResult | null => {
   if (!isRecord(snapshot)) return null;
   const health = isRecord(snapshot.health) ? snapshot.health : null;
   const sessionDefaults = isRecord(snapshot.sessionDefaults) ? snapshot.sessionDefaults : null;

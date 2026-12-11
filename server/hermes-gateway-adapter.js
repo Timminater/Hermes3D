@@ -348,12 +348,12 @@ async function fetchHermesModels(refresh = false) {
   return models;
 }
 
-async function confirmHermesModel(model) {
+async function confirmHermesModel(model, explicitProvider) {
   if (model === HERMES_MODEL) return model;
   const models = await fetchHermesModels(true);
   if (models.includes(model)) return model;
   // The Studio may prefix the exact model ID with the adapter's provider name.
-  const legacySelection = model.startsWith("hermes/") ? model.slice("hermes/".length) : null;
+  const legacySelection = explicitProvider === undefined && model.startsWith("hermes/") ? model.slice("hermes/".length) : null;
   if (legacySelection && models.includes(legacySelection)) return legacySelection;
   throw new Error("The requested model is unavailable on the configured endpoint.");
 }
@@ -846,14 +846,14 @@ async function handleMethod(method, params, id) {
     }
 
     case "config.get":
-      return resOk(id, { config: { agents: { defaults: { model: { primary: `hermes/${HERMES_MODEL}` } } } }, exists: false });
+      return resOk(id, { config: {}, exists: false });
 
     case "sessions.list": {
       const sessions = [...agentRegistry.values()].map((agent) => {
         const key = `agent:${agent.id}:${MAIN_KEY}`;
         const history = getHistory(key);
         const settings = sessionSettings.get(key) || {};
-        return { key, agentId: agent.id, thinkingLevel: settings.thinkingLevel,
+        return { key, agentId: agent.id,
           updatedAt: history.at(-1)?.timestamp ?? null,
           displayName: "Main", origin: { label: agent.name, provider: "hermes" },
           model: settings.model || agent.settings.model || HERMES_MODEL, modelProvider: "hermes" };
@@ -882,15 +882,13 @@ async function handleMethod(method, params, id) {
       if ([p.execHost, p.execSecurity, p.execAsk].some((value) => value != null)) {
         return resErr(id, "UNSUPPORTED", "The upstream endpoint owns command execution policy.");
       }
+      if (p.thinkingLevel != null) return resErr(id, "UNSUPPORTED", "This adapter has no reasoning effort contract.");
+      if (p.modelProvider !== undefined && p.modelProvider !== "hermes") return invalid("Invalid model provider.");
       const patch = {};
-      if (p.thinkingLevel !== undefined) {
-        if (p.thinkingLevel !== null && typeof p.thinkingLevel !== "string") return invalid("Invalid thinking level.");
-        patch.thinkingLevel = p.thinkingLevel;
-      }
       if (p.model !== undefined) {
         if (p.model !== null && (typeof p.model !== "string" || !p.model.trim())) return invalid("Invalid model.");
         if (p.model !== null) {
-          try { patch.model = await confirmHermesModel(p.model.trim()); }
+          try { patch.model = await confirmHermesModel(p.model.trim(), p.modelProvider); }
           catch (error) { return resErr(id, "MODEL_UNAVAILABLE", sanitizeErrorMessage(error)); }
         } else patch.model = null;
       }
@@ -903,7 +901,7 @@ async function handleMethod(method, params, id) {
         settings = { ...settings, ...patch };
         adapterState.change(["sessionSettings"], (next) => next.sessionSettings.set(sessionKey, settings));
       }
-      return resOk(id, { ok: true, key: sessionKey, entry: { thinkingLevel: settings.thinkingLevel },
+      return resOk(id, { ok: true, key: sessionKey,
         resolved: { model: settings.model || latest.agent.settings.model || HERMES_MODEL, modelProvider: "hermes" } });
     }
 
@@ -991,7 +989,7 @@ async function handleMethod(method, params, id) {
 
     case "models.list": {
       const models = await fetchHermesModels();
-      return resOk(id, { models: (models.length ? models : [HERMES_MODEL]).map((id) => ({ id, name: id, provider: "hermes" })) });
+      return resOk(id, { models: (models.length ? models : [HERMES_MODEL]).map((id) => ({ id, name: id, provider: "hermes", reasoning: false })) });
     }
 
     default:

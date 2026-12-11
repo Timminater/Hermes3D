@@ -15,6 +15,10 @@ import type { GatewayHelloOk } from "@/lib/gateway/protocol/GatewayBrowserClient
 import { applyCreateAgentBootstrapPermissions, CREATE_AGENT_DEFAULT_PERMISSIONS, runCreateAgentBootstrapOperation }
   from "@/features/agents/operations/createAgentBootstrapOperation";
 import { deleteAgentRecordViaStudio, deleteAgentViaStudio } from "@/features/agents/operations/deleteAgentOperation";
+import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
+import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
+import { runCompanyBootstrapOperation } from "@/features/company-builder/operations/companyBootstrapOperation";
+import { parseCompanyPlanFromAssistantText } from "@/features/company-builder/planning";
 
 const ADAPTER = path.resolve("server/hermes-gateway-adapter.js");
 const PRIMARY = "agent:hermes:main";
@@ -125,7 +129,7 @@ async function fixture(handler: (req: IncomingMessage, res: ServerResponse, body
   const server = http.createServer(async (req, res) => {
     try {
       if (req.url === "/v1/models") {
-        return json(res, { data: [{ id: MODEL }, { id: "local/alternative:v2" }] });
+        return json(res, { data: [MODEL, "local/alternative:v2", "foo", "hermes/foo"].map((id) => ({ id })) });
       }
       let raw = "";
       for await (const chunk of req) raw += String(chunk);
@@ -224,12 +228,43 @@ describe("standalone adapter persistence", () => {
     await expect(live.call("agents.list")).resolves.toMatchObject({ agents: [{ id: "hermes" }] });
   });
 
+  it("reuses the negotiated company primary and deletes only the replaceable standalone agents", async () => {
+    const process = await start(temporaryDirectory(), "http://127.0.0.1:1");
+    const live = await connect(process.url);
+    const client = { call: live.call, getLastHello: () => live.hello } as unknown as GatewayClient;
+    const disposable = await createGatewayAgent({ client, name: "Replaceable" });
+    const primaryAgentId = resolveAgentsListFromHelloSnapshot(live.hello.snapshot)?.defaultId;
+    expect(primaryAgentId).toBe("hermes");
+    const plan = parseCompanyPlanFromAssistantText(JSON.stringify({ companyName: "Mock office", summary: "One role",
+      roles: [{ title: "Coordinator", purpose: "Coordinate the office", commandMode: "ask" }],
+    }));
+    const deleteExistingAgent = vi.fn(async (id: string) => { await deleteAgentViaStudio({ client, agentId: id }); });
+    const createAgent = vi.fn((name: string) => createGatewayAgent({ client, name }));
+    const selected = await runCompanyBootstrapOperation({
+      input: { businessDescription: "Office", improvedBrief: "" }, plan, primaryAgentId,
+      existingAgentIds: [primaryAgentId!, disposable.id], deleteExistingAgent, createAgent,
+      renameAgent: async (id, name) => { await live.call("agents.update", { agentId: id, name }); },
+      writeAgentFiles: (agentId, files) => writeGatewayAgentFiles({ client, agentId, files }),
+      saveAvatar: () => {}, loadAgents: async () => {},
+      findAgentById: (agentId) => ({ agentId, sessionKey: selection(agentId) }),
+      resetAgentSession: async (_agentId, key) => { await live.call("sessions.reset", { key }); },
+      applyPermissions: (agentId, sessionKey) => applyCreateAgentBootstrapPermissions({
+        client, agentId, sessionKey, draft: CREATE_AGENT_DEFAULT_PERMISSIONS, loadAgents: async () => {},
+      }),
+      persistSnapshot: () => {}, setOfficeTitle: () => {}, selectAgent: () => {}, setStatusLine: () => {},
+    });
+    expect(deleteExistingAgent.mock.calls).toEqual([[disposable.id]]);
+    expect(createAgent).not.toHaveBeenCalled();
+    expect(selected).toEqual(["hermes"]);
+    await expect(live.call("agents.list")).resolves.toMatchObject({ agents: [{ id: "hermes", name: "Coordinator" }] });
+  });
+
   it("migrates history and survives SIGKILL after acknowledged concurrent writes and chat", async () => {
     const home = temporaryDirectory();
     const legacy = path.join(home, ".hermes", "hermes3d-history.json");
     fs.mkdirSync(path.dirname(legacy));
-    const old = [{ role: "assistant", content: "previous message" }];
-    fs.writeFileSync(legacy, JSON.stringify({ main: old }));
+    const old = [{ role: "assistant", content: "previous message" }, { role: "user", content: "canonical message" }];
+    fs.writeFileSync(legacy, JSON.stringify({ [PRIMARY]: [old[1]], main: [old[0]] }));
     const outbound: CompletionRequest[] = [];
     const upstream = await fixture((_req, res, body) => {
       outbound.push(body as CompletionRequest);
@@ -249,7 +284,7 @@ describe("standalone adapter persistence", () => {
       client.call("agents.files.set", { agentId, name: "AGENTS.md", content: "Active agent instructions" }),
       client.call("agents.update", { agentId, role: "Operations" }),
       client.call("sessions.patch", { key, model: "hermes/local/alternative:v2" }),
-      client.call("sessions.patch", { key, thinkingLevel: "high" }),
+      client.call("agents.files.set", { agentId, name: "SOUL.md", content: "Second role file" }),
     ]);
     await send(client, key, "persisted-run", "retain this");
     await client.event("chat", { runId: "persisted-run", state: "final" });
@@ -270,7 +305,7 @@ describe("standalone adapter persistence", () => {
     await expect(restarted.call("agents.files.get", { agentId, name: "AGENTS.md" })).resolves
       .toEqual({ file: { content: "Active agent instructions" } });
     await expect(restarted.call("sessions.patch", { key })).resolves.toMatchObject({
-      entry: { thinkingLevel: "high" }, resolved: { model: "local/alternative:v2" },
+      resolved: { model: "local/alternative:v2" },
     });
     await expect(restarted.call("sessions.patch", { key, model: "missing" })).rejects.toMatchObject({ code: "MODEL_UNAVAILABLE" });
     await expect(restarted.call("sessions.patch", { key })).resolves.toMatchObject({ resolved: { model: "local/alternative:v2" } });
@@ -286,6 +321,28 @@ describe("standalone adapter persistence", () => {
     const third = await start(home, upstream);
     const cleared = await connect(third.url);
     await expect(cleared.call("chat.history", { sessionKey: PRIMARY })).resolves.toMatchObject({ messages: [] });
+  });
+
+  it("passes the exact model selected in Studio and rejects unsupported reasoning updates", async () => {
+    const chosen: string[] = [];
+    const upstream = await fixture((_req, res, body) => {
+      chosen.push((body as CompletionRequest).model);
+      sse(res);
+      finish(res, "Selected model replied");
+    });
+    const process = await start(temporaryDirectory(), upstream);
+    const live = await connect(process.url);
+    const client = { call: live.call, getLastHello: () => live.hello } as unknown as GatewayClient;
+    const dispatch = vi.fn();
+    for (const [index, model] of ["hermes/foo", "hermes/hermes/foo"].entries()) {
+      await applySessionSettingMutation({ client, agents: [], dispatch, field: "model", value: model,
+        requireModelConfirmation: true, agentId: "hermes", sessionKey: PRIMARY });
+      expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ patch: expect.objectContaining({ model }) }));
+      await send(live, PRIMARY, `selected-${index}`, "Reply");
+      await live.event("chat", { runId: `selected-${index}`, state: "final" });
+    }
+    expect(chosen).toEqual(["foo", "hermes/foo"]);
+    await expect(live.call("sessions.patch", { key: PRIMARY, thinkingLevel: "high" })).rejects.toMatchObject({ code: "UNSUPPORTED" });
   });
 
   it("quarantines corrupt state, refuses unknown versions, and excludes another writer", async () => {

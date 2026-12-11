@@ -164,9 +164,13 @@ async function openAdapterState({ directory, legacyHistory, defaultAgent, warn }
       const history = readJson(legacyHistory);
       if (isRecord(history)) {
         for (const [key, messages] of Object.entries(history)) {
-          if (stateFields.conversationHistory(messages)) {
-            state.conversationHistory.set(key === "main" ? `agent:${defaultAgent.id}:main` : key, messages);
-          }
+          if (stateFields.conversationHistory(messages)) state.conversationHistory.set(key, messages);
+        }
+        const mainHistory = state.conversationHistory.get("main");
+        if (mainHistory) {
+          const canonical = `agent:${defaultAgent.id}:main`;
+          state.conversationHistory.set(canonical, [...mainHistory, ...(state.conversationHistory.get(canonical) || [])]);
+          state.conversationHistory.delete("main");
         }
       } else if (history !== undefined) {
         warn("Could not import legacy adapter history.");

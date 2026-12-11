@@ -18,6 +18,7 @@ export async function runCompanyBootstrapOperation(params: {
   input: CompanyBuilderInput;
   plan: CompanyBuilderPlan;
   existingAgentIds?: string[];
+  primaryAgentId?: string;
   deleteExistingAgent?: (agentId: string) => Promise<void>;
   clearReusedAgentState?: (agentId: string) => Promise<void>;
   renameAgent?: (agentId: string, name: string) => Promise<void>;
@@ -43,7 +44,8 @@ export async function runCompanyBootstrapOperation(params: {
 }): Promise<string[]> {
   const blueprints = buildCompanyAgentBlueprints(params.plan);
   const existingAgentIds = params.existingAgentIds ?? [];
-  const reusableAgentId = existingAgentIds.includes("main") && blueprints[0] ? "main" : null;
+  const primaryAgentId = params.primaryAgentId ?? "main";
+  const reusableAgentId = existingAgentIds.includes(primaryAgentId) && blueprints[0] ? primaryAgentId : null;
   const deletableAgentIds = existingAgentIds.filter((agentId) => agentId !== reusableAgentId);
 
   if (deletableAgentIds.length > 0 && params.deleteExistingAgent) {
@@ -67,7 +69,7 @@ export async function runCompanyBootstrapOperation(params: {
         params.setStatusLine("Clearing the previous main agent state.");
         await params.clearReusedAgentState(reusableAgentId);
       }
-      params.setStatusLine(`Reconfiguring main as ${firstBlueprint.agentName}.`);
+      params.setStatusLine(`Reconfiguring ${reusableAgentId} as ${firstBlueprint.agentName}.`);
       await params.renameAgent?.(reusableAgentId, firstBlueprint.agentName);
       await params.writeAgentFiles(reusableAgentId, firstBlueprint.files);
       params.saveAvatar(reusableAgentId);
