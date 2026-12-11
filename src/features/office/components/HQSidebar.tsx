@@ -66,7 +66,7 @@ export function HQSidebar({
 
   return (
     <aside className="pointer-events-none fixed inset-y-0 right-0 z-20 flex justify-end">
-      <div className="pointer-events-auto mt-14 flex shrink-0 flex-col items-end gap-1.5">
+      <div className="pointer-events-auto mt-28 flex w-9 shrink-0 sm:mt-14 flex-col items-end gap-1.5">
         <button
           type="button"
           onClick={onToggle}
@@ -117,7 +117,7 @@ export function HQSidebar({
       {open ? (
         <div
           className={`pointer-events-auto flex h-full flex-col border-l border-cyan-500/20 bg-black/85 shadow-2xl backdrop-blur ${
-            boardLikeWidth ? "w-[min(94vw,1180px)]" : "w-56"
+            boardLikeWidth ? "w-[min(calc(100vw-2.25rem),1180px)]" : "w-56"
           }`}
         >
           <div className="border-b border-cyan-500/15 px-4 py-3">

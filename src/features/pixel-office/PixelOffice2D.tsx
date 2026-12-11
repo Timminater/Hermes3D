@@ -260,6 +260,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         <button
           onClick={() => setSettingsOpen(true)}
           title="Studio settings"
+          aria-label="Studio settings"
           className={`flex h-7 w-7 items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
             settingsOpen
               ? "border-amber-500/50 bg-amber-500/30 text-amber-300"
@@ -348,7 +349,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       {/* Studio settings modal (same panel the 3D office uses). */}
       {settingsOpen ? (
         <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">

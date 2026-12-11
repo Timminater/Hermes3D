@@ -2546,6 +2546,16 @@ const buildInitialFurnitureLayout = (
     ),
   );
 
+function OfficeCanvas({ children, ...props }: ComponentProps<typeof Canvas>) {
+  // Fiber forwards unresolved scene assets to the page unless the scene owns
+  // a Suspense boundary. The canvas and office controls stay mounted here.
+  return (
+    <Canvas {...props}>
+      <Suspense fallback={null}>{children}</Suspense>
+    </Canvas>
+  );
+}
+
 export function RetroOffice3D({
   agents,
   officeCenterSignal = 0,
@@ -5771,8 +5781,9 @@ export function RetroOffice3D({
         */}
         {!immersiveOverlayActive ? (
           <SceneErrorBoundary>
-          <Canvas
+          <OfficeCanvas
             key={canvasResetKey}
+            data-testid="office-3d-scene"
             dpr={[0.85, graphicsQualityConfig.maxDpr]}
             camera={{
               position: CAM_POS,
@@ -6299,50 +6310,51 @@ export function RetroOffice3D({
             {sceneAgents.map((agent) => {
               const isJanitor = "role" in agent && agent.role === "janitor";
               return (
-                <AgentObjectModel
-                  key={agent.id}
-                  agentId={agent.id}
-                  name={agent.name}
-                  subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
-                  status={agent.status}
-                  color={agentColorMap.get(agent.id) ?? "#888"}
-                  appearance={
-                    "avatarProfile" in agent
-                      ? (agent.avatarProfile ?? null)
-                      : null
-                  }
-                  agentsRef={renderAgentsRef}
-                  agentLookupRef={renderAgentLookupRef}
-                  onHover={isJanitor ? undefined : handleAgentHover}
-                  onUnhover={isJanitor ? undefined : handleAgentUnhover}
-                  onClick={isJanitor ? undefined : handleAgentClick}
-                  onContextMenu={isJanitor ? undefined : handleAgentContextMenu}
-                  showSpeech={
-                    isJanitor
-                      ? false
-                      : standupMeeting?.phase === "in_progress"
-                        ? Boolean(standupSpeechTextByAgentId[agent.id])
-                        : agent.id === activeSpeechAgentId
-                  }
-                  speechText={
-                    isJanitor
-                      ? null
-                      : standupMeeting?.phase === "in_progress"
-                        ? (standupSpeechTextByAgentId[agent.id] ?? null)
-                        : (speechTextByAgentId[agent.id] ??
-                            streamingTextByAgentId[agent.id] ??
-                            null)
-                  }
-                  suppressSpeechBubble={
-                    suppressSceneSpeechBubbles &&
-                    standupMeeting?.currentSpeakerAgentId !== agent.id
-                  }
-                  huddleSeatIndex={
-                    renderAgentUiById[agent.id]?.conversationGroupId
-                      ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
-                      : null
-                  }
-                />
+                <Suspense key={agent.id} fallback={null}>
+                  <AgentObjectModel
+                    agentId={agent.id}
+                    name={agent.name}
+                    subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
+                    status={agent.status}
+                    color={agentColorMap.get(agent.id) ?? "#888"}
+                    appearance={
+                      "avatarProfile" in agent
+                        ? (agent.avatarProfile ?? null)
+                        : null
+                    }
+                    agentsRef={renderAgentsRef}
+                    agentLookupRef={renderAgentLookupRef}
+                    onHover={isJanitor ? undefined : handleAgentHover}
+                    onUnhover={isJanitor ? undefined : handleAgentUnhover}
+                    onClick={isJanitor ? undefined : handleAgentClick}
+                    onContextMenu={isJanitor ? undefined : handleAgentContextMenu}
+                    showSpeech={
+                      isJanitor
+                        ? false
+                        : standupMeeting?.phase === "in_progress"
+                          ? Boolean(standupSpeechTextByAgentId[agent.id])
+                          : agent.id === activeSpeechAgentId
+                    }
+                    speechText={
+                      isJanitor
+                        ? null
+                        : standupMeeting?.phase === "in_progress"
+                          ? (standupSpeechTextByAgentId[agent.id] ?? null)
+                          : (speechTextByAgentId[agent.id] ??
+                              streamingTextByAgentId[agent.id] ??
+                              null)
+                    }
+                    suppressSpeechBubble={
+                      suppressSceneSpeechBubbles &&
+                      standupMeeting?.currentSpeakerAgentId !== agent.id
+                    }
+                    huddleSeatIndex={
+                      renderAgentUiById[agent.id]?.conversationGroupId
+                        ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
+                        : null
+                    }
+                  />
+                </Suspense>
               );
             })}
 
@@ -6419,7 +6431,7 @@ export function RetroOffice3D({
               onMove={handleFloorMove}
               onClick={handleFloorClick}
             />
-          </Canvas>
+          </OfficeCanvas>
           </SceneErrorBoundary>
         ) : null}
       </div>
@@ -7636,7 +7648,8 @@ export function RetroOffice3D({
           </button>
           <button
             onClick={() => setSettingsModalOpen(true)}
-            title="Studio settings"
+            title="Voice reply settings"
+            aria-label="Studio settings"
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${settingsModalOpen ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <Settings2 size={12} />
@@ -7678,7 +7691,7 @@ export function RetroOffice3D({
       ) : null}
       {!readOnly && settingsModalOpen ? (
         <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">

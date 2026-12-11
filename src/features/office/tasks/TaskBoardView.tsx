@@ -296,9 +296,9 @@ export function TaskBoardView({
       </div>
 
       <div
-        className={`grid min-h-0 flex-1 overflow-hidden ${selectedCard ? "grid-cols-[minmax(0,1fr)_300px]" : "grid-cols-1"}`}
+        className={`grid min-h-0 flex-1 grid-cols-1 overflow-hidden ${selectedCard ? "sm:grid-cols-[minmax(0,1fr)_300px]" : ""}`}
       >
-        <div className="min-h-0 overflow-auto px-4 py-4">
+        <div className={`min-h-0 overflow-auto px-4 py-4 ${selectedCard ? "hidden sm:block" : ""}`}>
           <div className="grid min-w-[760px] grid-cols-5 gap-3">
             {STATUS_ORDER.map((status) => {
               const meta = STATUS_META[status];
@@ -459,6 +459,7 @@ export function TaskBoardView({
               <button
                 type="button"
                 onClick={() => onSelectCard(null)}
+                aria-label="Close task details"
                 className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/40 hover:text-white/70"
               >
                 Close
