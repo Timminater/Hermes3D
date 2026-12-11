@@ -8,6 +8,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { createGatewayAgent } from "@/lib/gateway/agentConfig";
+import { writeGatewayAgentFiles } from "@/lib/gateway/agentFiles";
+import type { GatewayClient } from "@/lib/gateway/GatewayClient";
+import type { GatewayHelloOk } from "@/lib/gateway/protocol/GatewayBrowserClient";
+import { applyCreateAgentBootstrapPermissions, CREATE_AGENT_DEFAULT_PERMISSIONS, runCreateAgentBootstrapOperation }
+  from "@/features/agents/operations/createAgentBootstrapOperation";
+import { deleteAgentRecordViaStudio, deleteAgentViaStudio } from "@/features/agents/operations/deleteAgentOperation";
 
 const ADAPTER = path.resolve("server/hermes-gateway-adapter.js");
 const PRIMARY = "agent:hermes:main";
@@ -104,7 +111,7 @@ async function connect(url: string) {
       ws.send(JSON.stringify({ type: "req", id, method, params }));
     });
   };
-  const hello = await call<{ features: { methods: string[]; events: string[] } }>("connect", { auth: { token: TOKEN } });
+  const hello = await call<GatewayHelloOk & { features: { methods: string[]; events: string[] } }>("connect", { auth: { token: TOKEN } });
   const event = async (name: string, expected: object) => vi.waitFor(() => {
     const found = frames.find((entry) => entry.event === name && Object.entries(expected)
       .every(([key, value]) => Object.is(value, entry.payload?.[key])));
@@ -178,6 +185,45 @@ afterEach(async () => {
 });
 
 describe("standalone adapter persistence", () => {
+  it("creates standalone agents through the Office and Agents workflows using the negotiated gateway", async () => {
+    const home = temporaryDirectory();
+    const process = await start(home, "http://127.0.0.1:1");
+    const live = await connect(process.url);
+    const call = vi.fn(live.call);
+    const getLastHello = () => live.hello;
+    const client = { call, getLastHello } as unknown as GatewayClient;
+    const office = await createGatewayAgent({ client, name: "Office Agent" });
+    await writeGatewayAgentFiles({ client, agentId: office.id, files: { "IDENTITY.md": "Name: Office Agent" } });
+    expect(office.workspace).toBe(path.join(home, ".hermes", `workspace-${office.id}`));
+    await expect(live.call("agents.files.get", { agentId: office.id, name: "IDENTITY.md" }))
+      .resolves.toEqual({ file: { content: "Name: Office Agent" } });
+
+    const agentsPage = await createGatewayAgent({ client, name: "Agents Page Agent" });
+    const commands = await runCreateAgentBootstrapOperation({
+      completion: { agentId: agentsPage.id, agentName: "Agents Page Agent" }, focusedAgentId: null,
+      loadAgents: async () => {},
+      findAgentById: (id) => ({ agentId: id, sessionKey: selection(id) }),
+      applyDefaultPermissions: ({ agentId, sessionKey }) => applyCreateAgentBootstrapPermissions({
+        client, agentId, sessionKey, draft: CREATE_AGENT_DEFAULT_PERMISSIONS, loadAgents: async () => {},
+      }),
+      refreshGatewayConfigSnapshot: async () => undefined,
+    });
+    expect(commands).toContainEqual({ kind: "select-agent", agentId: agentsPage.id });
+    expect(commands).not.toContainEqual(expect.objectContaining({ kind: "set-global-error" }));
+    const fetchJson = vi.fn();
+    await deleteAgentViaStudio({ client, agentId: office.id, fetchJson });
+    await deleteAgentRecordViaStudio({ client, agentId: agentsPage.id });
+    expect(fetchJson).not.toHaveBeenCalled();
+    expect(call.mock.calls).toEqual([
+      ["agents.create", { name: "Office Agent" }],
+      ["agents.files.set", { agentId: office.id, name: "IDENTITY.md", content: "Name: Office Agent" }],
+      ["agents.files.get", { agentId: office.id, name: "IDENTITY.md" }],
+      ["agents.create", { name: "Agents Page Agent" }],
+      ["agents.delete", { agentId: office.id }], ["agents.delete", { agentId: agentsPage.id }],
+    ]);
+    await expect(live.call("agents.list")).resolves.toMatchObject({ agents: [{ id: "hermes" }] });
+  });
+
   it("migrates history and survives SIGKILL after acknowledged concurrent writes and chat", async () => {
     const home = temporaryDirectory();
     const legacy = path.join(home, ".hermes", "hermes3d-history.json");
