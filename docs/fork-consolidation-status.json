@@ -58,7 +58,8 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955",
+        "2810e9db83c6546d5d122333ab34914767d950bf"
       ],
       "remaining": "Integrated final suite and backend-specific smoke verification."
     },
@@ -67,7 +68,8 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955",
+        "5a43b734e24be610c313c80503d36b8eded3e824"
       ],
       "remaining": "Integrated final suite and backend-specific smoke verification."
     },
@@ -76,7 +78,9 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955",
+        "8b586b16aa7d6cf8c1e09203841950a3af81b1fa",
+        "449af6e72c74f514ead535b51a3125b4790f91aa"
       ],
       "remaining": "Integrated final suite and backend-specific smoke verification."
     },
@@ -95,29 +99,35 @@
     {
       "id": "R10",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "8cd4c1e63ece17cb6d30f89a63f674f032c6e0c2",
+        "8745d28a7bc5817067b6bc2b2feb46008cccb1a2"
+      ],
+      "remaining": "Review follow-ups for legacy history aliases, model identity, retries and capability negotiation."
     },
     {
       "id": "R11",
       "status": "in-progress",
       "validation": "partial",
       "implementationCommits": [
-        "9f2f50cab4e8402d17b04841ce0d735e1bedacf5"
+        "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
+        "2e61ff91cee9bdded5575bbaab91bf4099824b2c"
       ],
       "remaining": "Verify deployment settings precedence in doctor and final WebSocket routing smoke."
     },
     {
       "id": "R12",
-      "status": "in-progress",
+      "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
         "d0c2a9068fe698177759ad59ad78e35d49b11ebe",
         "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
-        "cd69732557eeb675fc1444a8994597300004b3a7"
+        "cd69732557eeb675fc1444a8994597300004b3a7",
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0",
+        "2e61ff91cee9bdded5575bbaab91bf4099824b2c"
       ],
-      "remaining": "Complete no-URL native WebSocket auth and confirm browser sign-in."
+      "remaining": "Final integrated native socket and browser checks. Legacy ungated serve cannot mint tickets."
     },
     {
       "id": "R13",
@@ -187,9 +197,13 @@
       "status": "implemented",
       "validation": "partial",
       "implementationCommits": [
-        "b2d6b5edfcfd364751b74f82a6df809039ffc955"
+        "b2d6b5edfcfd364751b74f82a6df809039ffc955",
+        "8b586b16aa7d6cf8c1e09203841950a3af81b1fa",
+        "6d6bcde9b9ea5cedb7ad5337678c6cff09896247",
+        "5a43b734e24be610c313c80503d36b8eded3e824",
+        "fddc91bf80b13c8c6eb8dc95830fa745c3651470"
       ],
-      "remaining": "Integrated final suite and backend-specific smoke verification."
+      "remaining": "Final integrated smoke. Linux in-process profile extension tested with two active profiles. Disabled skill verified absent in a new model request."
     },
     {
       "id": "R22",
