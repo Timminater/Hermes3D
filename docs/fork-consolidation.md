@@ -2,6 +2,17 @@
 
 The integration branch starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. Each source below was retrieved as a commit patch and checked against its full SHA. The JSON register records implementation and validation independently.
 
+## Data ownership
+
+| Connection | Agents and profiles | Sessions and runs | Tasks, files and storage |
+| --- | --- | --- | --- |
+| Native Hermes Agent | The configured Hermes host owns the profile roster and identities. Studio bridges calls to that host. | Hermes owns stored transcripts and runtime sessions. Studio correlates their identifiers with gateway events. | The backend owns native tasks, cron and profile files. Office activity is presentation data. |
+| Bundled OpenAI-compatible adapter | The adapter maintains its own roster. The configured HTTP endpoint supplies models and completions. | The adapter tracks conversations and outstanding requests. | Adapter state lives with the adapter process. Its files and history have a separate namespace from native profiles. |
+| Custom HTTP, local and Hermes3D-shaped HTTP profiles | The configured runtime supplies state and registry data. | The custom provider keeps its session map and active-run map in memory and delegates completions to its endpoint. | Operators must consult the provider's actual capabilities for backend mutations. |
+| Demo gateway | The fixture owns the demo roster. | Demo histories and run handles are process-local. | Demo state and an offline visual preview are for exploring the office. |
+
+Studio stores connection settings separately. The scene, Kanban presentation and builder can share a roster while retaining their own view state. A saved session identifies persisted history. A runtime session identifies a live backend context. A run identifies an individual operation within that context.
+
 ## Package decisions and source authors
 
 ### R01 — Kanban: kantooractiviteit mag native taakstatus niet wijzigen
