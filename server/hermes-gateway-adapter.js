@@ -16,7 +16,9 @@
  * Environment variables:
  *   HERMES_API_URL        Hermes HTTP API base URL   (default: http://localhost:8642)
  *   HERMES_API_KEY        Bearer token for Hermes     (default: empty)
+ *   HERMES_ADAPTER_HOST   WebSocket bind address      (default: 127.0.0.1)
  *   HERMES_ADAPTER_PORT   WebSocket port              (default: 18789)
+ *   HERMES_ADAPTER_TOKEN  Shared gateway credential   (required for external bind)
  *   HERMES_MODEL          Model identifier            (default: hermes)
  *   HERMES_AGENT_NAME     Display name in Hermes3D UI   (default: Hermes)
  */
@@ -26,6 +28,8 @@ const https = require("https");
 const fs = require("fs");
 const path = require("path");
 const { WebSocketServer } = require("ws");
+const { safeCompare } = require("./access-gate");
+const { isPublicHost } = require("./network-policy");
 
 function loadDotenvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -58,6 +62,8 @@ loadRuntimeEnv();
 
 const HERMES_API_URL = (process.env.HERMES_API_URL || "http://localhost:8642").replace(/\/$/, "");
 const HERMES_API_KEY = process.env.HERMES_API_KEY || "";
+const ADAPTER_HOST = process.env.HERMES_ADAPTER_HOST?.trim() || "127.0.0.1";
+const ADAPTER_TOKEN = process.env.HERMES_ADAPTER_TOKEN?.trim() || "";
 const ADAPTER_PORT = parseInt(process.env.HERMES_ADAPTER_PORT || "18789", 10);
 const HERMES_MODEL = process.env.HERMES_MODEL || "hermes";
 const HERMES_AGENT_NAME = process.env.HERMES_AGENT_NAME || "Hermes";
@@ -295,6 +301,9 @@ function redactSecrets(value) {
   let redacted = value;
   if (HERMES_API_KEY) {
     redacted = redacted.split(HERMES_API_KEY).join("[REDACTED]");
+  }
+  if (ADAPTER_TOKEN) {
+    redacted = redacted.split(ADAPTER_TOKEN).join("[REDACTED]");
   }
   redacted = redacted.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
   redacted = redacted.replace(/\b\d{8,12}:[A-Za-z0-9_-]{20,}\b/g, "[REDACTED]");
@@ -1174,6 +1183,13 @@ async function handleMethod(method, params, id, sendEvent) {
 // ---------------------------------------------------------------------------
 
 function startAdapter() {
+  if (isPublicHost(ADAPTER_HOST) && !ADAPTER_TOKEN) {
+    throw new Error("HERMES_ADAPTER_TOKEN is required for a non-loopback HERMES_ADAPTER_HOST.");
+  }
+  const apiUrl = new URL(HERMES_API_URL);
+  if (!["http:", "https:"].includes(apiUrl.protocol) || apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash) {
+    throw new Error("HERMES_API_URL must be an HTTP(S) URL without credentials, a query, or a fragment.");
+  }
   const httpServer = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("Hermes Gateway Adapter – OK\n");
@@ -1200,7 +1216,6 @@ function startAdapter() {
       if (frame.type === "event" && typeof frame.seq !== "number") frame.seq = globalSeq++;
       send(frame);
     };
-    activeSendEventFns.add(sendEventFn);
 
     send({ type: "event", event: "connect.challenge", payload: { nonce: randomId() } });
 
@@ -1212,7 +1227,15 @@ function startAdapter() {
       if (typeof id !== "string" || typeof method !== "string") return;
 
       if (method === "connect") {
+        if (ADAPTER_TOKEN && !safeCompare(params?.auth?.token, ADAPTER_TOKEN)) {
+          connected = false;
+          activeSendEventFns.delete(sendEventFn);
+          send(resErr(id, "unauthorized", "Gateway token is invalid."));
+          ws.close(1008, "unauthorized");
+          return;
+        }
         connected = true;
+        activeSendEventFns.add(sendEventFn);
         const allAgents = [...agentRegistry.values()].map((a) => ({ agentId: a.id, name: a.name, isDefault: a.id === AGENT_ID }));
         send({
           type: "res", id, ok: true,
@@ -1257,12 +1280,12 @@ function startAdapter() {
     });
   });
 
-  httpServer.listen(ADAPTER_PORT, "127.0.0.1", () => {
-    console.log(`\n[hermes-adapter] ✓ Listening on ws://localhost:${ADAPTER_PORT}`);
+  httpServer.listen(ADAPTER_PORT, ADAPTER_HOST, () => {
+    const host = ADAPTER_HOST.includes(":") ? "[" + ADAPTER_HOST + "]" : ADAPTER_HOST;
+    console.log(`\n[hermes-adapter] ✓ Listening on ws://${host}:${ADAPTER_PORT}`);
     console.log(`[hermes-adapter] ✓ Forwarding to Hermes API at ${HERMES_API_URL}`);
     console.log(`[hermes-adapter] ✓ Model: ${HERMES_MODEL}`);
     console.log(`[hermes-adapter] ✓ Multi-agent orchestration: ENABLED`);
-    console.log(`\nOpen Hermes3D → ws://localhost:${ADAPTER_PORT}\n`);
   });
 
   httpServer.on("error", (err) => {
