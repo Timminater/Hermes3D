@@ -6,37 +6,46 @@
       "status": "in-progress",
       "validation": "partial",
       "implementationCommits": [
-        "409e546166f634c7e8e1580b1ff872fbbfce24e3"
+        "409e546166f634c7e8e1580b1ff872fbbfce24e3",
+        "8c901a693067c9ee1e7dd46aa414d031ccfcd194"
       ],
-      "remaining": "Full-branch regression suite and telemetry ingress review."
+      "remaining": "Verify that distinct native tasks sharing a title survive frontend recovery."
     },
     {
       "id": "R02",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+      ],
+      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
     },
     {
       "id": "R03",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "bfd03b2a172fc87ef6574e819732ed4108a4a550"
+      ],
+      "remaining": ""
     },
     {
       "id": "R04",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+      ],
+      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
     },
     {
       "id": "R05",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+      ],
+      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
     },
     {
       "id": "R06",
@@ -62,11 +71,14 @@
     {
       "id": "R09",
       "status": "in-progress",
-      "validation": "not-run",
+      "validation": "partial",
       "implementationCommits": [
-        "8ab86ba49b4995e636622c6424aa59537e96aec5"
+        "8ab86ba49b4995e636622c6424aa59537e96aec5",
+        "3764625ae8c76c204530878dd646ff81f236fc67",
+        "18e1c4a1ac36a637949800fedbb888f261c2529b",
+        "a242670f31da642e3e35db3cb7c02d835356b778"
       ],
-      "remaining": "Integration and validation in progress."
+      "remaining": "Validate container startup and restart on integrated HEAD."
     },
     {
       "id": "R10",
@@ -78,16 +90,22 @@
     {
       "id": "R11",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "9f2f50cab4e8402d17b04841ce0d735e1bedacf5"
+      ],
+      "remaining": "Verify deployment settings precedence in doctor and final WebSocket routing smoke."
     },
     {
       "id": "R12",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "d0c2a9068fe698177759ad59ad78e35d49b11ebe",
+        "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
+        "cd69732557eeb675fc1444a8994597300004b3a7"
+      ],
+      "remaining": "Complete no-URL native WebSocket auth and confirm browser sign-in."
     },
     {
       "id": "R13",
@@ -99,18 +117,20 @@
     {
       "id": "R14",
       "status": "in-progress",
-      "validation": "not-run",
+      "validation": "partial",
       "implementationCommits": [
         "4cf74296b4f9928b9171371608006b18278f9caa"
       ],
-      "remaining": "Integration and validation in progress."
+      "remaining": "Verify final mobile flows and route navigation."
     },
     {
       "id": "R15",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "a307aa69100e55da37b2f1173c9bbb5b18dc2998"
+      ],
+      "remaining": "Verify identity with multiple desk occupants and final UI."
     },
     {
       "id": "R16",
@@ -122,9 +142,12 @@
     {
       "id": "R17",
       "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "validation": "partial",
+      "implementationCommits": [
+        "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
+        "18e1c4a1ac36a637949800fedbb888f261c2529b"
+      ],
+      "remaining": "Run final CI commands and verify production build identity."
     },
     {
       "id": "R18",
@@ -163,53 +186,58 @@
     },
     {
       "id": "R23",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
-        "d542394a86f53037c1fd069e3403b9054f3fabb6"
+        "d542394a86f53037c1fd069e3403b9054f3fabb6",
+        "8c901a693067c9ee1e7dd46aa414d031ccfcd194"
       ],
-      "remaining": "Full-branch regression suite and telemetry ingress review."
+      "remaining": ""
     },
     {
       "id": "R24",
-      "status": "in-progress",
-      "validation": "partial",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "409e546166f634c7e8e1580b1ff872fbbfce24e3"
       ],
-      "remaining": "Full-branch regression suite and telemetry ingress review."
+      "remaining": ""
     },
     {
       "id": "R25",
       "status": "in-progress",
-      "validation": "not-run",
+      "validation": "partial",
       "implementationCommits": [
         "4cf74296b4f9928b9171371608006b18278f9caa"
       ],
-      "remaining": "Integration and validation in progress."
+      "remaining": "Verify Canvas DOM identity across a confirmed reconnect and roster update."
     },
     {
       "id": "R26",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "d0c2a9068fe698177759ad59ad78e35d49b11ebe"
+      ],
+      "remaining": ""
     },
     {
       "id": "R27",
-      "status": "in-progress",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Integration and validation in progress."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "669be4c7d12ce8d76ed2865ab14245ceaa55131e"
+      ],
+      "remaining": "Integrated branch validation. Live backend success for model changes and active approval decisions still require a configured test model."
     },
     {
       "id": "R28",
-      "status": "in-progress",
-      "validation": "not-run",
+      "status": "implemented",
+      "validation": "passed",
       "implementationCommits": [
         "c1d183c4e9938865083d6498483daae839945c08"
       ],
-      "remaining": "Integration and validation in progress."
+      "remaining": ""
     },
     {
       "id": "R29",
