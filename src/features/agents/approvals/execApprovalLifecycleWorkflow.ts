@@ -48,6 +48,8 @@ export const resolveExecApprovalEventEffects = (params: {
     });
     const approval: PendingExecApproval = {
       id: requested.id,
+      ...(requested.decisions ? { decisions: requested.decisions } : {}),
+      ...(requested.managedByBackend ? { managedByBackend: true } : {}),
       agentId: resolvedAgentId,
       sessionKey: requested.request.sessionKey,
       command: requested.request.command,
@@ -93,7 +95,7 @@ export const resolveExecApprovalFollowUpIntent = (params: {
   if (params.decision !== "allow-once" && params.decision !== "allow-always") {
     return NO_FOLLOW_UP_INTENT;
   }
-  if (!params.approval) {
+  if (!params.approval || params.approval.managedByBackend) {
     return NO_FOLLOW_UP_INTENT;
   }
   const scopedAgentId = params.approval.agentId?.trim() ?? "";
@@ -124,4 +126,5 @@ export const resolveExecApprovalFollowUpIntent = (params: {
 };
 
 export const shouldTreatExecApprovalResolveErrorAsUnknownId = (error: unknown): boolean =>
-  error instanceof GatewayResponseError && /unknown approval id/i.test(error.message);
+  error instanceof GatewayResponseError &&
+  (error.code === "hermes_agent.approval_not_pending" || /unknown approval id/i.test(error.message));

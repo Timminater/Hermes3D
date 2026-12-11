@@ -138,6 +138,8 @@ type AgentChatPanelProps = {
   onOpenSettings?: () => void;
   onRename?: (name: string) => Promise<boolean>;
   onNewSession?: () => Promise<void> | void;
+  canChangeModel?: boolean;
+  canChangeThinking?: boolean;
   onModelChange: (value: string | null) => void;
   onThinkingChange: (value: string | null) => void;
   onToolCallingToggle?: (enabled: boolean) => void;
@@ -196,6 +198,7 @@ const ExecApprovalCard = memo(function ExecApprovalCard({
           type="button"
           className="rounded-md border border-border/70 bg-surface-3 px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
           onClick={() => onResolve?.(approval.id, "allow-once")}
+          hidden={approval.decisions !== undefined && !approval.decisions.includes("allow-once")}
           disabled={disabled}
           aria-label={`Allow once for exec approval ${approval.id}`}
         >
@@ -205,6 +208,7 @@ const ExecApprovalCard = memo(function ExecApprovalCard({
           type="button"
           className="rounded-md border border-border/70 bg-surface-3 px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
           onClick={() => onResolve?.(approval.id, "allow-always")}
+          hidden={approval.decisions !== undefined && !approval.decisions.includes("allow-always")}
           disabled={disabled}
           aria-label={`Always allow for exec approval ${approval.id}`}
         >
@@ -214,6 +218,7 @@ const ExecApprovalCard = memo(function ExecApprovalCard({
           type="button"
           className="ui-btn-danger rounded-md px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] transition disabled:cursor-not-allowed disabled:opacity-60"
           onClick={() => onResolve?.(approval.id, "deny")}
+          hidden={approval.decisions !== undefined && !approval.decisions.includes("deny")}
           disabled={disabled}
           aria-label={`Deny exec approval ${approval.id}`}
         >
@@ -913,6 +918,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   inputRef,
   modelOptions,
   modelValue,
+  canChangeModel,
   allowThinking,
   thinkingValue,
   onModelChange,
@@ -947,6 +953,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   inputRef: (el: HTMLTextAreaElement | HTMLInputElement | null) => void;
   modelOptions: { value: string; label: string }[];
   modelValue: string;
+  canChangeModel: boolean;
   allowThinking: boolean;
   thinkingValue: string;
   onModelChange: (value: string | null) => void;
@@ -1012,6 +1019,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             <select
               className="ui-input ui-control-important h-6 min-w-0 rounded-md border-white/10 px-1.5 text-[10px] font-semibold text-white"
               aria-label="Model"
+              disabled={!canChangeModel || !canSend || running || modelOptions.length === 0}
               value={modelValue}
               style={{ ...CHAT_SELECT_STYLE, width: `${modelSelectWidthCh}ch` }}
               onChange={(event) => {
@@ -1282,6 +1290,8 @@ export const AgentChatPanel = ({
   onOpenSettings,
   onRename,
   onNewSession,
+  canChangeModel = true,
+  canChangeThinking = true,
   onModelChange,
   onThinkingChange,
   onToolCallingToggle = noopToggle,
@@ -1452,7 +1462,7 @@ export const AgentChatPanel = ({
       ? [{ value: modelValue, label: modelValue, reasoning: undefined }, ...modelOptions]
       : modelOptions;
   const selectedModel = modelOptionsWithFallback.find((option) => option.value === modelValue);
-  const allowThinking = selectedModel?.reasoning !== false;
+  const allowThinking = canChangeThinking && selectedModel?.reasoning !== false;
 
   const avatarSeed = agent.avatarSeed ?? agent.agentId;
   const avatarProfile = agent.avatarProfile ?? null;
@@ -1820,6 +1830,7 @@ export const AgentChatPanel = ({
               label: option.label,
             }))}
             modelValue={modelValue}
+            canChangeModel={canChangeModel}
             allowThinking={allowThinking}
             thinkingValue={agent.thinkingLevel ?? ""}
             onModelChange={onModelChange}

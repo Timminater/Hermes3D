@@ -36,11 +36,13 @@ type SessionSettingsDispatch = (action: SessionSettingsDispatchAction) => void;
 export type ApplySessionSettingMutationParams = {
   agents: AgentSessionState[];
   dispatch: SessionSettingsDispatch;
-  client: GatewayClient;
+  client: Pick<GatewayClient, "call">;
   agentId: string;
   sessionKey: string;
   field: SessionSettingField;
   value: string | null;
+  requireModelConfirmation?: boolean;
+  isCurrentSession?: () => boolean;
 };
 
 const buildFallbackError = (field: SessionSettingField) =>
@@ -62,24 +64,19 @@ export const applySessionSettingMutation = async ({
   sessionKey,
   field,
   value,
+  requireModelConfirmation = false,
+  isCurrentSession = () => true,
 }: ApplySessionSettingMutationParams) => {
   const targetAgent = agents.find((candidate) => candidate.agentId === agentId) ?? null;
   const previousModel = targetAgent?.model ?? null;
   const previousThinkingLevel = targetAgent?.thinkingLevel ?? null;
-  dispatch({
-    type: "updateAgent",
-    agentId,
-    patch: {
-      [field]: value,
-      sessionSettingsSynced: false,
-    },
-  });
   try {
     const result = await syncGatewaySessionSettings({
       client,
       sessionKey,
       ...(field === "model" ? { model: value ?? null } : { thinkingLevel: value ?? null }),
     });
+    if (!isCurrentSession()) return;
     const patch: {
       model?: string | null;
       thinkingLevel?: string | null;
@@ -88,15 +85,14 @@ export const applySessionSettingMutation = async ({
     } = { sessionSettingsSynced: true, sessionCreated: true };
     if (field === "model") {
       const resolvedModel = resolveModelFromPatchResult(result);
-      if (resolvedModel !== undefined) {
-        patch.model = resolvedModel;
+      if (requireModelConfirmation && resolvedModel === undefined) {
+        throw new Error("The gateway did not confirm the requested model.");
       }
+      patch.model = resolvedModel ?? value;
     } else {
       const nextThinkingLevel =
         typeof result.entry?.thinkingLevel === "string" ? result.entry.thinkingLevel : undefined;
-      if (nextThinkingLevel !== undefined) {
-        patch.thinkingLevel = nextThinkingLevel;
-      }
+      patch.thinkingLevel = nextThinkingLevel ?? value;
     }
     dispatch({
       type: "updateAgent",
@@ -104,6 +100,7 @@ export const applySessionSettingMutation = async ({
       patch,
     });
   } catch (err) {
+    if (!isCurrentSession()) return;
     if (isWebchatSessionMutationBlockedError(err)) {
       dispatch({
         type: "updateAgent",

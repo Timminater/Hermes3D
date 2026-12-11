@@ -134,7 +134,7 @@ export const planRuntimeChatEvent = (
       activeRunId,
       agentStatus: agent?.status ?? "idle",
       now: nowMs,
-      agentRunStartedAt: agent?.runStartedAt ?? null,
+      agentRunStartedAt: activeRunId ? (agent?.runStartedAt ?? null) : null,
       nextThinking,
       nextText,
       hasThinkingStarted,

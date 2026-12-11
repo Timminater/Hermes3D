@@ -467,7 +467,7 @@ export type GatewaySessionsPatchResult = {
 };
 
 export type SyncGatewaySessionSettingsParams = {
-  client: GatewayClient;
+  client: Pick<GatewayClient, "call">;
   sessionKey: string;
   model?: string | null;
   thinkingLevel?: string | null;

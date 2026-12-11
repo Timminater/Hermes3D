@@ -500,7 +500,9 @@ const AgentsPageScreen = () => {
   const { refreshGatewayConfigSnapshot } = useGatewayConfigSyncController({
     client,
     status,
-    enabled: runtimeSupportsConfig && runtimeSupportsModels,
+    enabled: runtimeSupportsModels,
+    loadConfig: runtimeSupportsConfig && activeAdapterType !== "hermes-agent",
+    modelAgentId: activeAdapterType === "hermes-agent" ? (inspectSidebarAgentId ?? focusedAgentId) : null,
     settingsRouteActive,
     inspectSidebarAgentId,
     gatewayConfigSnapshot,
@@ -770,6 +772,7 @@ const AgentsPageScreen = () => {
     queueLivePatch,
     clearPendingLivePatch,
   } = useChatInteractionController({
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     client: provider,
     status,
     agents,
@@ -1047,9 +1050,12 @@ const AgentsPageScreen = () => {
         sessionKey,
         field,
         value,
+        requireModelConfirmation: activeAdapterType === "hermes-agent",
+        isCurrentSession: () => stateRef.current.agents.some((agent) =>
+          agent.agentId === agentId && agent.sessionKey === sessionKey),
       });
     },
-    [client, dispatch]
+    [activeAdapterType, client, dispatch]
   );
 
   const handleModelChange = useCallback(
@@ -1694,6 +1700,9 @@ const AgentsPageScreen = () => {
                         isSelected={false}
                         canSend={status === "connected"}
                         models={gatewayModels}
+                        canChangeModel={activeAdapterType !== "hermes-agent" ||
+                          client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                        canChangeThinking={activeAdapterType !== "hermes-agent"}
                         stopBusy={stopBusyAgentId === focusedAgent.agentId}
                         stopDisabledReason={focusedAgentStopDisabledReason}
                         onLoadMoreHistory={() => loadMoreAgentHistory(focusedAgent.agentId)}

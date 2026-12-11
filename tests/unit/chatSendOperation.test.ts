@@ -141,6 +141,17 @@ describe("sendChatMessageViaStudio", () => {
     });
   });
 
+  it("sends a fresh native session without applying generic session overrides", async () => {
+    const agent = createAgent({ sessionSettingsSynced: false, sessionCreated: false });
+    const call = vi.fn(async () => ({ status: "started", runId: "run-1" }));
+    await sendChatMessageViaStudio({
+      client: { call, getLastHello: () => ({ adapterType: "hermes-agent" }) },
+      dispatch: vi.fn(), getAgent: () => agent, agentId: agent.agentId, sessionKey: agent.sessionKey,
+      message: "hello", generateRunId: () => "run-1",
+    });
+    expect(call.mock.calls).toEqual([["chat.send", expect.objectContaining({ idempotencyKey: "run-1" })]]);
+  });
+
   it("continues_send_when_webchat_patch_is_blocked", async () => {
     const agent = createAgent({ sessionSettingsSynced: false, sessionCreated: false });
     const dispatch = vi.fn();

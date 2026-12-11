@@ -44,6 +44,8 @@ import {
   runStudioBootstrapLoadOperation,
   executeStudioBootstrapLoadCommands,
 } from "@/features/agents/operations/studioBootstrapOperation";
+import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
+import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
 import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import {
@@ -1553,21 +1555,14 @@ export function OfficeScreen({
                 [agent.agentId]: inference.latestSessionUpdatedAtMs,
               }));
             }
-            const nextStatus: AgentState["status"] = inferredRunning
-              ? "running"
-              : "idle";
-            if (agent.status !== nextStatus) {
-              dispatch({
-                type: "updateAgent",
-                agentId: agent.agentId,
-                patch: {
-                  status: nextStatus,
-                  runId: inferredRunning
-                    ? (agent.runId ?? `inferred-${agent.agentId}`)
-                    : null,
-                },
-              });
-            }
+            dispatch({
+              type: "inferAgentRunning",
+              agentId: agent.agentId,
+              sessionKey: agent.sessionKey,
+              sessionEpoch: agent.sessionEpoch,
+              inferredRunning,
+              at: Date.now(),
+            });
             if (debugEnabled) {
               debugCollector.push({
                 agentId: agent.agentId,
@@ -2244,7 +2239,7 @@ export function OfficeScreen({
   const requestAgentHistoryRefresh = useCallback(
     async (params: {
       agentId: string;
-      reason: "chat-final-no-trace" | "run-start-no-chat";
+      reason: "chat-final-no-trace" | "run-start-no-chat" | "chat-open";
       sessionKey?: string;
     }) => {
       if (status !== "connected") return;
@@ -2789,6 +2784,7 @@ export function OfficeScreen({
   }, [monitorAgentId, state.agents]);
 
   useEffect(() => {
+    setGatewayModels([]);
     if (!githubReviewAgentId) return;
     if (state.agents.some((agent) => agent.agentId === githubReviewAgentId)) {
       return;
@@ -2812,7 +2808,8 @@ export function OfficeScreen({
       try {
         const result = await provider.call<{ models: GatewayModelChoice[] }>(
           "models.list",
-          {},
+          activeAdapterType === "hermes-agent" && selectedChatAgentId && !selectedChatAgentId.startsWith("remote:")
+            ? { agentId: selectedChatAgentId } : {},
         );
         if (!cancelled) {
           setGatewayModels(
@@ -2825,11 +2822,12 @@ export function OfficeScreen({
       } catch {
         // Models are optional - chat still works without model selection.
       }
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     })();
     return () => {
       cancelled = true;
     };
-  }, [status, provider, runtimeSupportsModels]);
+  }, [status, provider, runtimeSupportsModels, activeAdapterType, selectedChatAgentId]);
 
   useEffect(() => {
     if (chatOpen && !selectedChatAgentId && state.agents.length > 0) {
@@ -2843,6 +2841,15 @@ export function OfficeScreen({
   );
 
   const chatController = useChatInteractionController({
+  const focusedChatSessionKey = focusedChatAgent?.sessionKey;
+  const focusedChatSessionEpoch = focusedChatAgent?.sessionEpoch;
+  const focusedChatHistoryLoaded = focusedChatAgent?.historyLoadedAt != null;
+  useEffect(() => {
+    if (chatOpen && selectedLocalChatAgentId && focusedChatSessionKey && !focusedChatHistoryLoaded) {
+      void requestAgentHistoryRefresh({ agentId: selectedLocalChatAgentId, reason: "chat-open" });
+    }
+  }, [chatOpen, selectedLocalChatAgentId, focusedChatSessionKey, focusedChatSessionEpoch, focusedChatHistoryLoaded, requestAgentHistoryRefresh]);
+  const officeApprovals = useOfficeExecApprovals(client, status, runtimeSupportsApprovals, () => stateRef.current.agents);
     client: provider,
     status,
     agents: state.agents,
@@ -5346,6 +5353,12 @@ export function OfficeScreen({
                 ) : (
                   chatRosterEntries.map((agent) => {
                     const isSelected = agent.id === selectedChatAgentId;
+                  canChangeModel={activeAdapterType !== "hermes-agent" ||
+                    client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                  canChangeThinking={activeAdapterType !== "hermes-agent"}
+                  pendingExecApprovals={(officeApprovals.pending.approvalsByAgentId[focusedChatAgent.agentId] ?? [])
+                    .filter((approval) => !approval.sessionKey || isSameSessionKey(approval.sessionKey, focusedChatAgent.sessionKey))}
+                  onResolveExecApproval={officeApprovals.resolve}
                     const isRunning = agent.isRunning;
                     return (
                       <button
@@ -5396,13 +5409,16 @@ export function OfficeScreen({
                   onNewSession={() =>
                     chatController.handleNewSession(focusedChatAgent.agentId)
                   }
-                  onModelChange={(value) =>
-                    dispatch({
-                      type: "updateAgent",
-                      agentId: focusedChatAgent.agentId,
-                      patch: { model: value ?? undefined },
-                    })
-                  }
+                  onModelChange={(value) => {
+                    const { agentId, sessionKey, sessionEpoch } = focusedChatAgent;
+                    void applySessionSettingMutation({
+                      agents: stateRef.current.agents,
+                      client: provider, dispatch, agentId, sessionKey, field: "model", value,
+                      requireModelConfirmation: activeAdapterType === "hermes-agent",
+                      isCurrentSession: () => stateRef.current.agents.some((agent) =>
+                        agent.agentId === agentId && agent.sessionKey === sessionKey && agent.sessionEpoch === sessionEpoch),
+                    });
+                  }}
                   onThinkingChange={(value) =>
                     dispatch({
                       type: "updateAgent",

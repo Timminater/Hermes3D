@@ -4,6 +4,8 @@ import type { ExecApprovalDecision } from "@/features/agents/approvals/types";
 
 type RequestedPayload = {
   id: string;
+  decisions?: ExecApprovalDecision[];
+  managedByBackend?: boolean;
   request: {
     command: string;
     cwd: string | null;
@@ -20,7 +22,7 @@ type RequestedPayload = {
 
 type ResolvedPayload = {
   id: string;
-  decision: ExecApprovalDecision;
+  decision: ExecApprovalDecision | "cancelled";
   resolvedBy: string | null;
   ts: number;
 };
@@ -55,6 +57,11 @@ export const parseExecApprovalRequested = (event: EventFrame): RequestedPayload 
   if (!command) return null;
   return {
     id,
+    ...(Array.isArray(payload.decisions) ? {
+      decisions: payload.decisions.filter((choice): choice is ExecApprovalDecision =>
+        choice === "allow-once" || choice === "allow-always" || choice === "deny"),
+    } : {}),
+    ...(payload.managedByBackend === true ? { managedByBackend: true } : {}),
     request: {
       command,
       cwd: asOptionalString(request.cwd),
@@ -78,7 +85,7 @@ export const parseExecApprovalResolved = (event: EventFrame): ResolvedPayload | 
   const decisionRaw = asNonEmptyString(payload.decision);
   const ts = asPositiveTimestamp(payload.ts);
   if (!id || !decisionRaw || !ts) return null;
-  if (decisionRaw !== "allow-once" && decisionRaw !== "allow-always" && decisionRaw !== "deny") {
+  if (decisionRaw !== "allow-once" && decisionRaw !== "allow-always" && decisionRaw !== "deny" && decisionRaw !== "cancelled") {
     return null;
   }
   return {

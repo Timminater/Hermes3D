@@ -11,13 +11,14 @@ const createWebchatBlockedPatchError = () =>
   });
 
 describe("session settings mutations helper", () => {
-  it("applies optimistic update before remote sync", async () => {
+  it("keeps the previous model selected until the remote sync resolves", async () => {
     const dispatch = vi.fn();
+    let confirm!: (value: unknown) => void;
     const client = {
-      call: vi.fn(async () => ({ ok: true })),
+      call: vi.fn(() => new Promise((resolve) => { confirm = resolve; })),
     } as unknown as GatewayClient;
 
-    await applySessionSettingMutation({
+    const mutation = applySessionSettingMutation({
       agents: [{ agentId: "agent-1", sessionCreated: true }],
       dispatch,
       client,
@@ -25,12 +26,16 @@ describe("session settings mutations helper", () => {
       sessionKey: "agent:1:studio:abc",
       field: "model",
       value: "openai/gpt-5",
+      requireModelConfirmation: true,
     });
+    expect(dispatch).not.toHaveBeenCalled();
+    confirm({ ok: true, resolved: { model: "gpt-5", modelProvider: "openai" } });
+    await mutation;
 
     expect(dispatch).toHaveBeenCalledWith({
       type: "updateAgent",
       agentId: "agent-1",
-      patch: { model: "openai/gpt-5", sessionSettingsSynced: false },
+      patch: { model: "openai/gpt-5", sessionSettingsSynced: true, sessionCreated: true },
     });
   });
 
@@ -79,7 +84,7 @@ describe("session settings mutations helper", () => {
     expect(dispatch).toHaveBeenCalledWith({
       type: "updateAgent",
       agentId: "agent-1",
-      patch: { sessionSettingsSynced: true, sessionCreated: true },
+      patch: { thinkingLevel: "medium", sessionSettingsSynced: true, sessionCreated: true },
     });
   });
 
@@ -128,11 +133,11 @@ describe("session settings mutations helper", () => {
       value: "openai/gpt-5",
     });
 
-    expect(dispatch).toHaveBeenCalledWith({
+    expect(dispatch.mock.calls).toEqual([[{
       type: "appendOutput",
       agentId: "agent-1",
       line: "Model update failed: network timeout",
-    });
+    }]]);
   });
 
   it("restores sync state and appends capability notice when webchat patch is blocked", async () => {

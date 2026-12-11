@@ -231,6 +231,10 @@ class HermesAgentJsonRpcClient extends EventEmitter {
     if (!frame || typeof frame !== "object") return;
 
     if (frame.id !== undefined && frame.id !== null) {
+      if (typeof frame.method === "string") {
+        this.emit("server_request", frame.method, frame.id, frame.params);
+        return;
+      }
       const entry = this.pending.get(frame.id);
       if (!entry) return;
       this.pending.delete(frame.id);
@@ -253,7 +257,7 @@ class HermesAgentJsonRpcClient extends EventEmitter {
         this.emit("ready", payload ?? {});
         return;
       }
-      this.emit("event", type, sessionId ?? "", payload ?? {});
+      this.emit("event", type, sessionId ?? "", payload ?? {}, frame.params);
     }
   }
 
@@ -268,8 +272,24 @@ class HermesAgentJsonRpcClient extends EventEmitter {
         reject(new Error(`hermes-agent did not answer "${method}" within ${timeoutMs}ms.`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      try {
+        this.ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }), (error) => {
+          if (!error) return;
+          clearTimeout(timer);
+          this.pending.delete(id);
+          reject(error);
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
+  }
+
+  respondUnsupported(id) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Unsupported server request" } }), () => {});
   }
 
   _failAllPending(err) {

@@ -121,7 +121,7 @@ export const resolveExecApprovalViaStudio = async (params: {
       return;
     }
 
-    if (!approval) return;
+    if (!approval || approval.managedByBackend) return;
     const targetAgentId = resolveApprovalTargetAgentId(approval);
     if (!targetAgentId) return;
     await params.onAllowResolved?.({ approval, targetAgentId });

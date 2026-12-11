@@ -9,13 +9,14 @@
  * connect handling and lifecycle stay untouched.
  *
  * Hermes3D talks in agents and session keys; hermes-agent talks in runtime
- * session ids. A hermes-agent backend is a single agent, so the fleet is
- * synthesised as one entry and session keys are mapped onto runtime sessions
- * that are created or resumed on first use.
+ * and stored session IDs. Each discovered Hermes profile owns its chats and
+ * model inventory. Sessions are created or resumed on first use.
  */
 
 const { EventEmitter } = require("node:events");
 const { randomUUID } = require("node:crypto");
+const { normalizeModelCatalog, selectCatalogModel } = require("./model-catalog");
+const { createApprovalRouter } = require("./approvals");
 
 const { HermesAgentJsonRpcClient, redactUrl } = require("./jsonrpc-client");
 const { createOfficeSpeechSubscriber } = require("./office-speech");
@@ -70,7 +71,8 @@ const toHermes3dMessages = (messages) => {
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
     .map((m) => ({
       role: m.role,
-      content: typeof m.text === "string" ? m.text : String(m.content ?? ""),
+      content: typeof m.text === "string" ? m.text : m.content ?? "",
+      ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp < 1e12 ? m.timestamp * 1000 : m.timestamp } : {}),
     }));
 };
 
@@ -200,8 +202,9 @@ const toHermes3dAgents = (profiles) => {
         identity: { name: display, emoji: isDefault ? "🤖" : "🧑‍💻" },
         role,
         model: asString(p.model),
+        provider: asString(p.provider),
         isDefault,
-        profile: isDefault ? "" : name,
+        profile: name,
       };
     });
   return agents;
@@ -239,6 +242,11 @@ function createHermesAgentUpstream(options) {
 
   /** sessionKey -> { runtimeId, storedId, title } */
   const sessions = new Map();
+  const sessionLoads = new Map();
+  const sessionCreationIds = new Map();
+  const submissions = new Map();
+  const completedNativeRuns = new Set();
+  const modelMutations = new Set();
   /** runtime session id -> sessionKey */
   const sessionKeyByRuntimeId = new Map();
   /**
@@ -250,6 +258,8 @@ function createHermesAgentUpstream(options) {
    */
   let agentRoster = [fallbackAgent()];
   let defaultAgentId = AGENT_ID;
+  let canonicalSessions = false;
+  let canMutateModel = false;
   /** Optional feed of turns driven from other clients; see ./office-speech.js. */
   let officeSpeech = null;
   /** runId -> { sessionKey, runtimeId, buffer, aborted } */
@@ -270,8 +280,10 @@ function createHermesAgentUpstream(options) {
   };
 
   const emitChat = (runId, sessionKey, state, extra) => {
-    emitEvent("chat", { runId, sessionKey, state, ...extra });
+    emitEvent("chat", { runId, sessionKey, state, source: "hermes-agent", ...extra });
   };
+
+  const approvals = createApprovalRouter({ client, emitEvent });
 
   // --- session mapping ------------------------------------------------------
 
@@ -282,9 +294,37 @@ function createHermesAgentUpstream(options) {
       runtimeId,
       storedId: asString(result?.stored_session_id) || asString(result?.session_key),
       title: asString(result?.info?.title) || asString(result?.title),
+      model: asString(result?.info?.model),
+      provider: asString(result?.info?.provider),
+      subscriptionId: asString(result?.subscription_id),
+      executionGeneration: result?.execution_generation,
+      replayEpoch: asString(result?.replay_epoch),
     };
+    const prior = sessions.get(sessionKey);
+    if (prior?.replayEpoch === entry.replayEpoch) entry.lastSeq = prior?.lastSeq;
+    if (entry.lastSeq === undefined && Number.isInteger(result?.last_sequence)) entry.lastSeq = result.last_sequence;
+    if (prior?.runtimeId && prior.runtimeId !== runtimeId) sessionKeyByRuntimeId.delete(prior.runtimeId);
     sessions.set(sessionKey, entry);
-    sessionKeyByRuntimeId.set(runtimeId, sessionKey);
+    const existingKey = sessionKeyByRuntimeId.get(runtimeId);
+    if (!existingKey || parseSessionKey(sessionKey).tail === MAIN_KEY) {
+      sessionKeyByRuntimeId.set(runtimeId, sessionKey);
+    }
+    const mappedKey = sessionKeyByRuntimeId.get(runtimeId);
+    for (const prompt of Array.isArray(result?.prompts) ? result.prompts : []) {
+      if (prompt?.kind === "approval") openApproval(mappedKey, entry, prompt);
+    }
+    if (result?.pending_approval?.request_id) openApproval(mappedKey, entry, result.pending_approval);
+    if (result?.running && entry.subscriptionId && Number.isInteger(entry.executionGeneration) && !runBySessionKey.has(mappedKey)) {
+      const admission = (Array.isArray(result.pending) ? result.pending : [])
+        .find((row) => row?.status === "started" && row.execution_generation === entry.executionGeneration);
+      handleNativeEvent("message.start", runtimeId, {}, {
+        profile: profileForAgent(parseSessionKey(mappedKey).agentId),
+        execution_generation: entry.executionGeneration, admission_id: admission?.admission_id,
+      });
+    }
+    for (const request of Array.isArray(result?.open_requests) ? result.open_requests : []) {
+      if (request?.method === "approval") openApproval(mappedKey, entry, request.params, request.id);
+    }
     return entry;
   };
 
@@ -292,81 +332,192 @@ function createHermesAgentUpstream(options) {
    * Split `agent:<agentId>:<tail>` into the agent and the stored session id.
    */
   const parseSessionKey = (sessionKey) => {
-    const parts = String(sessionKey ?? "").split(":");
-    if (parts[0] !== "agent" || parts.length < 3) {
-      return { agentId: defaultAgentId, tail: "" };
-    }
-    return { agentId: parts[1] || defaultAgentId, tail: parts.slice(2).join(":") };
+    const match = /^agent:([^:]+):(.+)$/.exec(sessionKey);
+    if (!match) throw new Error("An agent-scoped Hermes session key is required.");
+    return { agentId: match[1], tail: match[2] };
   };
 
   /**
    * The `profile` value to send upstream for an agent.
    *
-   * Empty means "the launch profile", which is what hermes-agent expects for
-   * the default; naming it explicitly is unnecessary and, for a backend with no
-   * profiles at all, would be rejected.
+   * A discovered name is explicit even for the default profile. A backend
+   * without profile discovery can only address its launch profile.
    */
   const profileForAgent = (agentId) => {
     const agent = agentRoster.find((a) => a.id === agentId);
-    return agent ? asString(agent.profile) : "";
+    if (!agent) throw new Error(`Unknown Hermes profile: ${agentId}`);
+    return asString(agent.profile);
   };
 
   /** Main session of whichever agent is default; the roster is known only at runtime. */
   const defaultMainKey = () => `agent:${defaultAgentId}:${MAIN_KEY}`;
 
-  /**
-   * Resolve the runtime session backing a Hermes3D session key, creating or
-   * resuming one on hermes-agent the first time the key is used.
-   *
-   * The agent segment of the key selects the profile, so a prompt sent to
-   * `agent:allan:main` runs with Allan's model, skills, and session store.
-   */
-  const ensureSession = async (sessionKey) => {
-    const existing = sessions.get(sessionKey);
-    if (existing?.runtimeId) return existing;
-
-    const { agentId, tail } = parseSessionKey(sessionKey);
+  const scopeForAgent = (agentId) => {
     const profile = profileForAgent(agentId);
-    const scope = profile ? { profile } : {};
+    return profile ? { profile } : {};
+  };
 
-    // A key of the form `agent:<id>:<storedId>` refers to a stored hermes-agent
-    // session; anything else starts a fresh one.
-    if (tail && tail !== MAIN_KEY) {
-      try {
-        const resumed = await client.request(
-          "session.resume",
-          { session_id: tail, omit_messages: false, ...scope },
-          SESSION_RPC_TIMEOUT_MS
-        );
-        return rememberSession(sessionKey, resumed);
-      } catch (err) {
-        log(`[hermes-agent] resume of "${tail}" failed, creating a new session: ${errorMessage(err)}`);
-      }
+  const listStoredSessions = async (agentId, limit) => {
+    const result = await client.request("session.list", { ...scopeForAgent(agentId), ...(canonicalSessions ? { scope: "stored" } : {}), limit });
+    if (!Array.isArray(result?.sessions)) throw new Error("Hermes returned an invalid session list.");
+    return result.sessions.filter((row) => asString(row?.id || row?.session_id));
+  };
+
+  const createSession = (scope, requestId) => client.request("session.create", {
+    title: "Hermes3D", ...scope,
+    ...(canonicalSessions ? { request_id: requestId, source: "gui" } : { idempotency_key: requestId, source: "desktop" }),
+  }, SESSION_RPC_TIMEOUT_MS);
+
+  const pickMainSession = (rows) => rows.find((row) => row.title === "Hermes3D") || rows[0];
+  const storedRowId = (row) => asString(row?.id || row?.session_id);
+
+  const ensureSession = async (sessionKey, create = true) => {
+    const pending = sessionLoads.get(sessionKey);
+    if (pending) {
+      const entry = await pending;
+      if (entry || !create) return entry;
+      return ensureSession(sessionKey, create);
     }
+    const existing = sessions.get(sessionKey);
+    if (existing) return existing;
+    const load = (async () => {
+      const { agentId, tail } = parseSessionKey(sessionKey);
+      const scope = scopeForAgent(agentId);
+      const main = tail === MAIN_KEY;
+      const row = main ? pickMainSession(await listStoredSessions(agentId, 100)) : null;
+      const storedId = main ? storedRowId(row) : tail;
+      if (storedId) {
+        const result = await client.request("session.resume", { session_id: storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
+        return rememberSession(sessionKey, { stored_session_id: storedId, ...result });
+      }
+      if (!create) return null;
+      const requestId = sessionCreationIds.get(sessionKey) ?? randomUUID();
+      sessionCreationIds.set(sessionKey, requestId);
+      const result = await createSession(scope, requestId);
+      sessionCreationIds.delete(sessionKey);
+      return rememberSession(sessionKey, result);
+    })();
+    sessionLoads.set(sessionKey, load);
+    try {
+      return await load;
+    } finally {
+      sessionLoads.delete(sessionKey);
+    }
+  };
 
-    const created = await client.request("session.create", scope, SESSION_RPC_TIMEOUT_MS);
-    log(`[hermes-agent] session for "${sessionKey}" -> profile "${profile || "(default)"}"`);
-    return rememberSession(sessionKey, created);
+  const readSessionHistory = async (key) => {
+    const entry = await ensureSession(key, false);
+    if (!entry) return [];
+    const scope = scopeForAgent(parseSessionKey(key).agentId);
+    // Canonical resume is the transcript projection and carries pending prompts.
+    // Legacy session.history is addressed to its attached runtime instance.
+    const result = entry.subscriptionId
+      ? await client.request("session.resume", { session_id: entry.storedId, ...scope }, SESSION_RPC_TIMEOUT_MS)
+      : await client.request("session.history", { session_id: entry.runtimeId });
+    if (!Array.isArray(result?.messages)) throw new Error("Hermes returned no session transcript.");
+    if (entry.subscriptionId) rememberSession(key, result);
+    return toHermes3dMessages(result.messages);
   };
 
   // --- upstream event fan-out ----------------------------------------------
 
-  client.on("event", (type, runtimeSessionId, payload) => {
-    const sessionKey = sessionKeyByRuntimeId.get(runtimeSessionId);
+  const openApproval = (sessionKey, entry, payload, serverRequestId) => {
+    const { agentId } = parseSessionKey(sessionKey);
+    const canonical = asString(payload?.prompt_id);
+    approvals.open(sessionKey, agentId, canonical ? entry.storedId : entry.runtimeId,
+      payload, canonical || entry.subscriptionId ? scopeForAgent(agentId) : {}, serverRequestId);
+  };
+
+  const eventSessionKey = (sessionId, frameProfile) => {
+    if (frameProfile) {
+      const matching = [...sessions].find(([key, entry]) =>
+        profileForAgent(parseSessionKey(key).agentId) === frameProfile &&
+        (entry.runtimeId === sessionId || entry.storedId === sessionId));
+      if (matching) return matching[0];
+      return null;
+    }
+    const key = sessionKeyByRuntimeId.get(sessionId);
+    if (key) return key;
+    const keys = [...sessions].filter(([, entry]) => entry.storedId === sessionId);
+    return keys.length === 1 ? keys[0][0] : null;
+  };
+
+  client.on("server_request", (method, id, params) => {
+    if (method !== "approval") {
+      client.respondUnsupported(id);
+      return;
+    }
+    const key = eventSessionKey(params?.session_id, params?.profile);
+    if (key) openApproval(key, sessions.get(key), params, id);
+  });
+
+  const retireRun = (runId, run) => {
+    for (const nativeId of run.nativeIds) completedNativeRuns.add(`${run.sessionKey}:${nativeId}`);
+    while (completedNativeRuns.size > 1024) completedNativeRuns.delete(completedNativeRuns.values().next().value);
+    activeRuns.delete(runId);
+    if (runBySessionKey.get(run.sessionKey) === runId) runBySessionKey.delete(run.sessionKey);
+  };
+
+  const handleNativeEvent = (type, runtimeSessionId, payload, frame) => {
+    const sessionKey = eventSessionKey(runtimeSessionId, frame?.profile);
     if (!sessionKey) return;
-    const runId = runBySessionKey.get(sessionKey);
-    const run = runId ? activeRuns.get(runId) : null;
+    const entry = sessions.get(sessionKey);
+    if (type === "approval.request") {
+      openApproval(sessionKey, entry, { execution_generation: frame?.execution_generation, ...payload });
+      return;
+    }
+    if (type === "approval.settled" || type === "request.cancel") {
+      approvals.cancel(sessionKey, payload);
+      return;
+    }
+    let runId = runBySessionKey.get(sessionKey);
+    let run = runId ? activeRuns.get(runId) : null;
+    const admissionId = asString(frame?.admission_id || payload?.admission_id);
+    if (run?.awaitingReceipt && admissionId) {
+      if (run.delayedEvents.length < 512) run.delayedEvents.push([type, runtimeSessionId, payload, frame]);
+      return;
+    }
+    if (frame?.replay_epoch && entry.replayEpoch && frame.replay_epoch !== entry.replayEpoch) return;
+    if (Number.isInteger(frame?.seq)) {
+      if (entry.lastSeq !== undefined && frame.seq <= entry.lastSeq) return;
+      entry.lastSeq = frame.seq;
+    }
+    const generation = frame?.execution_generation ?? payload?.execution_generation;
+    const nativeIds = [admissionId, asString(payload?.turn_id), Number.isInteger(generation) ? `generation-${generation}` : ""].filter(Boolean);
+    if (nativeIds.some((nativeId) => completedNativeRuns.has(`${sessionKey}:${nativeId}`))) return;
+    if (run && ((admissionId && run.admissionId && admissionId !== run.admissionId) ||
+      (Number.isInteger(generation) && Number.isInteger(run.generation) && generation !== run.generation))) return;
+    if (!run && nativeIds.length && ["message.start", "message.delta", "message.complete"].includes(type)) {
+      runId = `hermes:${sessionKey}:${nativeIds[0]}`;
+      run = { sessionKey, entry, buffer: "", aborted: false, nativeIds: new Set(), admissionId, generation };
+      activeRuns.set(runId, run);
+      runBySessionKey.set(sessionKey, runId);
+    }
+    if (run) {
+      for (const nativeId of nativeIds) run.nativeIds.add(nativeId);
+      if (Number.isInteger(generation)) run.generation = generation;
+    }
 
     switch (type) {
       case "message.start":
-        if (run) run.buffer = "";
+        if (run && !run.buffer) emitChat(runId, sessionKey, "delta", { message: { role: "assistant", content: "" } });
         return;
 
       case "message.delta": {
         if (!run || run.aborted) return;
         const text = typeof payload?.text === "string" ? payload.text : "";
         if (!text) return;
-        run.buffer += text;
+        const segment = Number.isInteger(payload?.segment) ? payload.segment : 0;
+        if (run.segment !== undefined && segment < run.segment) return;
+        if (run.segment !== segment) {
+          run.segment = segment;
+          run.segmentLength = 0;
+        }
+        const offset = Number.isInteger(payload?.offset) ? payload.offset : run.segmentLength;
+        const unseen = text.slice(Math.max(0, run.segmentLength - offset));
+        if (!unseen) return;
+        run.segmentLength = offset + text.length;
+        run.buffer += unseen;
         emitChat(runId, sessionKey, "delta", {
           message: { role: "assistant", content: run.buffer },
         });
@@ -377,7 +528,7 @@ function createHermesAgentUpstream(options) {
         if (!run) return;
         const finalText =
           typeof payload?.text === "string" && payload.text ? payload.text : run.buffer;
-        if (run.aborted) {
+        if (run.aborted || ["cancelled", "aborted", "interrupted"].includes(payload?.status)) {
           emitChat(runId, sessionKey, "aborted", {});
         } else if (payload?.status === "error" || payload?.error) {
           emitChat(runId, sessionKey, "error", {
@@ -400,8 +551,7 @@ function createHermesAgentUpstream(options) {
             },
           });
         }
-        activeRuns.delete(runId);
-        runBySessionKey.delete(sessionKey);
+        retireRun(runId, run);
         return;
       }
 
@@ -446,27 +596,18 @@ function createHermesAgentUpstream(options) {
         });
         return;
 
-      case "approval.request":
-        emitEvent("exec.approval.requested", {
-          id: asString(payload?.request_id),
-          request: { command: asString(payload?.command), cwd: asString(payload?.cwd) },
-          createdAtMs: Date.now(),
-          expiresAtMs: Date.now() + 120_000,
-        });
-        return;
-
       case "error":
-        if (!run) return;
+        if (!run || (entry.subscriptionId && !nativeIds.length)) return;
         emitChat(runId, sessionKey, "error", {
           errorMessage: asString(payload?.message, "hermes-agent reported an error"),
         });
-        activeRuns.delete(runId);
-        runBySessionKey.delete(sessionKey);
+        retireRun(runId, run);
         return;
 
       default:
     }
-  });
+  };
+  client.on("event", handleNativeEvent);
 
   // --- method dispatch ------------------------------------------------------
 
@@ -521,6 +662,8 @@ function createHermesAgentUpstream(options) {
 
   const handleConnect = async (id) => {
     await loadAgentRoster();
+    // Legacy dispatch needs this registration before it sends interactive requests.
+    await client.request("client.capabilities", { server_requests: true }, 5_000).catch(() => {});
     // Only worth subscribing once the roster exists to map turns onto.
     startOfficeSpeech();
     const agents = agentRoster.map((a) => ({
@@ -542,7 +685,7 @@ function createHermesAgentUpstream(options) {
           "agents.files.set",
           "sessions.list",
           "sessions.preview",
-          "sessions.patch",
+          ...(canMutateModel ? ["sessions.patch"] : []),
           "sessions.reset",
           "chat.send",
           "chat.abort",
@@ -552,8 +695,6 @@ function createHermesAgentUpstream(options) {
           "config.get",
           "config.set",
           "config.patch",
-          "exec.approvals.get",
-          "exec.approvals.set",
           "exec.approval.resolve",
           "wake",
           "skills.status",
@@ -562,7 +703,7 @@ function createHermesAgentUpstream(options) {
           "tasks.update",
           "cron.list",
         ],
-        events: ["chat", "agent", "presence", "heartbeat", "cron"],
+        events: ["chat", "agent", "presence", "heartbeat", "cron", "exec.approval.requested", "exec.approval.resolved"],
       },
       snapshot: {
         health: { agents, defaultAgentId },
@@ -581,12 +722,12 @@ function createHermesAgentUpstream(options) {
         return resOk(id, {
           defaultId: defaultAgentId,
           mainKey: MAIN_KEY,
-          agents: agentRoster.map(({ id: agentId, name, workspace, identity, role }) => ({
+          agents: agentRoster.map(({ id: agentId, name, workspace, identity, role, model, provider }) => ({
             id: agentId,
             name,
             workspace,
             identity,
-            role,
+            role, model, modelProvider: provider,
           })),
         });
 
@@ -609,173 +750,225 @@ function createHermesAgentUpstream(options) {
         return resOk(id, { hash: "hermes-agent" });
 
       case "sessions.list": {
-        // Each profile keeps its own session store, so the stored rows have to
-        // be read per agent; they're local SQLite reads, so fan out in parallel.
-        const perAgent = await Promise.all(
-          agentRoster.map(async (agent) => {
-            const profile = asString(agent.profile);
-            let stored = [];
-            try {
-              const result = await client.request("session.list", {
-                limit: 20,
-                ...(profile ? { profile } : {}),
-              });
-              stored = Array.isArray(result?.sessions) ? result.sessions : [];
-            } catch (err) {
-              log(`[hermes-agent] session.list for "${agent.id}" failed: ${errorMessage(err)}`);
-            }
-            return [
-              {
-                key: `agent:${agent.id}:${MAIN_KEY}`,
-                agentId: agent.id,
-                updatedAt: Date.now(),
-                displayName: "Main",
-                origin: { label: agent.name, provider: "hermes" },
-                modelProvider: "hermes",
-              },
-              ...stored.map((s) => ({
-                key: `agent:${agent.id}:${asString(s.id)}`,
-                agentId: agent.id,
-                updatedAt: typeof s.started_at === "number" ? s.started_at * 1000 : null,
-                displayName: asString(s.title, "Session"),
-                origin: { label: agent.name, provider: "hermes" },
-                modelProvider: "hermes",
-              })),
-            ];
-          })
-        );
-        return resOk(id, { sessions: perAgent.flat() });
+        const selected = asString(p.agentId);
+        if (selected) scopeForAgent(selected);
+        const roster = selected ? agentRoster.filter((agent) => agent.id === selected) : agentRoster;
+        const limit = Number.isInteger(p.limit) ? Math.min(100, Math.max(1, p.limit)) : 20;
+        const search = asString(p.search).toLowerCase();
+        const perAgent = await Promise.all(roster.map(async (agent) => {
+          const rows = await listStoredSessions(agent.id, 100);
+          const mainKey = `agent:${agent.id}:${MAIN_KEY}`;
+          const main = sessions.get(mainKey) ?? pickMainSession(rows);
+          const origin = { label: agent.name, provider: "hermes" };
+          const toSessionRow = (row, key, fallback) => ({
+            key, agentId: agent.id, origin,
+            ...(row?.model ? { model: row.model } : {}),
+            ...(row?.provider ? { modelProvider: row.provider } : {}),
+            displayName: asString(row?.title, fallback),
+            updatedAt: typeof (row?.last_active_at ?? row?.started_at) === "number"
+              ? (row.last_active_at ?? row.started_at) * 1000 : null,
+          });
+          return [
+            ...(main ? [toSessionRow(main, mainKey, "Main")] : []),
+            ...rows.map((row) => toSessionRow(row, `agent:${agent.id}:${storedRowId(row)}`, "Session")),
+          ];
+        }));
+        const result = perAgent.flat().filter((row) => !search ||
+          row.key.toLowerCase().includes(search) || row.displayName.toLowerCase().includes(search));
+        return resOk(id, { sessions: result.slice(0, limit) });
       }
 
       case "sessions.preview": {
-        const keys = Array.isArray(p.keys) ? p.keys : [];
-        const limit = typeof p.limit === "number" ? p.limit : 8;
-        const maxChars = typeof p.maxChars === "number" ? p.maxChars : 240;
-        const previews = await Promise.all(
-          keys.map(async (key) => {
-            const entry = sessions.get(key);
-            if (!entry?.runtimeId) return { key, status: "empty", items: [] };
-            try {
-              const history = await client.request("session.history", {
-                session_id: entry.runtimeId,
-              });
-              const items = toHermes3dMessages(history?.messages)
-                .slice(-limit)
-                .map((m) => ({
-                  role: m.role,
-                  text: m.content.slice(0, maxChars),
-                  timestamp: Date.now(),
-                }));
-              return { key, status: items.length ? "ok" : "empty", items };
-            } catch {
-              return { key, status: "empty", items: [] };
-            }
-          })
-        );
+        const keys = Array.isArray(p.keys) ? p.keys.slice(0, 64) : [];
+        const limit = Number.isInteger(p.limit) ? Math.min(50, Math.max(1, p.limit)) : 8;
+        const maxChars = Number.isInteger(p.maxChars) ? Math.min(4000, Math.max(1, p.maxChars)) : 240;
+        const previews = await Promise.all(keys.map(async (key) => {
+          try {
+            const items = (await readSessionHistory(key)).slice(-limit).map((message) => ({
+              role: message.role, text: typeof message.content === "string" ? message.content.slice(0, maxChars) : "", timestamp: message.timestamp,
+            }));
+            return { key, status: items.length ? "ok" : "empty", items };
+          } catch (error) {
+            return { key, status: "error", error: errorMessage(error), items: [] };
+          }
+        }));
         return resOk(id, { ts: Date.now(), previews });
       }
 
       case "sessions.patch": {
-        const key = asString(p.key, defaultMainKey());
-        const model = typeof p.model === "string" ? p.model.trim() : "";
-        if (model) {
-          try {
-            const entry = await ensureSession(key);
-            await client.request("config.set", {
-              key: "model",
-              value: model,
-              session_id: entry.runtimeId,
-            });
-          } catch (err) {
-            log(`[hermes-agent] model switch failed: ${errorMessage(err)}`);
-          }
+        if (!canMutateModel) {
+          return resErr(id, "hermes_agent.model_switch_unsupported", "This Hermes connection lacks canonical model changes.");
         }
-        return resOk(id, {
-          ok: true,
-          key,
-          entry: { thinkingLevel: p.thinkingLevel },
-          resolved: { model: model || undefined, modelProvider: "hermes" },
-        });
+        const key = asString(p.key, defaultMainKey());
+        if (Object.keys(p).some((field) => field !== "key" && field !== "model")) {
+          return resErr(id, "hermes_agent.unsupported_session_setting", "This native session supports model changes only.");
+        }
+        const model = asString(p.model);
+        if (!model) return resErr(id, "hermes_agent.invalid_model", "Select a specific model.");
+        if (modelMutations.has(key)) return resErr(id, "hermes_agent.session_busy", "A model change is pending for this session.");
+        modelMutations.add(key);
+        try {
+          const scope = scopeForAgent(parseSessionKey(key).agentId);
+          const inventory = await client.request("model.options", scope);
+          const choice = selectCatalogModel(normalizeModelCatalog(inventory), model);
+          if (!choice) return resErr(id, "hermes_agent.invalid_model", "The model is unavailable for this profile.");
+          const entry = await ensureSession(key);
+          if (!entry.storedId) {
+            return resErr(id, "hermes_agent.model_switch_unsupported", "This backend did not identify a stored session for model changes.");
+          }
+          const fence = await client.request("session.resume", { session_id: entry.storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
+          if (!Number.isInteger(fence?.revision) || !Number.isInteger(fence?.execution_generation)) {
+            return resErr(id, "hermes_agent.model_switch_unsupported", "This backend does not expose canonical model mutation fences.");
+          }
+          const storedId = asString(fence.stored_session_id, entry.storedId);
+          const current = rememberSession(key, { stored_session_id: storedId, ...fence });
+          if (current.model === choice.id && current.provider === choice.provider) {
+            return resOk(id, { ok: true, key, resolved: { model: current.model, modelProvider: current.provider } });
+          }
+          const receipt = await client.request("session.mutate", {
+            session_id: storedId, request_id: randomUUID(), expected_revision: fence.revision,
+            expected_generation: fence.execution_generation, operation: "model",
+            payload: { model: choice.id, provider: choice.provider }, ...scope,
+          }, SESSION_RPC_TIMEOUT_MS);
+          if (receipt?.status === "confirmation_required") {
+            return resErr(id, "hermes_agent.model_confirmation_required", asString(receipt.confirm_message, "Hermes requires interactive confirmation for this model."));
+          }
+          if ((receipt?.status && receipt.status !== "committed") || !Number.isInteger(receipt?.revision)) {
+            return resErr(id, "hermes_agent.model_not_applied", "Hermes returned no committed model change.");
+          }
+          const snapshot = await client.request("session.resume", { session_id: storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
+          const actual = rememberSession(key, { stored_session_id: storedId, ...snapshot });
+          if (actual.model !== choice.id || actual.provider !== choice.provider) {
+            return resErr(id, "hermes_agent.model_not_applied", "Hermes did not confirm the requested model.");
+          }
+          return resOk(id, { ok: true, key, resolved: { model: actual.model, modelProvider: actual.provider } });
+        } catch (error) {
+          const code = error?.code === -32601 ? "hermes_agent.model_switch_unsupported" : "hermes_agent.model_switch_failed";
+          return resErr(id, code, errorMessage(error));
+        } finally {
+          modelMutations.delete(key);
+        }
       }
 
       case "sessions.reset": {
         const key = asString(p.key, defaultMainKey());
-        const entry = sessions.get(key);
-        if (entry?.runtimeId) {
-          sessionKeyByRuntimeId.delete(entry.runtimeId);
-          try {
-            await client.request("session.close", { session_id: entry.runtimeId });
-          } catch {}
+        const { agentId, tail } = parseSessionKey(key);
+        const scope = scopeForAgent(agentId);
+        if (tail !== MAIN_KEY) return resErr(id, "hermes_agent.invalid_session", "Reset is available for the profile's main chat.");
+        if (runBySessionKey.has(key) || sessionLoads.has(key) || modelMutations.has(key)) {
+          return resErr(id, "hermes_agent.session_busy", "Wait for the current session operation to finish.");
         }
-        sessions.delete(key);
+        const previous = sessions.get(key);
+        const requestId = sessionCreationIds.get(key) ?? randomUUID();
+        sessionCreationIds.set(key, requestId);
+        const creation = createSession(scope, requestId)
+          .then((result) => rememberSession(key, result));
+        sessionLoads.set(key, creation);
+        try {
+          await creation;
+        } finally {
+          sessionLoads.delete(key);
+        }
+        sessionCreationIds.delete(key);
+        if (previous?.subscriptionId) {
+          await client.request("session.detach", { session_id: previous.storedId, subscription_id: previous.subscriptionId, ...scope })
+            .catch((error) => log(`[hermes-agent] previous session detach failed: ${errorMessage(error)}`));
+        }
         return resOk(id, { ok: true });
       }
 
       case "chat.send": {
         const sessionKey = asString(p.sessionKey, defaultMainKey());
-        const text =
-          typeof p.message === "string" ? p.message.trim() : String(p.message ?? "").trim();
+        const text = asString(p.message);
         const runId = asString(p.idempotencyKey) || randomUUID();
-        if (!text) return resOk(id, { status: "no-op", runId });
-
-        let entry;
-        try {
-          entry = await ensureSession(sessionKey);
-        } catch (err) {
-          return resErr(id, "hermes_agent.session_failed", errorMessage(err));
+        if (!text) return resErr(id, "hermes_agent.empty_prompt", "A prompt is required.");
+        if (Array.isArray(p.attachments) && p.attachments.length > 0) {
+          return resErr(id, "hermes_agent.attachments_unsupported", "This connection cannot transfer browser attachments to Hermes.");
         }
-
-        activeRuns.set(runId, { sessionKey, runtimeId: entry.runtimeId, buffer: "", aborted: false });
-        runBySessionKey.set(sessionKey, runId);
-
-        try {
-          await client.request("prompt.submit", { session_id: entry.runtimeId, text });
-        } catch (err) {
-          activeRuns.delete(runId);
-          runBySessionKey.delete(sessionKey);
-          return resErr(id, "hermes_agent.prompt_failed", errorMessage(err));
+        const previous = submissions.get(runId);
+        if (previous && (previous.sessionKey !== sessionKey || previous.text !== text)) {
+          return resErr(id, "hermes_agent.submission_conflict", "This submission id already identifies a different prompt.");
         }
-
-        return resOk(id, { status: "started", runId });
+        if (previous) {
+          const answer = await previous.result;
+          return answer.ok ? resOk(id, answer.payload) : resErr(id, answer.error.code, answer.error.message);
+        }
+        const result = (async () => {
+          const entry = await ensureSession(sessionKey);
+          const backendKey = eventSessionKey(entry.runtimeId) ?? sessionKey;
+          if (runBySessionKey.has(backendKey)) {
+            return resErr(id, "hermes_agent.session_busy", "This Hermes session already has an active run.");
+          }
+          const canonical = Boolean(entry.subscriptionId);
+          const run = { sessionKey: backendKey, entry, buffer: "", aborted: false, nativeIds: new Set(),
+            awaitingReceipt: canonical, delayedEvents: [] };
+          activeRuns.set(runId, run);
+          runBySessionKey.set(backendKey, runId);
+          const scope = scopeForAgent(parseSessionKey(sessionKey).agentId);
+          let receipt;
+          try {
+            receipt = await client.request("prompt.submit", {
+              session_id: canonical ? entry.storedId : entry.runtimeId, text,
+              ...(canonical ? { ...scope, submission_id: runId } : {}),
+            });
+            if (!(canonical ? ["started", "queued", "terminal"].includes(receipt?.status) && asString(receipt?.admission_id)
+              : receipt?.status === "streaming")) {
+              throw new Error("Hermes did not confirm prompt admission.");
+            }
+            run.admissionId = receipt.admission_id;
+            run.generation = receipt.execution_generation ?? run.generation;
+          } catch (error) {
+            retireRun(runId, run);
+            return resErr(id, "hermes_agent.prompt_failed", errorMessage(error));
+          } finally {
+            run.awaitingReceipt = false;
+            for (const event of run.delayedEvents) handleNativeEvent(...event);
+            run.delayedEvents.length = 0;
+          }
+          if (canonical && receipt.status === "terminal" && activeRuns.get(runId) === run) {
+            retireRun(runId, run);
+            const settled = await client.request("prompt.receipt", {
+              ...scope, session_id: entry.storedId, admission_id: receipt.admission_id, include_result: true,
+            });
+            if (["failed", "error", "cancelled", "interrupted"].includes(settled?.outcome)) {
+              return resErr(id, "hermes_agent.prompt_failed", asString(settled?.result?.error, `Hermes reports the run as ${settled.outcome}.`));
+            }
+            return resOk(id, { status: "terminal", runId, text: asString(settled?.result?.final_response) });
+          }
+          return resOk(id, { status: "started", runId });
+        })().catch((error) => resErr(id, "hermes_agent.session_failed", errorMessage(error)));
+        submissions.set(runId, { sessionKey, text, result });
+        // Bound memory independently of active run tracking. Hermes itself fences canonical submissions.
+        if (submissions.size > 1024) submissions.delete(submissions.keys().next().value);
+        return result;
       }
 
       case "chat.abort": {
-        const runId = asString(p.runId);
-        const sessionKey = asString(p.sessionKey);
-        const targets = runId
-          ? [runId]
-          : [...activeRuns.entries()]
-              .filter(([, run]) => run.sessionKey === sessionKey)
-              .map(([rid]) => rid);
-
-        let aborted = 0;
-        for (const rid of targets) {
-          const run = activeRuns.get(rid);
-          if (!run) continue;
-          run.aborted = true;
-          aborted += 1;
-          try {
-            await client.request("session.interrupt", { session_id: run.runtimeId });
-          } catch (err) {
-            log(`[hermes-agent] interrupt failed: ${errorMessage(err)}`);
+        const sessionKey = asString(p.sessionKey, defaultMainKey());
+        const runId = asString(p.runId) || runBySessionKey.get(sessionKey);
+        const run = activeRuns.get(runId);
+        if (!run || (p.sessionKey && run.sessionKey !== sessionKey)) return resOk(id, { ok: true, aborted: 0 });
+        try {
+          const { entry } = run;
+          if (entry.subscriptionId && !Number.isInteger(run.generation)) {
+            return resErr(id, "hermes_agent.run_not_started", "Hermes has not reported an active generation for this run.");
           }
+          const result = await client.request("session.interrupt", {
+            session_id: entry.subscriptionId ? entry.storedId : entry.runtimeId,
+            ...(entry.subscriptionId ? { ...scopeForAgent(parseSessionKey(run.sessionKey).agentId), execution_generation: run.generation } : {}),
+          });
+          if (result?.interrupted === false) return resErr(id, "hermes_agent.interrupt_failed", "Hermes did not interrupt this run.");
+          run.aborted = true;
+          return resOk(id, { ok: true, aborted: 1 });
+        } catch (error) {
+          return resErr(id, "hermes_agent.interrupt_failed", errorMessage(error));
         }
-        return resOk(id, { ok: true, aborted });
       }
 
       case "chat.history": {
         const sessionKey = asString(p.sessionKey, defaultMainKey());
-        const entry = sessions.get(sessionKey);
-        if (!entry?.runtimeId) return resOk(id, { sessionKey, messages: [] });
-        try {
-          const history = await client.request("session.history", {
-            session_id: entry.runtimeId,
-          });
-          return resOk(id, { sessionKey, messages: toHermes3dMessages(history?.messages) });
-        } catch (err) {
-          log(`[hermes-agent] session.history failed: ${errorMessage(err)}`);
-          return resOk(id, { sessionKey, messages: [] });
-        }
+        const limit = Number.isInteger(p.limit) ? Math.min(1000, Math.max(1, p.limit)) : 200;
+        return resOk(id, { sessionKey, messages: (await readSessionHistory(sessionKey)).slice(-limit) });
       }
 
       case "agent.wait": {
@@ -797,30 +990,16 @@ function createHermesAgentUpstream(options) {
         return resOk(id, { sessions: { recent, byAgent } });
       }
 
-      case "wake": {
-        const text = asString(p.text);
-        if (!text) return resOk(id, { ok: true });
-        try {
-          const entry = await ensureSession(defaultMainKey());
-          await client.request("prompt.submit", { session_id: entry.runtimeId, text });
-        } catch (err) {
-          log(`[hermes-agent] wake failed: ${errorMessage(err)}`);
-        }
-        return resOk(id, { ok: true });
-      }
+      case "wake":
+        return handleMethod("chat.send", { message: p.text, idempotencyKey: p.idempotencyKey }, id);
 
       case "models.list": {
-        try {
-          const result = await client.request("model.options", {});
-          const options = Array.isArray(result?.options) ? result.options : [];
-          const models = options
-            .map((o) => asString(o?.id) || asString(o?.slug) || asString(o?.model))
-            .filter(Boolean)
-            .map((modelId) => ({ id: modelId, name: modelId }));
-          return resOk(id, { models: models.length ? models : [{ id: "hermes", name: "hermes" }] });
-        } catch {
-          return resOk(id, { models: [{ id: "hermes", name: "hermes" }] });
+        const agentId = asString(p.agentId, defaultAgentId);
+        const result = await client.request("model.options", scopeForAgent(agentId));
+        if (![result?.providers, result?.options].some(Array.isArray) && !asString(result?.model)) {
+          throw new Error("Hermes returned an invalid model catalog.");
         }
+        return resOk(id, { models: normalizeModelCatalog(result) });
       }
 
       case "skills.status": {
@@ -845,37 +1024,9 @@ function createHermesAgentUpstream(options) {
         }
       }
 
-      case "exec.approvals.get":
-        return resOk(id, {
-          path: "",
-          exists: true,
-          hash: "hermes-agent",
-          file: {
-            version: 1,
-            defaults: { security: "full", ask: "off", autoAllowSkills: true },
-            agents: {},
-          },
-        });
-
-      case "exec.approvals.set":
-        return resOk(id, { hash: "hermes-agent" });
-
       case "exec.approval.resolve": {
-        const requestId = asString(p.id);
-        const decision = asString(p.decision, "deny");
-        const runtimeId = [...sessions.values()][0]?.runtimeId;
-        if (requestId && runtimeId) {
-          try {
-            await client.request("approval.respond", {
-              session_id: runtimeId,
-              request_id: requestId,
-              choice: decision === "allow" ? "once" : "deny",
-            });
-          } catch (err) {
-            log(`[hermes-agent] approval.respond failed: ${errorMessage(err)}`);
-          }
-        }
-        return resOk(id, { ok: true });
+        const result = await approvals.resolve(p.id, p.decision);
+        return result.ok ? resOk(id, { ok: true }) : resErr(id, result.code, result.message);
       }
 
       // Kanban is built into hermes-agent — the board rides the same origin
@@ -975,6 +1126,7 @@ function createHermesAgentUpstream(options) {
     closed = true;
     upstream.readyState = CLOSED;
     stopOfficeSpeech();
+    approvals.clear();
     client.close(code, reason);
   };
 
@@ -982,10 +1134,17 @@ function createHermesAgentUpstream(options) {
     closed = true;
     upstream.readyState = CLOSED;
     stopOfficeSpeech();
+    approvals.clear();
     client.terminate();
   };
 
-  client.on("ready", () => {
+  client.on("ready", async (payload) => {
+    canonicalSessions = payload?.session_authority === true;
+    if (canonicalSessions) {
+      const description = await client.request("runtime.describe", {}, 5_000).catch(() => null);
+      canMutateModel = description?.capabilities?.includes("session-transcript-v1") ?? false;
+    }
+    if (closed) return;
     upstream.readyState = OPEN;
     log(`[hermes-agent] JSON-RPC gateway ready at ${redactUrl(client.url)}`);
     upstream.emit("open");

@@ -1,5 +1,7 @@
 "use client";
 
+import { shouldKeepLiveRun, toInferredRunId } from "@/features/agents/state/inferredRunId";
+
 import {
   createContext,
   useCallback,
@@ -126,6 +128,7 @@ type Action =
   | { type: "setError"; error: string | null }
   | { type: "setLoading"; loading: boolean }
   | { type: "updateAgent"; agentId: string; patch: Partial<AgentState> }
+  | { type: "inferAgentRunning"; agentId: string; sessionKey: string; sessionEpoch: number | undefined; inferredRunning: boolean; at: number }
   | { type: "removeAgent"; agentId: string }
   | { type: "appendOutput"; agentId: string; line: string; transcript?: TranscriptAppendMeta }
   | { type: "enqueueQueuedMessage"; agentId: string; message: string }
@@ -286,6 +289,16 @@ const reducer = (state: AgentStoreState, action: Action): AgentStoreState => {
       return { ...state, error: action.error, loading: false };
     case "setLoading":
       return { ...state, loading: action.loading };
+    case "inferAgentRunning": {
+      const index = state.agents.findIndex((agent) => agent.agentId === action.agentId);
+      const agent = state.agents[index];
+      const status = action.inferredRunning ? "running" : "idle";
+      if (!agent || agent.sessionKey !== action.sessionKey || agent.sessionEpoch !== action.sessionEpoch ||
+        agent.status === status || shouldKeepLiveRun(agent, action.at)) return state;
+      const agents = [...state.agents];
+      agents[index] = { ...agent, status, runId: action.inferredRunning ? toInferredRunId(agent.agentId) : null };
+      return { ...state, agents };
+    }
     case "updateAgent":
       return {
         ...state,

@@ -20,6 +20,7 @@ type SendDispatchAction =
 type SendDispatch = (action: SendDispatchAction) => void;
 
 type GatewayClientLike = {
+  getLastHello?: () => { adapterType?: string } | null;
   call: (method: string, params: unknown) => Promise<unknown>;
 };
 
@@ -82,6 +83,7 @@ const resolveChatSendCompletionMode = (
 
 export async function sendChatMessageViaStudio(params: {
   client: GatewayClientLike;
+  skipSessionSettingsSync?: boolean;
   dispatch: SendDispatch;
   getAgent: (agentId: string) => AgentState | null;
   agentId: string;
@@ -176,7 +178,7 @@ export async function sendChatMessageViaStudio(params: {
     }
 
     let createdSession = agent.sessionCreated;
-    if (!agent.sessionSettingsSynced) {
+    if (!params.skipSessionSettingsSync && params.client.getLastHello?.()?.adapterType !== "hermes-agent" && !agent.sessionSettingsSynced) {
       try {
         await syncGatewaySessionSettings({
           client: params.client as unknown as GatewayClient,

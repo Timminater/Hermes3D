@@ -69,6 +69,7 @@ export type ChatEventPayload = {
   state: "delta" | "final" | "aborted" | "error";
   seq?: number;
   stopReason?: string;
+  source?: string;
   message?: unknown;
   errorMessage?: string;
 };

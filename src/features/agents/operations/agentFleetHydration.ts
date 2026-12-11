@@ -27,6 +27,8 @@ type AgentsListResult = {
   agents: Array<{
     id: string;
     name?: string;
+    model?: string;
+    modelProvider?: string;
     identity?: {
       name?: string;
       theme?: string;

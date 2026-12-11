@@ -43,6 +43,7 @@ const buildQueuedAttachmentMessage = (message: string, attachments: RuntimeAttac
 
 export type UseChatInteractionControllerParams = {
   client: GatewayClientLike;
+  skipSessionSettingsSync?: boolean;
   status: GatewayStatus;
   agents: AgentState[];
   dispatch: (action: ChatInteractionDispatchAction) => void;
@@ -238,6 +239,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,
@@ -276,6 +278,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,
