@@ -92,16 +92,18 @@ type OrbitControllerLike = {
 export function CameraAnimator({
   presetRef,
   orbitRef,
+  reducedMotion = false,
 }: {
   presetRef: MutableRefObject<CameraPreset | null>;
   orbitRef: RefObject<OrbitControllerLike | null>;
+  reducedMotion?: boolean;
 }) {
   const { camera, size } = useThree();
   const targetPositionRef = useRef(new THREE.Vector3());
   const targetLookAtRef = useRef(new THREE.Vector3());
   const directionRef = useRef(new THREE.Vector3());
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const preset = presetRef.current;
     const orbit = orbitRef.current;
     if (!preset || !orbit) return;
@@ -128,8 +130,9 @@ export function CameraAnimator({
         .addScaledVector(directionRef.current, distance);
     }
 
-    camera.position.lerp(targetPositionRef.current, 0.06);
-    orbit.target.lerp(targetLookAtRef.current, 0.06);
+    const blend = reducedMotion ? 1 : 1 - Math.pow(0.94, delta * 60);
+    camera.position.lerp(targetPositionRef.current, blend);
+    orbit.target.lerp(targetLookAtRef.current, blend);
     orbit.update();
 
     if (camera.position.distanceTo(targetPositionRef.current) < 0.05) {

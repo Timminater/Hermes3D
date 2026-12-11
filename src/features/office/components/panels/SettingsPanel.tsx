@@ -47,6 +47,8 @@ type SettingsPanelProps = {
   onVoiceRepliesVoiceChange: (voiceId: string | null) => void;
   onVoiceRepliesSpeedChange: (speed: number) => void;
   onVoiceRepliesPreview: (voiceId: string | null, voiceName: string) => void;
+  reducedMotion?: boolean;
+  onReducedMotionChange?: (reduced: boolean) => void;
   graphicsQuality?: GraphicsQuality;
   onGraphicsQualityChange?: (quality: GraphicsQuality) => void;
   renderMode?: OfficeRenderMode;
@@ -88,6 +90,8 @@ export function SettingsPanel({
   onVoiceRepliesVoiceChange,
   onVoiceRepliesSpeedChange,
   onVoiceRepliesPreview,
+  reducedMotion,
+  onReducedMotionChange,
   graphicsQuality,
   onGraphicsQualityChange,
   renderMode,
@@ -136,6 +140,16 @@ export function SettingsPanel({
           Used in the office scene header.
         </div>
       </div>
+      {onReducedMotionChange ? (
+        <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
+          Reduce motion in the 3D office
+          <input
+            type="checkbox"
+            checked={reducedMotion}
+            onChange={(event) => onReducedMotionChange(event.target.checked)}
+          />
+        </label>
+      ) : null}
       <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div>

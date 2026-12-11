@@ -27,6 +27,7 @@ import {
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -3138,16 +3139,7 @@ export function RetroOffice3D({
     () => ({ pos: CAM_POS, target: cameraTarget, zoom: cameraZoom }),
     [CAM_POS, cameraTarget, cameraZoom]
   );
-  const canvasResetKey = useMemo(
-    () =>
-      [
-        remoteOfficeEnabled ? "remote" : "local",
-        gatewayStatus ?? "unknown",
-        String(agents.length),
-        String(officeCenterSignal),
-      ].join(":"),
-    [agents.length, gatewayStatus, officeCenterSignal, remoteOfficeEnabled],
-  );
+  const canvasResetKey = `${remoteOfficeEnabled ? "remote" : "local"}:${officeCenterSignal}`;
   // New Idea 7: heatmap mode.
   const [heatmapMode, setHeatmapMode] = useState(false);
   const [trailMode, setTrailMode] = useState(false);
@@ -3161,6 +3153,7 @@ export function RetroOffice3D({
   // E3 Idea 3: spotlight.
   const [spotlightAgentId, setSpotlightAgentId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [reducedMotion, setReducedMotion] = useOfficeReducedMotion();
   const [graphicsQuality, setGraphicsQualityState] = useState<GraphicsQuality>(() =>
     resolveInitialGraphicsQuality(),
   );
@@ -5787,7 +5780,7 @@ export function RetroOffice3D({
               near: 0.3,
               far: 320,
             }}
-            shadows={{ type: THREE.PCFShadowMap }}
+            shadows={graphicsQualityConfig.shadows ? { type: THREE.PCFShadowMap } : false}
             gl={{
               antialias: true,
               powerPreference: "high-performance",
@@ -5809,7 +5802,7 @@ export function RetroOffice3D({
               ref={orbitRef}
               target={cameraTarget}
               enabled={followAgentId === null && (!editMode || spaceDown)}
-              enableDamping
+              enableDamping={!reducedMotion}
               dampingFactor={0.08}
               rotateSpeed={0.6}
               zoomSpeed={0.8}
@@ -5832,6 +5825,7 @@ export function RetroOffice3D({
             <CameraPresetAnimator
               presetRef={cameraPresetRef}
               orbitRef={orbitRef}
+              reducedMotion={reducedMotion}
             />
 
             {/* Follow cam: third-person perspective camera trailing the selected agent. */}
@@ -5852,6 +5846,7 @@ export function RetroOffice3D({
             {/* Sky, image-based lighting, sun rig, fog and daylight drift. */}
             <SceneAtmosphere
               config={graphicsQualityConfig}
+              reducedMotion={reducedMotion}
               remoteOfficeEnabled={remoteOfficeEnabled}
             />
 
@@ -7568,7 +7563,7 @@ export function RetroOffice3D({
 
       {/* Toolbar — top right. */}
       {!readOnly && !immersiveOverlayActive ? (
-        <div className="absolute top-3 right-3 flex items-center gap-2 z-20">
+        <div className="absolute right-3 top-14 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5 sm:top-3 sm:gap-2">
           {remoteOfficeEnabled &&
           (remoteOfficeSourceKind === "presence_endpoint"
             ? remoteOfficePresenceUrl.trim().length > 0
@@ -7641,7 +7636,7 @@ export function RetroOffice3D({
           </button>
           <button
             onClick={() => setSettingsModalOpen(true)}
-            title="Voice reply settings"
+            title="Studio settings"
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${settingsModalOpen ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <Settings2 size={12} />
@@ -7704,6 +7699,8 @@ export function RetroOffice3D({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <SettingsPanel
+                reducedMotion={reducedMotion}
+                onReducedMotionChange={setReducedMotion}
                 graphicsQuality={graphicsQuality}
                 onGraphicsQualityChange={setGraphicsQuality}
                 renderMode={renderMode}
