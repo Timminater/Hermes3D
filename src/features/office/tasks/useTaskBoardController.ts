@@ -57,6 +57,7 @@ import {
   upsertSharedTaskRecord,
 } from "@/lib/tasks/shared-store-client";
 import type { SharedTaskRecord } from "@/lib/tasks/shared-store";
+import { isObservationalLifecycleFrame } from "@/lib/runtime/officeActivity";
 import { randomUUID } from "@/lib/uuid";
 
 const TASK_EVENT_NAMES = new Set([
@@ -473,35 +474,6 @@ export const deriveLiveSessionTaskCard = (
     source: "hermes_event",
     isInferred: false,
   });
-
-/**
- * Lifecycle sources that only exist to colour a desk.
- *
- * `server/hermes-agent/kanban-activity.js` reconciles the native board and
- * `office-activity.js` relays turns published by other frontends; both
- * synthesise `agent` lifecycle frames so a character stays green while a
- * dispatcher-spawned worker runs. They are observations of state, never a run
- * this board owns, so they must never become an authoritative task write —
- * doing so PATCHed native Hermes cards to `working`/`done`, killing live
- * workers and completing cards with no run and no artifacts.
- */
-const OBSERVATIONAL_LIFECYCLE_SOURCES = new Set([
-  "kanban-activity",
-  "office-activity",
-]);
-
-/** The kanban tracker's deterministic run id; see buildKanbanRunId there. */
-const KANBAN_ACTIVITY_RUN_ID_PREFIX = "kanban-activity:";
-
-export const isObservationalLifecycleFrame = (event: EventFrame): boolean => {
-  if (event.event !== "agent") return false;
-  const payload = isRecord(event.payload) ? event.payload : {};
-  const data = isRecord(payload.data) ? payload.data : {};
-  const source = trimOrNull(data.source);
-  if (source && OBSERVATIONAL_LIFECYCLE_SOURCES.has(source)) return true;
-  const runId = trimOrNull(payload.runId);
-  return Boolean(runId?.startsWith(KANBAN_ACTIVITY_RUN_ID_PREFIX));
-};
 
 export type AgentLifecycleCardEffect =
   | {

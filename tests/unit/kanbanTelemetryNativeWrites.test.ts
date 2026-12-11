@@ -1,11 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import type { AgentState } from "@/features/agents/state/store";
+import { taskBoardReducer } from "@/features/office/tasks/taskBoardState";
 import type { TaskBoardCard } from "@/features/office/tasks/types";
+import { planAgentLifecycleCardEffect } from "@/features/office/tasks/useTaskBoardController";
 import {
-  isObservationalLifecycleFrame,
-  planAgentLifecycleCardEffect,
-} from "@/features/office/tasks/useTaskBoardController";
+  buildOfficeAnimationState,
+  createOfficeAnimationTriggerState,
+  createReplaySafeUpdater,
+  reduceOfficeAnimationTriggerEvent,
+} from "@/lib/office/eventTriggers";
+import { isObservationalLifecycleFrame } from "@/lib/runtime/officeActivity";
 
 /**
  * Regression guard for the kanban feedback loop.
@@ -65,7 +71,7 @@ const telemetryFrame = (
     runId,
     sessionKey: "agent:ian:main",
     stream: "lifecycle",
-    data: { phase, text: "", source },
+    data: { phase, text: "", source, leaseMs: 90_000 },
   },
 });
 
@@ -140,6 +146,67 @@ describe("observational lifecycle telemetry", () => {
         cards: [],
       }),
     ).toBeNull();
+  });
+
+  it("uses a replay-safe desk lease while preserving chat state and board identity", () => {
+    const agents = [{
+      ...AGENT,
+      runId: null,
+      status: "idle" as const,
+      lastUserMessage: "Please fix the board.",
+    }];
+    const dispatch = vi.fn();
+    const queueLivePatch = vi.fn();
+    const requestHistoryRefresh = vi.fn();
+    const handler = createGatewayRuntimeEventHandler({
+      getStatus: () => "connected",
+      getAgents: () => agents,
+      dispatch,
+      queueLivePatch,
+      clearPendingLivePatch: vi.fn(),
+      loadSummarySnapshot: vi.fn(async () => {}),
+      requestHistoryRefresh,
+      refreshHeartbeatLatestUpdate: vi.fn(),
+      bumpHeartbeatTick: vi.fn(),
+      setTimeout: vi.fn(() => 1),
+      clearTimeout: vi.fn(),
+      isDisconnectLikeError: () => false,
+      updateSpecialLatestUpdate: vi.fn(),
+    });
+    const previous = createOfficeAnimationTriggerState();
+    const preference = { cards: [makeTestCard({ notes: ["native note"] })], selectedCardId: null };
+    const repeatedPreference = {
+      ...preference,
+      cards: preference.cards.map((card) => ({ ...card, notes: [...card.notes] })),
+    };
+    const start = telemetryFrame("start");
+    const update = createReplaySafeUpdater((state: typeof previous) =>
+      reduceOfficeAnimationTriggerEvent({ state, agents, event: start, nowMs: 100 }),
+    );
+    const working = update(previous);
+    expect(update(previous)).toBe(working);
+    expect(buildOfficeAnimationState({ state: working, agents, nowMs: 80_000 })
+      .workingUntilByAgentId[AGENT.agentId]).toBe(90_100);
+    expect(buildOfficeAnimationState({ state: working, agents, nowMs: 90_101 })
+      .workingUntilByAgentId[AGENT.agentId]).toBeUndefined();
+    expect(taskBoardReducer(preference, { type: "hydrate", preference: repeatedPreference })).toBe(preference);
+    expect(taskBoardReducer(preference, {
+      type: "upsert",
+      card: { ...preference.cards[0], notes: ["updated native note"] },
+    })).not.toBe(preference);
+
+    const end = telemetryFrame("end");
+    for (const event of [start, start, end]) {
+      handler.handleEvent(event);
+      expect(planAgentLifecycleCardEffect({ event, agents, cards: preference.cards })).toBeNull();
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(queueLivePatch).not.toHaveBeenCalled();
+    expect(requestHistoryRefresh).not.toHaveBeenCalled();
+    const finished = reduceOfficeAnimationTriggerEvent({ state: working, agents, event: end, nowMs: 200 });
+    expect(buildOfficeAnimationState({ state: finished, agents, nowMs: 200 })
+      .workingUntilByAgentId[AGENT.agentId]).toBeUndefined();
+    handler.dispose();
   });
 
   it("leaves native kanban cards alone even for a real run with no run id link", () => {

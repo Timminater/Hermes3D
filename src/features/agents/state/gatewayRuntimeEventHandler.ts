@@ -28,6 +28,7 @@ import {
   parseAgentIdFromSessionKey,
 } from "@/lib/gateway/GatewayClient";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
+import { isObservationalLifecycleFrame } from "@/lib/runtime/officeActivity";
 import {
   extractText,
   extractThinking,
@@ -470,6 +471,7 @@ export function createGatewayRuntimeEventHandler(
     }
 
     if (eventKind === "runtime-agent") {
+      if (isObservationalLifecycleFrame(event)) return;
       const payload = event.payload as AgentEventPayload | undefined;
       if (!payload) return;
       handleRuntimeAgentEvent(payload);

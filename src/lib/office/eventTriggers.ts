@@ -39,6 +39,7 @@ import {
   resolveOfficeQaDirective,
   resolveOfficeTextDirective,
 } from "@/lib/office/deskDirectives";
+import { isObservationalLifecycleFrame } from "@/lib/runtime/officeActivity";
 import { extractText, extractThinking } from "@/lib/text/message-extract";
 import { randomUUID } from "@/lib/uuid";
 
@@ -47,6 +48,7 @@ import { randomUUID } from "@/lib/uuid";
 // 2. Reconciliation rebuilds durable holds from current agent and transcript state.
 // The 3D scene only consumes the distilled result from `buildOfficeAnimationState()`.
 const WORKING_LATCH_MS = 5_000;
+const MAX_OBSERVED_WORKING_MS = 120_000;
 const GYM_WORKOUT_LATCH_MS = 60_000;
 const STREAM_ACTIVITY_LATCH_MS = 6_000;
 const THINKING_ACTIVITY_LATCH_MS = 6_000;
@@ -57,6 +59,7 @@ const TRANSIENT_BOOTH_RESTORE_MAX_AGE_MS = 2 * 60_000;
 type BooleanByAgentId = Record<string, boolean>;
 type NumberByAgentId = Record<string, number>;
 type StringByAgentId = Record<string, string>;
+type ObservedActivity = { agentId: string; until: number };
 export type OfficePhoneCallRequest = {
   key: string;
   callee: string;
@@ -95,6 +98,7 @@ export type OfficeAnimationTriggerState = {
   gymCooldownUntilByAgentId: NumberByAgentId;
   lastManualGymCommandKeyByAgentId: StringByAgentId;
   manualGymUntilByAgentId: NumberByAgentId;
+  observedWorkingByRunId: Record<string, ObservedActivity>;
   pendingStandupRequest: OfficeStandupTriggerRequest | null;
   phoneCallByAgentId: PhoneCallByAgentId;
   phoneCallDirectiveKeyByAgentId: StringByAgentId;
@@ -632,6 +636,11 @@ const pruneOfficeAnimationTriggerState = (
       activeAgentIds,
       nowMs,
     ),
+    observedWorkingByRunId: Object.fromEntries(
+      Object.entries(state.observedWorkingByRunId).filter(
+        ([, activity]) => activity.until > nowMs && activeAgentIds.has(activity.agentId),
+      ),
+    ),
     qaDirectiveKeyByAgentId: pruneStringMap(
       state.qaDirectiveKeyByAgentId,
       activeAgentIds,
@@ -904,6 +913,7 @@ export const createOfficeAnimationTriggerState =
     gymCooldownUntilByAgentId: emptyObject(),
     lastManualGymCommandKeyByAgentId: emptyObject(),
     manualGymUntilByAgentId: emptyObject(),
+    observedWorkingByRunId: emptyObject(),
     pendingStandupRequest: null,
     phoneCallByAgentId: emptyObject(),
     phoneCallDirectiveKeyByAgentId: emptyObject(),
@@ -1054,6 +1064,26 @@ const computeOfficeAnimationTriggerEvent = (params: {
       payload?.sessionKey,
     );
     if (!payload || !agentId) return next;
+    if (isObservationalLifecycleFrame(params.event)) {
+      const { runId, data } = payload;
+      if (!runId) return next;
+      const observed = next.observedWorkingByRunId;
+      if (data?.phase === "start") {
+        const leaseMs = typeof data.leaseMs === "number" && Number.isFinite(data.leaseMs)
+          ? Math.max(0, Math.min(data.leaseMs, MAX_OBSERVED_WORKING_MS))
+          : WORKING_LATCH_MS;
+        return {
+          ...next,
+          observedWorkingByRunId: { ...observed, [runId]: { agentId, until: nowMs + leaseMs } },
+        };
+      }
+      if ((data?.phase === "end" || data?.phase === "error") && observed[runId]?.agentId === agentId) {
+        const retained = { ...observed };
+        delete retained[runId];
+        return { ...next, observedWorkingByRunId: retained };
+      }
+      return next;
+    }
     if (payload.runId) {
       next = {
         ...next,
@@ -1437,6 +1467,11 @@ export const buildOfficeAnimationState = (params: {
   const streamingByAgentId: BooleanByAgentId = {};
   const textMessageByAgentId: TextMessageByAgentId = {};
   const thinkingByAgentId: BooleanByAgentId = {};
+  const workingUntilByAgentId = { ...params.state.workingUntilByAgentId };
+  for (const { agentId, until } of Object.values(params.state.observedWorkingByRunId)) {
+    if (until <= nowMs) continue;
+    workingUntilByAgentId[agentId] = Math.max(workingUntilByAgentId[agentId] ?? 0, until);
+  }
 
   for (const agent of params.agents) {
     const agentId = agent.agentId;
@@ -1494,6 +1529,6 @@ export const buildOfficeAnimationState = (params: {
     streamingByAgentId,
     textMessageByAgentId,
     thinkingByAgentId,
-    workingUntilByAgentId: params.state.workingUntilByAgentId,
+    workingUntilByAgentId,
   };
 };
