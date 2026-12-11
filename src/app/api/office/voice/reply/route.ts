@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       provider: body.provider,
       voiceId: body.voiceId,
       speed: body.speed,
-    });
+    }, request.signal);
     return new Response(response.body, {
       status: 200,
       headers: {

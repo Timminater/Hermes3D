@@ -27,7 +27,8 @@ const normalizeVoiceId = (value: string | null | undefined): string => {
 };
 
 const synthesizeWithElevenLabs = async (
-  request: VoiceReplySynthesisRequest
+  request: VoiceReplySynthesisRequest,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   // TODO: Create Hermes3D voice and text skill.
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
@@ -57,6 +58,7 @@ const synthesizeWithElevenLabs = async (
         },
       }),
       cache: "no-store",
+      signal,
     }
   );
   if (!response.ok) {
@@ -67,12 +69,13 @@ const synthesizeWithElevenLabs = async (
 };
 
 export const synthesizeVoiceReply = async (
-  request: VoiceReplySynthesisRequest
+  request: VoiceReplySynthesisRequest,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   const provider = request.provider ?? DEFAULT_VOICE_REPLY_PROVIDER;
   switch (provider) {
     case "elevenlabs":
-      return synthesizeWithElevenLabs(request);
+      return synthesizeWithElevenLabs(request, signal);
     default:
       throw new Error("Unsupported voice reply provider.");
   }

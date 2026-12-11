@@ -20,6 +20,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
+import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -3987,39 +3989,22 @@ export function RetroOffice3D({
     return 1400;
   }, [getBoothAudioContext]);
 
-  const playBoothVoice = useCallback(
-    async (text: string): Promise<void> => {
-      try {
-        const response = await fetch("/api/office/voice/reply", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            voiceId: voiceRepliesVoiceId ?? undefined,
-            speed: voiceRepliesSpeed ?? 1,
-          }),
-        });
-        if (!response.ok) return;
-        const blob = await response.blob();
-        const audioContext = await getBoothAudioContext();
-        if (!audioContext) return;
-        if (audioContext.state === "suspended") {
-          await audioContext.resume();
-        }
-        const arrayBuffer = await blob.arrayBuffer();
-        const decoded = await audioContext.decodeAudioData(
-          arrayBuffer.slice(0),
-        );
-        const source = audioContext.createBufferSource();
-        source.buffer = decoded;
-        source.connect(audioContext.destination);
-        source.start();
-      } catch (error) {
-        console.warn("Booth voice playback failed.", error);
-      }
-    },
-    [getBoothAudioContext, voiceRepliesSpeed, voiceRepliesVoiceId],
-  );
+  const [boothVoice] = useState(createBoothVoicePlayback);
+  const playBoothVoice = useEffectEvent((scenario: MockPhoneCallScenario) => {
+    if (!scenario.spokenText) return;
+    void boothVoice.play({
+      enabled: voiceRepliesLoaded && voiceRepliesEnabled && scenario.voiceAvailable,
+      request: {
+        text: scenario.spokenText,
+        voiceId: voiceRepliesVoiceId,
+        speed: voiceRepliesSpeed ?? 1,
+      },
+      getAudioContext: getBoothAudioContext,
+    });
+  });
+  useEffect(() => {
+    if (!voiceRepliesLoaded || !voiceRepliesEnabled) boothVoice.stop();
+  }, [boothVoice, voiceRepliesEnabled, voiceRepliesLoaded]);
 
   useEffect(() => {
     if (followAgentId && (activeGithubTerminalUid || githubReviewAgentId)) {
@@ -4582,9 +4567,7 @@ export function RetroOffice3D({
             stageTimer = window.setTimeout(() => {
               if (cancelled) return;
               setPhoneCallStep("speaking");
-              if (scenario.spokenText?.trim()) {
-                void playBoothVoice(scenario.spokenText);
-              }
+              playBoothVoice(scenario);
               onPhoneCallSpeakRef.current?.({
                 agentId: boothAgentId,
                 requestKey: `${boothAgentId}:${scenario.dialNumber}:${scenario.spokenText ?? ""}`,
@@ -4617,6 +4600,7 @@ export function RetroOffice3D({
     return () => {
       window.clearTimeout(initTimer);
       cancelled = true;
+      boothVoice.stop();
       if (digitTimer !== null) {
         window.clearInterval(digitTimer);
       }
@@ -4626,9 +4610,9 @@ export function RetroOffice3D({
     };
   }, [
     activePhoneCallFlowKey,
+    boothVoice,
     closeManualPhoneBoothView,
     phoneBoothImmersive,
-    playBoothVoice,
     playPhoneKeyTone,
     playPhoneRingTone,
   ]);
