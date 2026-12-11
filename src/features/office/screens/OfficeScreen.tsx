@@ -2910,6 +2910,7 @@ export function OfficeScreen({
     client,
     status,
     cronEnabled: runtimeSupportsCron,
+    nativeKanban: activeAdapterType === "hermes-agent" || selectedAdapterType === "hermes-agent",
     agents: state.agents,
     runLog,
     standup: standupController,

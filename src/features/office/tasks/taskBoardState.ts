@@ -1,3 +1,4 @@
+import { isKanbanManagedTaskId } from "@/lib/tasks/gateway";
 import {
   defaultTaskBoardPreference,
   type TaskBoardCard,
@@ -9,6 +10,7 @@ type TaskBoardAction =
   | { type: "hydrate"; preference: TaskBoardPreference }
   | { type: "upsert"; card: TaskBoardCard }
   | { type: "upsertMany"; cards: TaskBoardCard[] }
+  | { type: "replaceKanban"; cards: TaskBoardCard[] }
   | { type: "update"; cardId: string; patch: Partial<TaskBoardCard> }
   | { type: "move"; cardId: string; status: TaskBoardStatus }
   | { type: "remove"; cardId: string }
@@ -88,6 +90,15 @@ export const taskBoardReducer = (
     case "upsert": {
       const cards = upsertTaskBoardCard(state.cards, action.card);
       return cards === state.cards ? state : { ...state, cards };
+    }
+    case "replaceKanban": {
+      const cards = sortTaskBoardCards([
+        ...state.cards.filter((card) => !isKanbanManagedTaskId(card.id)),
+        ...action.cards,
+      ]);
+      if (sameCardList(state.cards, cards)) return state;
+      return { ...state, cards, selectedCardId: cards.some((card) => card.id === state.selectedCardId)
+        ? state.selectedCardId : null };
     }
     case "upsertMany": {
       let cards = state.cards;

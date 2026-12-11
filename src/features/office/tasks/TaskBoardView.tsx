@@ -673,7 +673,11 @@ export function TaskBoardView({
 
               <button
                 type="button"
-                onClick={() => onDeleteCard(selectedCard.id)}
+                onClick={() => {
+                  if (selectedCard.id.startsWith("kanban:") &&
+                    !window.confirm(`Permanently delete “${selectedCard.title}” from Hermes Kanban?`)) return;
+                  onDeleteCard(selectedCard.id);
+                }}
                 className="inline-flex items-center gap-2 rounded border border-rose-500/25 bg-rose-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-100 transition-colors hover:border-rose-400/50 hover:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />

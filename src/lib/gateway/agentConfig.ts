@@ -382,6 +382,11 @@ export const createGatewayAgent = async (params: {
     throw new Error("Agent name is required.");
   }
 
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    const result = await params.client.call<{ agentId: string; name: string; workspace: string }>("agents.create", { name: trimmed });
+    if (!result?.agentId || !result.workspace) throw new Error("Hermes did not confirm profile creation.");
+    return { id: result.agentId, name: result.name, workspace: result.workspace };
+  }
   const snapshot = await params.client.call<GatewayConfigSnapshot>("config.get", {});
   const configPath = typeof snapshot.path === "string" ? snapshot.path.trim() : "";
   if (!configPath) {

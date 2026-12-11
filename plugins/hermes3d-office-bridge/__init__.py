@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import atexit
 import logging
+import threading
 import time
 from typing import Any, Optional
 from urllib.parse import quote
+from uuid import uuid4
 
 from .publisher import OfficePublisher
 
@@ -41,6 +43,12 @@ DEFAULT_CHANNEL = "hermes3d"
 MAX_TEXT_CHARS = 2_000
 
 _publisher: Optional[OfficePublisher] = None
+_activity_lock = threading.Lock()
+_active_turns: dict[tuple[str, str], tuple[str, float]] = {}
+_activity_stop = threading.Event()
+_MAX_ACTIVE_TURNS = 128
+_ACTIVITY_TTL_S = 20 * 60
+
 
 
 def build_turn_frame(
@@ -156,23 +164,80 @@ def _resolve_profile() -> str:
         return ""
 
 
+def _publish_activity(profile: str, session_id: str, run_id: str, phase: str) -> None:
+    if _publisher is None:
+        return
+    _publisher.publish({
+        "v": FRAME_VERSION,
+        "kind": "agent.activity",
+        "profile": profile,
+        "sessionId": session_id,
+        "runId": run_id,
+        "phase": phase,
+        "atMs": int(time.time() * 1000),
+    })
+
+
+def _repeat_activity() -> None:
+    while not _activity_stop.wait(20):
+        try:
+            with _activity_lock:
+                now = time.monotonic()
+                for key, (run_id, started) in list(_active_turns.items()):
+                    if now - started > _ACTIVITY_TTL_S:
+                        del _active_turns[key]
+                        _publish_activity(*key, run_id, "end")
+                    else:
+                        _publish_activity(*key, run_id, "start")
+        except Exception as exc:
+            _log.debug("hermes3d-office-bridge: activity heartbeat skipped: %s", exc)
+
+
+def _handle_pre_llm_call(**kwargs: Any) -> None:
+    try:
+        key = (_resolve_profile(), str(kwargs.get("session_id") or ""))
+        if not all(key):
+            return
+        with _activity_lock:
+            if key in _active_turns or len(_active_turns) >= _MAX_ACTIVE_TURNS:
+                return
+            run_id = str(kwargs.get("run_id") or uuid4().hex)
+            _active_turns[key] = (run_id, time.monotonic())
+            _publish_activity(*key, run_id, "start")
+    except Exception as exc:
+        _log.debug("hermes3d-office-bridge: activity start skipped: %s", exc)
+
+
+def _end_activity(profile: str, session_id: str) -> None:
+    try:
+        with _activity_lock:
+            active = _active_turns.pop((profile, session_id), None)
+            if active:
+                _publish_activity(profile, session_id, active[0], "end")
+    except Exception as exc:
+        _log.debug("hermes3d-office-bridge: activity end skipped: %s", exc)
+
+
+def _handle_session_end(**kwargs: Any) -> None:
+    _end_activity(_resolve_profile(), str(kwargs.get("session_id") or ""))
+
+
 def _handle_post_llm_call(**kwargs: Any) -> None:
     if _publisher is None:
         return
+    profile = _resolve_profile()
+    session_id = str(kwargs.get("session_id") or "")
     try:
         text = str(kwargs.get("assistant_response") or "").strip()
-        if not text:
-            return
-        frame = build_turn_frame(
-            profile=_resolve_profile(),
-            text=text,
-            session_id=str(kwargs.get("session_id") or ""),
-            platform=str(kwargs.get("platform") or ""),
-        )
-        _publisher.publish(frame)
+        if text:
+            _publisher.publish(build_turn_frame(
+                profile=profile, text=text, session_id=session_id,
+                platform=str(kwargs.get("platform") or ""),
+            ))
     except Exception as exc:
-        # An office that cannot draw is never a reason to disturb a turn.
         _log.debug("hermes3d-office-bridge: publish skipped: %s", exc)
+    finally:
+        _end_activity(profile, session_id)
 
 
 def register(ctx: Any) -> None:
@@ -205,4 +270,8 @@ def register(ctx: Any) -> None:
     # before a background send completes. Give the queue a bounded chance to
     # drain so those turns reach the office too, not just long-lived backends.
     atexit.register(_publisher.flush)
+    atexit.register(_activity_stop.set)
+    threading.Thread(target=_repeat_activity, daemon=True, name="hermes3d-activity").start()
+    ctx.register_hook("pre_llm_call", _handle_pre_llm_call)
     ctx.register_hook("post_llm_call", _handle_post_llm_call)
+    ctx.register_hook("on_session_end", _handle_session_end)

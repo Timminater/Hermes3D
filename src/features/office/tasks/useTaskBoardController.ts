@@ -43,6 +43,8 @@ import {
 } from "@/lib/studio/settings";
 import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
 import {
+  createGatewayTask,
+  deleteGatewayTask,
   isKanbanManagedTaskId,
   isUnsupportedTaskGatewayError,
   listGatewayTasks,
@@ -772,12 +774,16 @@ const buildActiveRunOptions = (runs: RunRecord[]) =>
       ).toLocaleTimeString()}`,
     }));
 
+export const isInferredGatewayDuplicateCandidate = (card: TaskBoardCard): boolean =>
+  !card.isArchived && card.source === "hermes_event" && !isKanbanManagedTaskId(card.id);
+
 export const useTaskBoardController = ({
   gatewayUrl,
   settingsCoordinator,
   client,
   status,
   cronEnabled = true,
+  nativeKanban = false,
   agents,
   runLog,
   standup,
@@ -787,6 +793,7 @@ export const useTaskBoardController = ({
   client: GatewayClient;
   status: GatewayStatus;
   cronEnabled?: boolean;
+  nativeKanban?: boolean;
   agents: AgentState[];
   runLog: RunRecord[];
   standup: OfficeStandupController;
@@ -797,6 +804,9 @@ export const useTaskBoardController = ({
   );
   const stateRef = useRef(state);
   const hydratedRef = useRef(false);
+  const nativeBoardRef = useRef<{ gatewayUrl: string; board: string } | null>(null);
+  const nativeRevisionRef = useRef(0);
+  const nativeCreateBusyRef = useRef(false);
   const recoveredAgentRequestKeyRef = useRef<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [cronJobs, setCronJobs] = useState<CronJobSummary[]>([]);
@@ -1039,22 +1049,33 @@ export const useTaskBoardController = ({
 
   const refreshRemoteTasks = useCallback(async () => {
     if (status !== "connected") {
+      nativeBoardRef.current = null;
+      nativeRevisionRef.current += 1;
       setGatewayTasksLoading(false);
       setGatewayTasksError(null);
       return;
     }
     setGatewayTasksLoading(true);
     setGatewayTasksError(null);
+    const revision = nativeRevisionRef.current;
     try {
       const result = await listGatewayTasks(client, { includeArchived: true });
+      if (revision !== nativeRevisionRef.current) return;
       setGatewayTasksSupported("supported");
-      for (const task of result.tasks) {
-        applyGatewayTaskRecord(task);
+      if (nativeKanban) {
+        if (!result.board || !Array.isArray(result.tasks)) throw new Error("Hermes did not confirm the active Kanban board.");
+        nativeBoardRef.current = { gatewayUrl, board: result.board };
+        const existing = new Map(stateRef.current.cards.map((card) => [card.id, card]));
+        const cards = result.tasks.map((task) => buildCardFromGatewayTask(task, existing.get(task.id) ?? null));
+        dispatch({ type: "replaceKanban", cards });
+        cards.forEach(archiveMatchingInferredCards);
+      } else {
+        for (const task of result.tasks) applyGatewayTaskRecord(task);
       }
     } catch (error) {
       if (isUnsupportedTaskGatewayError(error)) {
         setGatewayTasksSupported("unsupported");
-        setGatewayTasksError(null);
+        setGatewayTasksError(nativeKanban ? "The native Hermes Kanban board is unavailable." : null);
         return;
       }
       setGatewayTasksError(
@@ -1065,7 +1086,7 @@ export const useTaskBoardController = ({
     } finally {
       setGatewayTasksLoading(false);
     }
-  }, [applyGatewayTaskRecord, client, status]);
+  }, [applyGatewayTaskRecord, archiveMatchingInferredCards, client, gatewayUrl, nativeKanban, status]);
 
   useEffect(() => {
     void refreshCronJobs();
@@ -1168,11 +1189,39 @@ export const useTaskBoardController = ({
 
   const createManualCard = useCallback(
     async (input?: Partial<TaskBoardCard>) => {
+      const title = input?.title?.trim() || "New task";
+      const description = input?.description ?? "";
+      const taskStatus = input?.status ?? "inbox";
+      if (nativeKanban) {
+        if (nativeCreateBusyRef.current) return null;
+        const target = nativeBoardRef.current;
+        if (status !== "connected" || target?.gatewayUrl !== gatewayUrl ||
+            !client.getLastHello()?.features?.methods?.includes("tasks.create")) {
+          setGatewayTasksError("Connect to a Hermes backend with native Kanban before creating a task.");
+          return null;
+        }
+        nativeCreateBusyRef.current = true;
+        nativeRevisionRef.current += 1;
+        setGatewayTasksError(null);
+        try {
+          const task = await createGatewayTask(client, { title, description, status: taskStatus,
+            assignedAgentId: input?.assignedAgentId ?? null }, target.board);
+          const card = applyGatewayTaskRecord(task);
+          dispatch({ type: "select", cardId: card.id });
+          return card;
+        } catch (error) {
+          setGatewayTasksError(error instanceof Error ? error.message : "Unable to create the Hermes Kanban task.");
+          return null;
+        } finally {
+          nativeRevisionRef.current += 1;
+          nativeCreateBusyRef.current = false;
+        }
+      }
       const card = makeCard({
         id: `manual:${randomUUID()}`,
-        title: input?.title?.trim() || "New task",
-        description: input?.description ?? "",
-        status: input?.status ?? "inbox",
+        title,
+        description,
+        status: taskStatus,
         source: "hermes3d_manual",
         assignedAgentId: input?.assignedAgentId ?? null,
         playbookJobId: input?.playbookJobId ?? null,
@@ -1201,7 +1250,7 @@ export const useTaskBoardController = ({
         return card;
       }
     },
-    [applySharedTaskRecord],
+    [applyGatewayTaskRecord, applySharedTaskRecord, client, gatewayUrl, nativeKanban, status],
   );
 
   // Kanban cards live on the hermes backend; writing them to the shared file
@@ -1324,11 +1373,25 @@ export const useTaskBoardController = ({
         });
         return;
       }
-      dispatch({ type: "update", cardId, patch: { isArchived: true } });
       if (isKanbanManagedTaskId(cardId)) {
-        await persistKanbanCardPatch(cardId, { archived: true }, existing);
+        if (status !== "connected" || !client.getLastHello()?.features?.methods?.includes("tasks.delete")) {
+          setGatewayTasksError("This Hermes connection cannot delete native Kanban tasks.");
+          return;
+        }
+        nativeRevisionRef.current += 1;
+        setGatewayTasksError(null);
+        try {
+          const result = await deleteGatewayTask(client, cardId);
+          if (result?.ok !== true || result.removed !== true) throw new Error("Hermes did not confirm the task deletion.");
+          dispatch({ type: "remove", cardId });
+        } catch (error) {
+          setGatewayTasksError(error instanceof Error ? error.message : "Unable to delete the Hermes Kanban task.");
+        } finally {
+          nativeRevisionRef.current += 1;
+        }
         return;
       }
+      dispatch({ type: "update", cardId, patch: { isArchived: true } });
       try {
         const archived = await archiveSharedTaskRecord(cardId);
         applySharedTaskRecord(archived);
@@ -1341,7 +1404,7 @@ export const useTaskBoardController = ({
         );
       }
     },
-    [applySharedTaskRecord, persistKanbanCardPatch],
+    [applySharedTaskRecord, client, status],
   );
 
   const lastDedupeSnapshotRef = useRef<string | null>(null);
@@ -1354,7 +1417,7 @@ export const useTaskBoardController = ({
     // effect re-runs → "Maximum update depth exceeded" in dev mode.
     const snapshot = JSON.stringify(
       stateRef.current.cards
-        .filter((card) => !card.isArchived && card.source === "hermes_event")
+        .filter(isInferredGatewayDuplicateCandidate)
         .map((card) => ({
           id: card.id,
           title: card.title,
@@ -1366,7 +1429,7 @@ export const useTaskBoardController = ({
     lastDedupeSnapshotRef.current = snapshot;
     const grouped = new Map<string, TaskBoardCard[]>();
     for (const card of stateRef.current.cards) {
-      if (card.isArchived || card.source !== "hermes_event") continue;
+      if (!isInferredGatewayDuplicateCandidate(card)) continue;
       const titleKey = normalizeTaskRequestText(card.title).toLowerCase();
       if (!titleKey) continue;
       const groupKey = `${card.assignedAgentId ?? "-"}:${card.externalThreadId ?? "-"}:${titleKey}`;

@@ -20,13 +20,14 @@ const { createApprovalRouter } = require("./approvals");
 
 const { HermesAgentJsonRpcClient, redactUrl } = require("./jsonrpc-client");
 const { createOfficeSpeechSubscriber } = require("./office-speech");
-const {
-  KANBAN_TASK_ID_PREFIX,
-  toHermes3dKanbanTaskRecord,
-  toHermes3dKanbanTasks,
-  toKanbanPatchBody,
-  kanbanRequest,
-} = require("./kanban");
+const { kanbanRequest } = require("./kanban");
+const { HermesHttpError, requestHermesJson } = require("./http");
+const { subscribeKanbanActivity, resolveKanbanActivityIntervalMs } = require("./kanban-activity");
+const { createNativeTasks } = require("./native-tasks");
+const { createNativeCron } = require("./native-cron");
+const { createCronReceipts } = require("./cron-receipts");
+const { createHermesProfileApi, profileRows } = require("./profile-api");
+const { backendIdentity, UncertainHermesWrite } = require("./replay");
 
 /** Mirrors the numeric WebSocket readyState constants the proxy compares against. */
 const CONNECTING = 0;
@@ -91,7 +92,14 @@ const DURATION_UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
  * The string is a 5-field cron expression, a duration such as "30m", or an ISO
  * timestamp for a one-shot job.
  */
-const toHermes3dSchedule = (raw) => {
+const toHermes3dSchedule = (raw, timezone) => {
+  if (raw?.kind === "once" && parseTimestampMs(raw.run_at) !== undefined) return { kind: "at", at: raw.run_at };
+  if (raw?.kind === "interval" && Number.isFinite(raw.minutes) && raw.minutes > 0) {
+    return { kind: "every", everyMs: raw.minutes * 60_000 };
+  }
+  if (raw?.kind === "cron" && asString(raw.expr)) {
+    return { kind: "cron", expr: raw.expr, ...(timezone ? { tz: timezone } : {}) };
+  }
   const value = asString(raw);
   if (!value) return { kind: "cron", expr: "" };
 
@@ -128,9 +136,9 @@ const toHermes3dCronJobs = (jobs, agentId = AGENT_ID) => {
       const nextRunAtMs = parseTimestampMs(job.next_run_at);
       const lastRunAtMs = parseTimestampMs(job.last_run_at);
       const lastStatus = asString(job.last_status).toLowerCase();
-      const lastError = asString(job.last_fire_error) || asString(job.last_delivery_error);
+      const lastError = asString(job.last_error) || asString(job.last_fire_error) || asString(job.last_delivery_error);
       const message =
-        asString(job.prompt_preview) || asString(job.name) || "Scheduled job";
+        asString(job.prompt) || asString(job.prompt_preview) || asString(job.name) || "Scheduled job";
 
       return {
         id: asString(job.job_id) || asString(job.id),
@@ -138,11 +146,12 @@ const toHermes3dCronJobs = (jobs, agentId = AGENT_ID) => {
         agentId,
         description: asString(job.prompt_preview) || undefined,
         enabled: job.enabled !== false,
-        updatedAtMs: lastRunAtMs ?? nextRunAtMs ?? Date.now(),
-        schedule: toHermes3dSchedule(job.schedule),
+        updatedAtMs: parseTimestampMs(job.updated_at) ?? lastRunAtMs ?? parseTimestampMs(job.created_at) ?? nextRunAtMs ?? 0,
+        schedule: toHermes3dSchedule(job.schedule, job.timezone),
         sessionTarget: "isolated",
         wakeMode: "next-heartbeat",
-        payload: { kind: "agentTurn", message },
+        payload: { kind: "agentTurn", message, ...(job.model ? { model: job.model } : {}) },
+        deleteAfterRun: job.repeat?.times === 1,
         state: {
           ...(nextRunAtMs !== undefined ? { nextRunAtMs } : {}),
           ...(lastRunAtMs !== undefined ? { lastRunAtMs } : {}),
@@ -152,7 +161,7 @@ const toHermes3dCronJobs = (jobs, agentId = AGENT_ID) => {
           ...(CRON_STATUSES.has(lastStatus) ? { lastStatus } : {}),
           ...(lastError ? { lastError } : {}),
         },
-        delivery: { mode: asString(job.deliver) && job.deliver !== "none" ? "announce" : "none" },
+        delivery: { mode: asString(job.deliver) && !["none", "local"].includes(job.deliver) ? "announce" : "none" },
       };
     })
     .filter((job) => job.id);
@@ -221,6 +230,8 @@ function createHermesAgentUpstream(options) {
     url,
     token,
     handshakeTimeoutMs,
+    kanbanActivityIntervalMs = resolveKanbanActivityIntervalMs(),
+    cronStateDir,
     log = () => {},
     logError = () => {},
   } = options || {};
@@ -261,6 +272,25 @@ function createHermesAgentUpstream(options) {
    */
   let agentRoster = [fallbackAgent()];
   let defaultAgentId = AGENT_ID;
+  let rosterKnown = false;
+  let stopKanbanActivity;
+  const observedOfficeRuns = new Map();
+  let remoteCapabilities = new Set();
+  const requireAgent = (agentId) => {
+    const agent = agentRoster.find((entry) => entry.id === agentId);
+    if (!rosterKnown || !agent) throw new Error("Unknown Hermes profile.");
+    return agent;
+  };
+  const apiOptions = () => ({ wsUrl: url, token, useLoopbackHost: client.usedLoopbackHost });
+  const profileApi = createHermesProfileApi((path, options) => requestHermesJson({
+    ...apiOptions(), path, ...options,
+  }));
+  const kanban = (path, options) => kanbanRequest({ ...apiOptions(), path, ...options });
+  const tasks = createNativeTasks(kanban, backendIdentity(url, token));
+  const cron = createNativeCron({
+    api: profileApi, roster: () => agentRoster, requireAgent,
+    receipts: createCronReceipts(url, cronStateDir), mapJobs: toHermes3dCronJobs,
+  });
   let canonicalSessions = false;
   let canMutateModel = false;
   /** Optional feed of turns driven from other clients; see ./office-speech.js. */
@@ -693,21 +723,67 @@ function createHermesAgentUpstream(options) {
 
   // --- method dispatch ------------------------------------------------------
 
-  /** Load the fleet once per connection; a backend without profiles keeps one agent. */
+  const applyProfileRoster = (profiles) => {
+    const mapped = toHermes3dAgents(profiles);
+    if (!mapped.length) throw new Error("Hermes returned no profiles.");
+    agentRoster = mapped;
+    defaultAgentId = resolveDefaultAgentId(mapped);
+    rosterKnown = true;
+  };
+
   const loadAgentRoster = async () => {
     try {
-      const result = await client.request("profiles.list", {}, SESSION_RPC_TIMEOUT_MS);
-      const mapped = toHermes3dAgents(result?.profiles);
-      if (mapped.length > 0) {
-        agentRoster = mapped;
-        defaultAgentId = resolveDefaultAgentId(mapped);
-        log(`[hermes-agent] ${mapped.length} profile(s) mapped to agents: ${mapped.map((a) => a.id).join(", ")}`);
-        return;
-      }
-      log("[hermes-agent] profiles.list returned nothing; using a single agent");
-    } catch (err) {
-      log(`[hermes-agent] profiles.list unavailable (${errorMessage(err)}); using a single agent`);
+      const result = await client.request("profiles.list", {}, 4_000);
+      applyProfileRoster(profileRows(result));
+    } catch {
+      try { applyProfileRoster(await profileApi.listProfiles()); }
+      catch { log("[hermes-agent] profile discovery unavailable; using one chat desk."); }
     }
+  };
+
+  const discoverCapabilities = async () => {
+    const optional = async (load, methods) => {
+      try { return await load() ? methods : []; }
+      catch { return []; }
+    };
+    const agent = agentRoster.find((entry) => entry.id === defaultAgentId);
+    return new Set((await Promise.all([
+      optional(tasks.detect, ["tasks.list", "tasks.create", "tasks.update", "tasks.delete"]),
+      ...(rosterKnown ? [
+        optional(() => profileApi.listProfiles(), ["agents.create", "agents.delete"]),
+        optional(() => profileApi.fileCapabilities(agent), ["agents.files.get", "agents.files.list", "agents.files.set"]),
+        optional(() => profileApi.skillStatus(agent), ["skills.status", "skills.update"]),
+        optional(() => cron.listForAgent(agent), ["cron.list", "cron.add", "cron.update", "cron.remove", "cron.pause", "cron.resume", "cron.run"]),
+      ] : []),
+    ])).flat());
+  };
+
+  const emitObservedActivity = (agentId, runId, source, phase, leaseMs, title) => {
+    emitEvent("agent", {
+      runId, sessionKey: `agent:${agentId}:${runId}`, stream: "lifecycle",
+      data: { phase, source, leaseMs, ...(title ? { text: title } : {}) },
+    });
+  };
+
+  const startKanbanActivity = () => {
+    if (closed || stopKanbanActivity || !remoteCapabilities.has("tasks.list")) return;
+    let previous = new Map();
+    stopKanbanActivity = subscribeKanbanActivity({
+      backend: backendIdentity(url, token), request: kanban, intervalMs: kanbanActivityIntervalMs, log,
+      onSnapshot(snapshot) {
+        const next = new Map(snapshot.filter((run) => agentRoster.some((agent) => agent.id === run.profile))
+          .map((run) => [run.key, run]));
+        for (const [runId, run] of previous) {
+          if (!next.has(runId) || next.get(runId).profile !== run.profile) {
+            emitObservedActivity(run.profile, runId, "kanban-activity", "end", 0);
+          }
+        }
+        for (const [runId, run] of next) {
+          emitObservedActivity(run.profile, runId, "kanban-activity", "start", 90_000, run.title);
+        }
+        previous = next;
+      },
+    });
   };
 
   /**
@@ -721,6 +797,16 @@ function createHermesAgentUpstream(options) {
     const agent = agentRoster.find((a) => a.id === turn.profile);
     if (!agent) {
       log(`[office-speech] no agent for profile "${turn.profile}"; turn ignored`);
+      return;
+    }
+    if (turn.kind === "agent.activity") {
+      const runId = `office:${encodeURIComponent(agent.id)}:${encodeURIComponent(turn.runId || turn.sessionId)}`;
+      const previous = observedOfficeRuns.get(runId);
+      if (previous && (previous.atMs >= turn.atMs || (turn.runId && previous.phase !== "start"))) return;
+      observedOfficeRuns.delete(runId);
+      observedOfficeRuns.set(runId, { atMs: turn.atMs, phase: turn.phase });
+      if (observedOfficeRuns.size > 256) observedOfficeRuns.delete(observedOfficeRuns.keys().next().value);
+      emitObservedActivity(agent.id, runId, "office-activity", turn.phase, 90_000);
       return;
     }
     emitEvent("office.speech", {
@@ -747,7 +833,9 @@ function createHermesAgentUpstream(options) {
     // Legacy dispatch needs this registration before it sends interactive requests.
     await client.request("client.capabilities", { server_requests: true }, 5_000).catch(() => {});
     // Only worth subscribing once the roster exists to map turns onto.
-    startOfficeSpeech();
+    remoteCapabilities = await discoverCapabilities();
+    if (!closed) startOfficeSpeech();
+    startKanbanActivity();
     const agents = agentRoster.map((a) => ({
       agentId: a.id,
       name: a.name,
@@ -760,11 +848,10 @@ function createHermesAgentUpstream(options) {
       // report what the backend actually is — hermes-agent capabilities
       // (native kanban, profile fleet) hang off this detection.
       adapterType: "hermes-agent",
+      nativeOperationScope: backendIdentity(url, ""),
       features: {
         methods: [
           "agents.list",
-          "agents.files.get",
-          "agents.files.set",
           "sessions.list",
           "sessions.preview",
           ...(canMutateModel ? ["sessions.patch"] : []),
@@ -775,17 +862,12 @@ function createHermesAgentUpstream(options) {
           "agent.wait",
           "status",
           "config.get",
-          "config.set",
-          "config.patch",
           "exec.approval.resolve",
           "wake",
-          "skills.status",
           "models.list",
-          "tasks.list",
-          "tasks.update",
-          "cron.list",
+          ...remoteCapabilities,
         ],
-        events: ["chat", "agent", "presence", "heartbeat", "cron", "exec.approval.requested", "exec.approval.resolved"],
+        events: ["chat", "agent", "presence", "office.speech", "exec.approval.requested", "exec.approval.resolved"],
       },
       snapshot: {
         health: { agents, defaultAgentId },
@@ -813,11 +895,31 @@ function createHermesAgentUpstream(options) {
           })),
         });
 
-      case "agents.files.get":
-        return resOk(id, { file: { missing: true } });
+      case "agents.create": {
+        const agentId = await profileApi.createProfile(p.name);
+        applyProfileRoster(await profileApi.listProfiles());
+        const agent = requireAgent(agentId);
+        return resOk(id, { agentId, name: agent.name, workspace: agent.workspace });
+      }
+
+      case "agents.delete": {
+        const agent = requireAgent(p.agentId);
+        await profileApi.deleteProfile(agent);
+        applyProfileRoster(await profileApi.listProfiles());
+        if (agentRoster.some((entry) => entry.id === agent.id)) throw new Error("Hermes profile deletion was not verified.");
+        return resOk(id, { ok: true, removed: true });
+      }
+
+      case "agents.files.list":
+        return resOk(id, await profileApi.listFiles(requireAgent(p.agentId)));
+
+      case "agents.files.get": {
+        const agent = requireAgent(p.agentId);
+        return resOk(id, { workspace: agent.workspace, file: await profileApi.readFile(agent, p.name) });
+      }
 
       case "agents.files.set":
-        return resOk(id, {});
+        return resOk(id, await profileApi.writeFile(requireAgent(p.agentId), p.name, p.content));
 
       case "config.get":
         return resOk(id, {
@@ -826,10 +928,6 @@ function createHermesAgentUpstream(options) {
           exists: true,
           path: "",
         });
-
-      case "config.patch":
-      case "config.set":
-        return resOk(id, { hash: "hermes-agent" });
 
       case "sessions.list": {
         const selected = asString(p.agentId);
@@ -1141,91 +1239,44 @@ function createHermesAgentUpstream(options) {
         return resOk(id, { models: normalizeModelCatalog(result) });
       }
 
-      case "skills.status": {
-        try {
-          const result = await client.request("skills.manage", { action: "list" });
-          const skills = Array.isArray(result?.skills) ? result.skills : [];
-          return resOk(id, { skills });
-        } catch {
-          return resOk(id, { skills: [] });
-        }
-      }
+      case "skills.status":
+        return resOk(id, await profileApi.skillStatus(requireAgent(p.agentId)));
 
-      case "cron.list": {
-        try {
-          // cron.manage reads the launch profile's scheduler, so the jobs
-          // belong to whichever agent that profile maps to.
-          const result = await client.request("cron.manage", { action: "list" });
-          return resOk(id, { jobs: toHermes3dCronJobs(result?.jobs, defaultAgentId) });
-        } catch (err) {
-          log(`[hermes-agent] cron.manage failed: ${errorMessage(err)}`);
-          return resOk(id, { jobs: [] });
-        }
-      }
+      case "skills.update":
+        return resOk(id, await profileApi.updateSkill(requireAgent(p.agentId), p));
+
+      case "cron.list":
+        return resOk(id, await cron.list(p));
+
+      case "cron.add":
+      case "cron.update":
+      case "cron.pause":
+      case "cron.resume":
+      case "cron.remove":
+      case "cron.run":
+        return resOk(id, await cron.mutate(method.slice("cron.".length), p));
 
       case "exec.approval.resolve": {
         const result = await approvals.resolve(p.id, p.decision);
         return result.ok ? resOk(id, { ok: true }) : resErr(id, result.code, result.message);
       }
 
-      // Kanban is built into hermes-agent — the board rides the same origin
-      // and session token as the JSON-RPC gateway, so the office task board
-      // reflects the real `hermes kanban` board with nothing to install.
-      case "tasks.list": {
-        try {
-          const includeArchived = p.includeArchived === false ? "false" : "true";
-          const board = await kanbanRequest({
-            wsUrl: url,
-            token,
-            useLoopbackHost: client.usedLoopbackHost,
-            method: "GET",
-            path: `/board?include_archived=${includeArchived}`,
-          });
-          return resOk(id, { tasks: toHermes3dKanbanTasks(board) });
-        } catch (err) {
-          // A hidden/disabled kanban plugin or older backend is not an error
-          // state for the office — the board just has no hermes tasks.
-          log(`[hermes-agent] kanban board unavailable: ${errorMessage(err)}`);
-          return resOk(id, { tasks: [] });
-        }
-      }
+      case "tasks.list":
+        if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban is unavailable.");
+        return resOk(id, await tasks.list(p));
 
-      case "tasks.update": {
-        const rawId = asString(p.id);
-        if (!rawId.startsWith(KANBAN_TASK_ID_PREFIX)) {
-          return resErr(
-            id,
-            "hermes_agent.tasks_update_unsupported",
-            "Only Hermes kanban tasks can be updated on this backend.",
-          );
-        }
-        const taskId = rawId.slice(KANBAN_TASK_ID_PREFIX.length);
-        try {
-          const result = await kanbanRequest({
-            wsUrl: url,
-            token,
-            useLoopbackHost: client.usedLoopbackHost,
-            method: "PATCH",
-            path: `/tasks/${encodeURIComponent(taskId)}`,
-            body: toKanbanPatchBody(p),
-          });
-          const record = toHermes3dKanbanTaskRecord(result?.task);
-          if (!record) {
-            return resErr(
-              id,
-              "hermes_agent.tasks_update_failed",
-              "hermes-agent did not return the updated task.",
-            );
-          }
-          return resOk(id, record);
-        } catch (err) {
-          return resErr(id, "hermes_agent.tasks_update_failed", errorMessage(err));
-        }
-      }
+      case "tasks.create":
+        if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban creation is unavailable.");
+        return resOk(id, await tasks.create(p));
+
+      case "tasks.update":
+        return resOk(id, await tasks.update(p));
+
+      case "tasks.delete":
+        return resOk(id, await tasks.remove(p.id));
 
       default:
-        log(`[hermes-agent] unhandled method: ${method}`);
-        return resOk(id, {});
+        return resErr(id, "METHOD_NOT_FOUND", `Native Hermes does not support ${method}.`);
     }
   };
 
@@ -1251,12 +1302,17 @@ function createHermesAgentUpstream(options) {
     }
 
     handleMethod(method, params, id).then(respond, (err) => {
-      logError(`[hermes-agent] method "${method}" failed.`, err);
-      respond(resErr(id, "hermes_agent.request_failed", errorMessage(err)));
+      const code = err instanceof UncertainHermesWrite ? "hermes_agent.write_uncertain" :
+        err instanceof HermesHttpError && [404, 405, 501].includes(err.status) ? "hermes_agent.resource_unavailable" :
+          "hermes_agent.request_failed";
+      if (code === "hermes_agent.request_failed") logError(`[hermes-agent] method "${method}" failed.`);
+      respond(resErr(id, code, errorMessage(err)));
     });
   };
 
   const stopOfficeSpeech = () => {
+    stopKanbanActivity?.();
+    stopKanbanActivity = null;
     officeSpeech?.close();
     officeSpeech = null;
   };

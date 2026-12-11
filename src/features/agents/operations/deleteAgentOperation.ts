@@ -88,6 +88,11 @@ export const deleteAgentViaStudio = async (params: {
   fetchJson?: FetchJson;
   logError?: (message: string, error: unknown) => void;
 }): Promise<DeleteAgentTransactionResult> => {
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    const result = await deleteGatewayAgent(params);
+    if (!result.removed) throw new Error("Hermes did not confirm profile deletion.");
+    return { trashed: EMPTY_TRASH_RESULT, restored: null };
+  }
   const fetchJson = params.fetchJson ?? defaultFetchJson;
   const logError = params.logError ?? ((message, error) => console.error(message, error));
 

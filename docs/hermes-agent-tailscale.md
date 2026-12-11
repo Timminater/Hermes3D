@@ -238,3 +238,39 @@ tunnel, which is the configuration token auth needs.
   loopback, and Tailscale Serve publishes only inside your tailnet.
 - Anyone on your tailnet who learns the token can reach the backend. Use
   Tailscale ACLs if your tailnet has members who should not have access.
+
+## Native Kanban, cron and profile files
+
+Hermes Agent owns the profile roster, Kanban cards, cron jobs and skills. Hermes3D uses the same native origin for JSON-RPC and the REST calls below. The REST client sends the configured session credential in the `X-Hermes-Session-Token` header. The standalone adapter and demo use their own data and cannot edit files on this backend.
+
+### Kanban and worker activity
+
+Enable the native Hermes Kanban dashboard plugin. Studio pins the native current board for each connection. Task IDs include the board, so updates and deletion keep their board even if Hermes switches its current board. Reconnect to load a different current board. New cards enter triage unless explicitly scheduled for dispatch. Delete Task asks for confirmation because native deletion also removes associated board records. Native errors remain visible in Kanban.
+
+The bridge shares a read-only worker watcher among tabs with the same authenticated backend. The default interval is 15 seconds. Set `HERMES3D_KANBAN_ACTIVITY_INTERVAL_MS=0` on Studio to disable it. Other values are limited to 2–60 seconds. Each poll scans up to 12 running boards and 256 workers per board. A worker feed outage preserves the last observation until the lease expires. The separate office bridge plugin relays external activity on its own lifecycle stream and also gives busy observations a bounded lease.
+
+Hermes3D sends a stable operation ID to native Kanban and retains unresolved IDs in the browser, including the original board. The Node bridge coalesces concurrent retries within a process. It also checks native board rows for the operation ID, including archived rows, before retrying. This relies on a native Kanban release that persists and returns `idempotency_key`. Changing the backend origin, removing a card or deleting browser state can end the ability to match earlier attempts.
+
+### Cron
+
+The native bridge reads each requested profile through `/api/cron/jobs?profile=…`. It verifies ownership by canonical job ID before mutation and rejects ambiguous IDs and incomplete ownership checks. A same-ID job copied between profiles is ambiguous for the native REST mutation surface. Resolve the duplicate in Hermes before editing or running that ID here. The bridge checks the backend response and reads the selected profile again to confirm the mutation. The upstream REST API lacks an atomic cross-profile ownership precondition, so do not simultaneously migrate or restore its cron stores while acting on those jobs in Studio.
+
+Cron supports isolated agent prompts, absolute run times, whole-minute intervals and cron expressions. Daily wall-clock schedules use an IANA timezone. The bridge rejects a schedule anchored to multi-day intervals and cron jobs targeting an existing chat. With no delivery target, the result stays in Hermes native cron output. Start the intended profile's Hermes scheduler to execute its schedule. Run Now calls the real native trigger and can take up to 120 seconds.
+
+The native cron API has no client operation ID. Before sending a create or run request, Studio durably reserves the browser's ID in `$HERMES_STATE_DIR/hermes3d/native-cron-receipts` using a private receipt file. The file and its parent directory are synced on supported POSIX filesystems. Receipts store hashes and confirmed native IDs, while Hermes retains the job and its output. Across Studio restarts, a completed receipt can answer the same operation and a pending receipt blocks another submission. On an uncertain result, refresh the job list or check native run history before making a new attempt. Keep the receipt directory on persistent local storage if Studio runs in a container. Independent Studio installations and users issuing different operation IDs may still submit distinct operations. Windows syncs receipt files, while parent-directory sync is available on POSIX.
+
+### Profile file editing
+
+Install the bundled `plugins/hermes3d-profile-files` directory from this repository on the **Hermes Agent host** in the launch profile's `$HERMES_HOME/plugins/`. The Studio image does not install code into remote Hermes. For a manually managed Hermes installation, copy the folder and enable it in the launch profile config, preserving your existing plugin settings:
+
+```yaml
+plugins:
+  enabled:
+    - hermes3d-profile-files
+```
+
+Restart the Hermes listener, then reconnect Studio. Use the native Hermes plugin mode `in_process` on Linux or macOS. The extension requires POSIX directory descriptors and authenticated native routes. It rejects hosted-forwarded requests because those requests do not preserve a verified profile principal. The installation was exercised against Hermes Agent `9c2fd4d5c0dd36e9c31ede2bb1bae7f05b1bb132`.
+
+The extension allows `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `TOOLS.md`, `HEARTBEAT.md`, `memories/USER.md` and `memories/MEMORY.md` for the exact selected profile. It rejects traversal, symbolic links, hard links and oversized or non-UTF-8 files. A write uses a private temporary file and an atomic replacement inside the open profile directory. Both the write and independent readback must confirm the same content. Without the extension, Studio reports native file actions unavailable and does not send writes to the older SOUL or generic filesystem APIs.
+
+Native skill enablement uses the chosen profile's native skill configuration. Studio checks the reported state before and after the toggle. Disabled entries are ineligible, and native Hermes manages which skills enter the prompt. Native packaged installs, dependency installs, removals and API-key configuration require the Hermes skill manager. Studio does not spawn a helper profile to change remote files.

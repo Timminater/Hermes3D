@@ -1,3 +1,4 @@
+import { callNativeMutation } from "@/lib/gateway/nativeOperations";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 
 export type CronSchedule =
@@ -193,22 +194,22 @@ export const listCronJobs = async (
   });
 };
 
-export const runCronJobNow = async (client: GatewayClient, jobId: string): Promise<CronRunResult> => {
+export const runCronJobNow = async (client: GatewayClient, jobId: string, agentId?: string): Promise<CronRunResult> => {
   const id = resolveJobId(jobId);
-  return client.call<CronRunResult>("cron.run", {
-    id,
-    mode: "force",
-  });
+  const params = { id, mode: "force" };
+  return client.getLastHello?.()?.adapterType === "hermes-agent"
+    ? callNativeMutation<CronRunResult>(client, "cron.run", { ...params, ...(agentId ? { agentId } : {}) })
+    : client.call<CronRunResult>("cron.run", params);
 };
 
 export const removeCronJob = async (
   client: GatewayClient,
-  jobId: string
+  jobId: string,
+  agentId?: string,
 ): Promise<CronRemoveResult> => {
   const id = resolveJobId(jobId);
-  return client.call<CronRemoveResult>("cron.remove", {
-    id,
-  });
+  const native = client.getLastHello?.()?.adapterType === "hermes-agent";
+  return client.call<CronRemoveResult>("cron.remove", { id, ...(native && agentId ? { agentId } : {}) });
 };
 
 export const createCronJob = async (
@@ -217,11 +218,10 @@ export const createCronJob = async (
 ): Promise<CronJobSummary> => {
   const name = resolveCronJobName(input.name);
   const agentId = resolveAgentId(input.agentId);
-  return client.call<CronJobSummary>("cron.add", {
-    ...input,
-    name,
-    agentId,
-  });
+  const params = { ...input, name, agentId };
+  return client.getLastHello?.()?.adapterType === "hermes-agent"
+    ? callNativeMutation<CronJobSummary>(client, "cron.add", params)
+    : client.call<CronJobSummary>("cron.add", params);
 };
 
 const toCronJobRestoreInput = (job: CronJobSummary, agentId: string): CronJobRestoreInput => ({

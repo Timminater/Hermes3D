@@ -1,3 +1,4 @@
+import { callNativeMutation } from "@/lib/gateway/nativeOperations";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import { GatewayResponseError } from "@/lib/gateway/errors";
 import type { TaskBoardCard, TaskBoardStatus } from "@/features/office/tasks/types";
@@ -23,6 +24,7 @@ export type GatewayTaskRecord = {
 
 export type GatewayTasksListResult = {
   tasks: GatewayTaskRecord[];
+  board?: string;
 };
 
 export type GatewayTaskCreateInput = {
@@ -95,13 +97,14 @@ export const listGatewayTasks = async (
 
 export const createGatewayTask = async (
   client: GatewayClient,
-  input: GatewayTaskCreateInput
+  input: GatewayTaskCreateInput,
+  board?: string,
 ): Promise<GatewayTaskRecord> => {
   const title = trimOrUndefined(input.title);
   if (!title) throw new Error("Task title is required.");
-  return client.call<GatewayTaskRecord>("tasks.create", {
+  const params = {
     title,
-    ...(trimOrUndefined(input.description) ? { description: trimOrUndefined(input.description) } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.status ? { status: input.status } : {}),
     ...(input.assignedAgentId !== undefined ? { assignedAgentId: input.assignedAgentId } : {}),
     ...(input.playbookJobId !== undefined ? { playbookJobId: input.playbookJobId } : {}),
@@ -113,7 +116,9 @@ export const createGatewayTask = async (
     ...(input.notes ? { notes: input.notes } : {}),
     ...(input.source ? { source: input.source } : {}),
     ...(input.sourceEventId !== undefined ? { sourceEventId: input.sourceEventId } : {}),
-  });
+  };
+  return board ? callNativeMutation<GatewayTaskRecord>(client, "tasks.create", params, board) :
+    client.call<GatewayTaskRecord>("tasks.create", params);
 };
 
 export const updateGatewayTask = async (

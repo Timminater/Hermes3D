@@ -1,0 +1,8 @@
+name: hermes3d-profile-files
+version: 1.0.0
+description: "Provide confined Hermes profile file reads and writes for Hermes3D."
+author: Hermes3D
+kind: standalone
+platforms:
+  - linux
+  - macos

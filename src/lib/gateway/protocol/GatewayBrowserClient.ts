@@ -365,6 +365,7 @@ export type GatewayHelloOk = {
   protocol: number;
   adapterType?: "hermes" | "hermes-agent" | "demo" | "custom";
   features?: { methods?: string[]; events?: string[] };
+  nativeOperationScope?: string;
   snapshot?: unknown;
   auth?: {
     deviceToken?: string;

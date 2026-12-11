@@ -71,6 +71,15 @@ const parseTurnFrame = (raw, nowMs = Date.now()) => {
     return null;
   }
   if (!frame || typeof frame !== "object") return null;
+  if (frame.kind === "agent.activity") {
+    const profile = typeof frame.profile === "string" ? frame.profile.trim() : "";
+    const sessionId = typeof frame.sessionId === "string" ? frame.sessionId.trim() : "";
+    const runId = typeof frame.runId === "string" ? frame.runId.trim() : "";
+    if (!profile || profile.length > 64 || !sessionId || sessionId.length > 256 || runId.length > 256 ||
+        !["start", "end", "error"].includes(frame.phase) || !Number.isFinite(frame.atMs) ||
+        Math.abs(nowMs - frame.atMs) > MAX_TURN_AGE_MS) return null;
+    return { kind: frame.kind, profile, sessionId, runId, phase: frame.phase, atMs: frame.atMs };
+  }
   if (frame.kind !== FRAME_KIND) return null;
 
   const profile = typeof frame.profile === "string" ? frame.profile.trim() : "";
@@ -132,7 +141,7 @@ function createOfficeSpeechSubscriber(options) {
 
   function open(host) {
     if (closed) return;
-    const wsOptions = {};
+    const wsOptions = { handshakeTimeout: 10_000, maxPayload: 64 * 1024 };
     if (host) wsOptions.headers = { Host: host };
 
     const ws = new WebSocket(eventsUrl, wsOptions);
@@ -166,6 +175,12 @@ function createOfficeSpeechSubscriber(options) {
         open(LOOPBACK_HOST_HEADER);
         return;
       }
+      scheduleReconnect();
+    });
+
+    ws.on("unexpected-response", (request, response) => {
+      response.resume();
+      request.destroy();
       scheduleReconnect();
     });
 

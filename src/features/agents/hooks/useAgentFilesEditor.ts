@@ -6,7 +6,6 @@ import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import {
   readGatewayAgentFile,
   writeGatewayAgentFile,
-  writeGatewayAgentFiles,
 } from "@/lib/gateway/agentFiles";
 import {
   AGENT_FILE_NAMES,
@@ -40,6 +39,7 @@ export const useAgentFilesEditor = (params: {
   const [agentFilesDirty, setAgentFilesDirty] = useState(false);
   const [agentFilesError, setAgentFilesError] = useState<string | null>(null);
   const savedAgentFilesRef = useRef<AgentFilesState>(createAgentFilesState());
+  const scopeRef = useRef(0);
 
   const cloneAgentFilesState = useCallback((source: AgentFilesState): AgentFilesState => {
     const next = createAgentFilesState();
@@ -50,6 +50,7 @@ export const useAgentFilesEditor = (params: {
   }, []);
 
   const loadAgentFiles = useCallback(async () => {
+    const scope = ++scopeRef.current;
     setAgentFilesLoading(true);
     setAgentFilesError(null);
 
@@ -93,18 +94,20 @@ export const useAgentFilesEditor = (params: {
         };
       }
 
+      if (scope !== scopeRef.current) return;
       savedAgentFilesRef.current = nextState;
       setAgentFiles(nextState);
       setAgentFilesDirty(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to load agent files.";
-      setAgentFilesError(message);
+      if (scope === scopeRef.current) setAgentFilesError(message);
     } finally {
-      setAgentFilesLoading(false);
+      if (scope === scopeRef.current) setAgentFilesLoading(false);
     }
   }, [agentId, client]);
 
   const saveAgentFiles = useCallback(async () => {
+    const scope = scopeRef.current;
     setAgentFilesSaving(true);
     setAgentFilesError(null);
 
@@ -120,42 +123,32 @@ export const useAgentFilesEditor = (params: {
         return false;
       }
 
-      await Promise.all(
-        AGENT_FILE_NAMES.map(async (name) => {
-          await writeGatewayAgentFile({
-            client,
-            agentId: trimmedAgentId,
-            name,
-            content: agentFiles[name].content,
-          });
-        })
-      );
-
-      const nextState = createAgentFilesState();
+      const nextState = cloneAgentFilesState(savedAgentFilesRef.current);
       for (const name of AGENT_FILE_NAMES) {
-        nextState[name] = {
-          content: agentFiles[name].content,
-          exists: true,
-          path: agentFiles[name].path,
-          workspace: agentFiles[name].workspace,
-        };
+        if (scope !== scopeRef.current) return false;
+        if (agentFiles[name].content === nextState[name].content) continue;
+        nextState[name] = await writeGatewayAgentFile({
+          client, agentId: trimmedAgentId, name, content: agentFiles[name].content,
+        });
+        if (scope === scopeRef.current) savedAgentFilesRef.current[name] = nextState[name];
       }
-
+      if (scope !== scopeRef.current) return false;
       savedAgentFilesRef.current = nextState;
       setAgentFiles(nextState);
       setAgentFilesDirty(false);
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to save agent files.";
-      setAgentFilesError(message);
+      if (scope === scopeRef.current) setAgentFilesError(message);
       return false;
     } finally {
-      setAgentFilesSaving(false);
+      if (scope === scopeRef.current) setAgentFilesSaving(false);
     }
-  }, [agentFiles, agentId, client]);
+  }, [agentFiles, agentId, client, cloneAgentFilesState]);
 
   const initializeAgentFiles = useCallback(
     async (files: Partial<Record<AgentFileName, string>>) => {
+      const scope = scopeRef.current;
       setAgentFilesSaving(true);
       setAgentFilesError(null);
 
@@ -171,33 +164,25 @@ export const useAgentFilesEditor = (params: {
           return false;
         }
 
-        await writeGatewayAgentFiles({
-          client,
-          agentId: trimmedAgentId,
-          files,
-        });
-
         const nextState = cloneAgentFilesState(savedAgentFilesRef.current);
         for (const [name, content] of Object.entries(files)) {
+          if (scope !== scopeRef.current) return false;
           if (!isAgentFileName(name) || typeof content !== "string") continue;
-          nextState[name] = {
-            content,
-            exists: true,
-            path: nextState[name].path,
-            workspace: nextState[name].workspace,
-          };
+          if (nextState[name].exists && nextState[name].content === content) continue;
+          nextState[name] = await writeGatewayAgentFile({ client, agentId: trimmedAgentId, name, content });
+          if (scope === scopeRef.current) savedAgentFilesRef.current[name] = nextState[name];
         }
-
+        if (scope !== scopeRef.current) return false;
         savedAgentFilesRef.current = nextState;
         setAgentFiles(nextState);
         setAgentFilesDirty(false);
         return true;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to initialize agent files.";
-        setAgentFilesError(message);
+        if (scope === scopeRef.current) setAgentFilesError(message);
         return false;
       } finally {
-        setAgentFilesSaving(false);
+        if (scope === scopeRef.current) setAgentFilesSaving(false);
       }
     },
     [agentId, client, cloneAgentFilesState]
@@ -220,7 +205,9 @@ export const useAgentFilesEditor = (params: {
   }, [cloneAgentFilesState]);
 
   useEffect(() => {
+    setAgentFilesSaving(false);
     void loadAgentFiles();
+    return () => { scopeRef.current += 1; };
   }, [loadAgentFiles]);
 
   return {

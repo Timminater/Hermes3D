@@ -66,6 +66,7 @@ export type SkillInstallResult = {
 };
 
 export type SkillUpdateRequest = {
+  agentId?: string;
   skillKey: string;
   enabled?: boolean;
   apiKey?: string;
@@ -208,6 +209,7 @@ export const updateSkill = async (
 ): Promise<SkillUpdateResult> => {
   return client.call<SkillUpdateResult>("skills.update", {
     skillKey: resolveRequiredValue(params.skillKey, "Skill key is required to update skill setup."),
+    ...(params.agentId !== undefined ? { agentId: resolveAgentId(params.agentId) } : {}),
     ...(typeof params.enabled === "boolean" ? { enabled: params.enabled } : {}),
     ...(typeof params.apiKey === "string" ? { apiKey: params.apiKey } : {}),
   });

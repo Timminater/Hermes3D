@@ -26,6 +26,10 @@ export const readGatewayAgentFile = async (params: {
   });
   const file = response?.file;
   const fileRecord = file && typeof file === "object" ? (file as Record<string, unknown>) : null;
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent" &&
+      (typeof fileRecord?.missing !== "boolean" || typeof fileRecord.content !== "string")) {
+    throw new Error("Hermes returned an invalid profile file.");
+  }
   const missing = fileRecord?.missing === true;
   const content =
     fileRecord && typeof fileRecord.content === "string" ? fileRecord.content : "";
@@ -41,13 +45,16 @@ export const writeGatewayAgentFile = async (params: {
   agentId: string;
   name: AgentFileName;
   content: string;
-}): Promise<void> => {
+}) => {
   const agentId = resolveAgentId(params.agentId);
-  await params.client.call("agents.files.set", {
-    agentId,
-    name: params.name,
-    content: params.content,
-  });
+  const hello = params.client.getLastHello?.();
+  if (hello?.adapterType === "hermes-agent" && !hello.features?.methods?.includes("agents.files.set")) {
+    throw new Error("Install and enable the Hermes3D profile file extension on the Hermes backend to edit this profile.");
+  }
+  await params.client.call("agents.files.set", { agentId, name: params.name, content: params.content });
+  const saved = await readGatewayAgentFile(params);
+  if (!saved.exists || saved.content !== params.content) throw new Error(`${params.name} readback did not match the saved text.`);
+  return saved;
 };
 
 export const writeGatewayAgentFiles = async (params: {
@@ -60,10 +67,6 @@ export const writeGatewayAgentFiles = async (params: {
     (entry): entry is [AgentFileName, string] => typeof entry[1] === "string"
   );
   for (const [name, content] of entries) {
-    await params.client.call("agents.files.set", {
-      agentId,
-      name,
-      content,
-    });
+    await writeGatewayAgentFile({ client: params.client, agentId, name, content });
   }
 };

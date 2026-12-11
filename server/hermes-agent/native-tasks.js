@@ -1,0 +1,100 @@
+const {
+  KANBAN_TASK_ID_PREFIX, toHermes3dKanbanTaskRecord, toHermes3dKanbanTasks,
+  toKanbanPatchBody, toKanbanCreateBody,
+} = require("./kanban");
+const { HermesHttpError } = require("./http");
+const { runOnce } = require("./replay");
+
+const isSlug = (value) => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
+const taskIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+const boardQuery = (board) => `?board=${encodeURIComponent(board)}`;
+
+const createNativeTasks = (request, backend) => {
+  let board;
+  const readBoard = async (target, includeArchived = false) => {
+    const response = await request(`/board${boardQuery(target)}&include_archived=${includeArchived}`);
+    if (!Array.isArray(response?.columns) || response.columns.some((column) => !Array.isArray(column?.tasks))) {
+      throw new Error("Invalid Hermes Kanban board.");
+    }
+    return response;
+  };
+  const detect = async () => {
+    try {
+      const available = await request("/boards");
+      if (!Array.isArray(available?.boards) || !isSlug(available.current) ||
+          !available.boards.some((entry) => entry?.slug === available.current)) {
+        throw new Error("Invalid Hermes Kanban board selection.");
+      }
+      const selected = available.current;
+      await readBoard(selected);
+      board = selected;
+      return true;
+    } catch (error) {
+      if (error instanceof HermesHttpError && [404, 405].includes(error.status)) return false;
+      throw error;
+    }
+  };
+  const requireBoard = (value) => {
+    if (!isSlug(value)) throw new Error("An explicit Hermes Kanban board is required.");
+    return value;
+  };
+  const taskTarget = (id) => {
+    if (typeof id !== "string" || !id.startsWith(KANBAN_TASK_ID_PREFIX)) {
+      throw new Error("This is not a Hermes Kanban task ID.");
+    }
+    const [targetBoard, taskId, ...rest] = id.slice(KANBAN_TASK_ID_PREFIX.length).split(":");
+    requireBoard(targetBoard);
+    if (!taskIdPattern.test(taskId ?? "") || rest.length) throw new Error("Invalid Hermes Kanban task ID.");
+    return { taskId, board: targetBoard, path: `/tasks/${encodeURIComponent(taskId)}${boardQuery(targetBoard)}` };
+  };
+  const checkedTask = (result, targetBoard, expected) => {
+    const task = toHermes3dKanbanTaskRecord(result?.task, targetBoard);
+    if (!task || (expected && task.id !== expected)) throw new Error("Hermes did not confirm the requested task.");
+    return task;
+  };
+  return {
+    detect,
+    async list({ includeArchived = true } = {}) {
+      if (!board && !await detect()) throw new HermesHttpError(404, "Kanban is unavailable");
+      const result = await readBoard(board, includeArchived !== false);
+      return { tasks: toHermes3dKanbanTasks(result, board), board };
+    },
+    create(params) {
+      const targetBoard = requireBoard(params.board);
+      const body = toKanbanCreateBody(params);
+      // Do not parallelize repeated submissions. The upstream idempotency
+      // lookup happens before its write transaction on supported releases.
+      return runOnce(`${backend}:kanban`, params.idempotencyKey, { targetBoard, body }, async () => {
+        // Upstream excludes archived cards from its idempotency lookup.
+        const existing = (await readBoard(targetBoard, true)).columns;
+        const matches = existing.flatMap((column) => column.tasks ?? [])
+          .filter((task) => task.idempotency_key === body.idempotency_key);
+        if (matches.length > 1) throw new Error("Hermes returned duplicate operation keys.");
+        if (matches.length === 1) {
+          const task = matches[0];
+          if (task.title !== body.title || (task.body ?? "") !== (body.body ?? "") ||
+              (task.assignee ?? "") !== (body.assignee ?? "")) throw new Error("Idempotency key already belongs to a different task.");
+          return checkedTask({ task }, targetBoard);
+        }
+        return checkedTask(await request(`/tasks${boardQuery(targetBoard)}`, { method: "POST", body }), targetBoard);
+      }, { nativeIdempotency: true });
+    },
+    async update(params) {
+      const target = taskTarget(params.id);
+      const body = toKanbanPatchBody(params);
+      if (!Object.keys(body).length) throw new Error("No supported Kanban task changes supplied.");
+      return checkedTask(await request(target.path, { method: "PATCH", body }),
+        target.board, params.id);
+    },
+    async remove(id) {
+      const target = taskTarget(id);
+      const result = await request(target.path, { method: "DELETE" });
+      if (result?.deleted !== true || result.task_id !== target.taskId) {
+        throw new Error("Hermes did not confirm the task deletion.");
+      }
+      return { ok: true, removed: true };
+    },
+  };
+};
+
+module.exports = { createNativeTasks };
