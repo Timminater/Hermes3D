@@ -48,6 +48,10 @@ export class HermesRuntimeProvider implements RuntimeProvider {
     this.client.disconnect();
   }
 
+  getLastHello() {
+    return this.client.getLastHello?.() ?? null;
+  }
+
   async call<T = unknown>(method: string, params: unknown): Promise<T> {
     switch (method) {
       case "agents.message":

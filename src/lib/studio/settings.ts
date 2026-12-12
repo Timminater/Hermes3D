@@ -292,7 +292,11 @@ export type StudioSettingsPatch = {
   standup?: Record<string, StudioStandupPreferencePatch | null>;
   taskBoard?: Record<string, StudioTaskBoardPreferencePatch | null>;
   organizations?: Record<string, { expectedRevision: number; next: OfficeOrganization }>;
-  deskAllocations?: Record<string, { organizationRevision: number; assignments: Record<string, string> }>;
+  deskAllocations?: Record<string, {
+    organizationRevision: number;
+    assignments: Record<string, string>;
+    releases?: Record<string, string>;
+  }>;
 };
 
 const SETTINGS_VERSION = 1 as const;
@@ -1545,11 +1549,16 @@ export const mergeStudioSettings = (
       const key = normalizeGatewayKey(rawKey);
       if (!key || !isRecord(rawUpdate) || !isRecord(rawUpdate.assignments) ||
         rawUpdate.organizationRevision !== (nextOrganizations[key]?.revision ?? 0)) continue;
-      const existing = nextDeskAssignments[key] ?? {};
+      const existing = { ...nextDeskAssignments[key] };
+      if (rawUpdate.releases !== undefined && !isRecord(rawUpdate.releases)) continue;
+      const releases = Object.entries(rawUpdate.releases ?? {});
+      if (releases.length > 500 || releases.some(([deskUid, agentId]) =>
+        !deskUid || typeof agentId !== "string" || !agentId || !Object.hasOwn(existing, deskUid) || existing[deskUid] !== agentId)) continue;
+      for (const [deskUid] of releases) delete existing[deskUid];
       const assignedAgents = new Set(Object.values(existing));
       const proposed = new Map<string, string>();
       const rows = Object.entries(rawUpdate.assignments);
-      if (rows.length === 0 || rows.length > 500) continue;
+      if (rows.length + releases.length === 0 || rows.length > 500) continue;
       for (const [rawDeskUid, rawAgentId] of rows) {
         const deskUid = coerceString(rawDeskUid);
         const agentId = coerceString(rawAgentId);

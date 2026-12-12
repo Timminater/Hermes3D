@@ -247,6 +247,7 @@ export class GatewayClient {
   private rejectConnect: ((error: Error) => void) | null = null;
   private manualDisconnect = false;
   private lastHello: GatewayHelloOk | null = null;
+  private lastConnectedGatewayUrl: string | null = null;
   private _lastDisconnectCode: number | null = null;
 
   onStatus(handler: StatusHandler) {
@@ -302,6 +303,7 @@ export class GatewayClient {
       onHello: (hello) => {
         if (this.client !== nextClient) return;
         this.lastHello = hello;
+        this.lastConnectedGatewayUrl = options.authScopeKey ?? options.gatewayUrl;
         this.updateStatus("connected");
         this.resolveConnect?.();
         this.clearConnectPromise();
@@ -413,6 +415,10 @@ export class GatewayClient {
 
   getLastHello() {
     return this.lastHello;
+  }
+
+  getConnectedGatewayUrl() {
+    return this.status === "connected" ? this.lastConnectedGatewayUrl : null;
   }
 
   get lastDisconnectCode() {

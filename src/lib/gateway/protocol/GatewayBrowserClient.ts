@@ -367,6 +367,7 @@ export type GatewayHelloOk = {
   features?: { methods?: string[]; events?: string[] };
   nativeOperationScope?: string;
   teamRunConnectionScope?: string;
+  hrConnectionScope?: string;
   snapshot?: unknown;
   auth?: {
     deviceToken?: string;
