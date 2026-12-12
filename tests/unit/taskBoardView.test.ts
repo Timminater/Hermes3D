@@ -1,11 +1,14 @@
-import { createElement, useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { createElement, useState, type ComponentProps } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
 import type { TaskBoardCard, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { AgentState } from "@/features/agents/state/store";
 import type { CronJobSummary } from "@/lib/cron/types";
+import type { GatewayKanbanTaskDetail } from "@/lib/tasks/gateway";
+
+afterEach(cleanup);
 
 const createCard = (overrides: Partial<TaskBoardCard> = {}): TaskBoardCard => ({
   id: "task-1",
@@ -79,6 +82,33 @@ const createCronJob = (): CronJobSummary => ({
   wakeMode: "now",
   payload: { kind: "agentTurn", message: "Review new tasks." },
   state: {},
+});
+
+const boardProps = (card: TaskBoardCard): ComponentProps<typeof TaskBoardView> => ({
+  title: "Kanban",
+  subtitle: "Track tasks.",
+  agents: [],
+  cardsByStatus: { inbox: [card], scheduled: [], working: [], needs_attention: [], done: [] },
+  selectedCard: card,
+  activeRuns: [],
+  cronJobs: [],
+  cronLoading: false,
+  cronError: null,
+  onCreateCard: vi.fn(),
+  onMoveCard: vi.fn(),
+  onSelectCard: vi.fn(),
+  onUpdateCard: vi.fn(),
+  onDeleteCard: vi.fn(),
+  onRefreshCronJobs: vi.fn(),
+});
+
+const activity = (board: string, extra: Partial<GatewayKanbanTaskDetail> = {}): GatewayKanbanTaskDetail => ({
+  id: `kanban:${board}:task-1`, board, taskId: "task-1", status: "ready", currentRunId: null,
+  blockKind: null, summary: null, result: null,
+  events: { total: 0, items: [] },
+  comments: { total: 0, items: [] },
+  runs: { total: 0, items: [] },
+  ...extra,
 });
 
 describe("TaskBoardView", () => {
@@ -155,5 +185,62 @@ describe("TaskBoardView", () => {
     expect(onMoveCard).toHaveBeenCalledWith("task-1", "working");
     expect(onUpdateCard).toHaveBeenCalledWith("task-1", { assignedAgentId: "agent-1" });
     expect(onDeleteCard).toHaveBeenCalledWith("task-1");
+  });
+
+  it("loads native activity only on request and presents the resulting task timeline and runs", async () => {
+    const detail = activity("active", {
+      events: { total: 1, items: [{ id: "10", kind: "review_requested", occurredAt: null, runId: "2" }] },
+      comments: { total: 1, items: [{ id: "11", author: "operator", body: "Check the review", occurredAt: null }] },
+      runs: { total: 1, items: [{ id: "2", profile: "qa-worker", status: "review", outcome: null,
+        startedAt: null, endedAt: null, summary: "Ran the checks", error: null }] },
+    });
+    const loadNativeTaskDetail = vi.fn().mockResolvedValue(detail);
+    const props = boardProps(createCard({ id: detail.id, description: " Draft content\n " }));
+    render(createElement(TaskBoardView, { ...props, loadNativeTaskDetail }));
+
+    expect(loadNativeTaskDetail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show native activity" }));
+    await screen.findByText("review requested");
+    expect(screen.getAllByText("Run #2")).toHaveLength(2);
+    expect(screen.getByText("qa-worker")).toBeInTheDocument();
+    expect(screen.getByText("Check the review")).toBeInTheDocument();
+    expect(screen.getByLabelText("Description")).toHaveValue(" Draft content\n ");
+    expect(loadNativeTaskDetail.mock.calls).toEqual([[detail.id]]);
+    expect(props.onUpdateCard).not.toHaveBeenCalled();
+  });
+
+  it("ignores a late reply from another board and can retry a failed or empty fetch", async () => {
+    let resolveOld!: (result: GatewayKanbanTaskDetail) => void;
+    const first = activity("first", { summary: "Old response" });
+    const second = activity("second");
+    const loadNativeTaskDetail = vi.fn()
+      .mockImplementationOnce(() => new Promise<GatewayKanbanTaskDetail>((resolve) => { resolveOld = resolve; }))
+      .mockRejectedValueOnce(new Error("Task not found"))
+      .mockResolvedValueOnce(second);
+    const { rerender } = render(createElement(TaskBoardView, {
+      ...boardProps(createCard({ id: first.id })), loadNativeTaskDetail,
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Show native activity" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading native task activity");
+
+    const secondProps = boardProps(createCard({ id: second.id }));
+    rerender(createElement(TaskBoardView, { ...secondProps, loadNativeTaskDetail }));
+    fireEvent.click(screen.getByRole("button", { name: "Show native activity" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Task not found");
+    expect(screen.queryByText("No events recorded.")).not.toBeInTheDocument();
+    await act(async () => resolveOld(first));
+    expect(screen.queryByText("Old response")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry activity" }));
+    expect(await screen.findByText("No events recorded.")).toBeInTheDocument();
+    expect(screen.getByText("No runs recorded.")).toBeInTheDocument();
+    expect(loadNativeTaskDetail.mock.calls).toEqual([[first.id], [second.id], [second.id]]);
+
+    rerender(createElement(TaskBoardView, secondProps));
+    expect(screen.getByText("Native task activity is unavailable on this connection.")).toBeInTheDocument();
+    expect(screen.queryByText("No events recorded.")).not.toBeInTheDocument();
+    rerender(createElement(TaskBoardView, { ...boardProps(createCard()), loadNativeTaskDetail }));
+    expect(screen.queryByRole("button", { name: "Show native activity" })).not.toBeInTheDocument();
+    expect(loadNativeTaskDetail).toHaveBeenCalledTimes(3);
   });
 });

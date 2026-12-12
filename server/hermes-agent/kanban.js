@@ -165,6 +165,7 @@ module.exports = {
   toHermes3dKanbanTasks,
   toKanbanPatchBody,
   toKanbanCreateBody,
+  toIsoTime,
   kanbanOriginFromWsUrl,
   kanbanRequest,
 };

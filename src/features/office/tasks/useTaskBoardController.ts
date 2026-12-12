@@ -45,8 +45,10 @@ import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
 import {
   createGatewayTask,
   deleteGatewayTask,
+  getGatewayKanbanTaskDetail,
   isKanbanManagedTaskId,
   isUnsupportedTaskGatewayError,
+  KANBAN_TASK_ID_PREFIX,
   listGatewayTasks,
   updateGatewayTask,
   type GatewayTaskRecord,
@@ -1586,6 +1588,13 @@ export const useTaskBoardController = ({
   const nativeMethods = status === "connected" && verifiedNativeGateway === gatewayUrl
     ? client.getLastHello()?.features?.methods ?? []
     : [];
+  const loadNativeTaskDetail = useCallback((id: string) => {
+    const target = nativeBoardRef.current;
+    if (target?.gatewayUrl !== gatewayUrl || !id.startsWith(`${KANBAN_TASK_ID_PREFIX}${target.board}:`)) {
+      return Promise.reject(new Error("The task is outside the current Hermes Kanban board."));
+    }
+    return getGatewayKanbanTaskDetail(client, id);
+  }, [client, gatewayUrl]);
   const writeCapabilities = {
     create: nativeKanban ? nativeMethods.includes("tasks.create") : sharedTasksSupported,
     updateNative: nativeMethods.includes("tasks.update"),
@@ -1605,6 +1614,7 @@ export const useTaskBoardController = ({
     cronError,
     cardsByStatus,
     selectedCard,
+    loadNativeTaskDetail: nativeMethods.includes("tasks.detail") ? loadNativeTaskDetail : undefined,
     writeCapabilities,
     activeRuns,
     taskCaptureDebug: taskCaptureDebugInfo,

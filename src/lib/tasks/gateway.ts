@@ -27,6 +27,46 @@ export type GatewayTasksListResult = {
   board?: string;
 };
 
+type GatewayTaskHistory<T> = {
+  total: number;
+  items: T[];
+};
+
+export type GatewayKanbanTaskDetail = {
+  id: string;
+  taskId: string;
+  board: string;
+  status: string;
+  currentRunId: string | null;
+  blockKind: string | null;
+  summary: string | null;
+  result: string | null;
+  events: GatewayTaskHistory<{
+    id: string;
+    kind: string | null;
+    occurredAt: string | null;
+    runId: string | null;
+  }>;
+  comments: GatewayTaskHistory<{
+    id: string;
+    author: string | null;
+    body: string | null;
+    occurredAt: string | null;
+  }>;
+  runs: GatewayTaskHistory<{
+    id: string;
+    profile: string | null;
+    status: string | null;
+    outcome: string | null;
+    startedAt: string | null;
+    endedAt: string | null;
+    summary: string | null;
+    error: string | null;
+  }> | null;
+};
+
+export type LoadKanbanTaskDetail = (id: string) => Promise<GatewayKanbanTaskDetail>;
+
 export type GatewayTaskCreateInput = {
   title: string;
   description?: string;
@@ -93,6 +133,16 @@ export const listGatewayTasks = async (
   return client.call<GatewayTasksListResult>("tasks.list", {
     includeArchived: params.includeArchived ?? true,
   });
+};
+
+export const getGatewayKanbanTaskDetail = async (
+  client: GatewayClient,
+  id: string,
+): Promise<GatewayKanbanTaskDetail> => {
+  if (!isKanbanManagedTaskId(id)) throw new Error("A native Kanban task ID is required.");
+  const result = await client.call<GatewayKanbanTaskDetail>("tasks.detail", { id });
+  if (result?.id !== id) throw new Error("Hermes did not confirm the requested task.");
+  return result;
 };
 
 export const createGatewayTask = async (

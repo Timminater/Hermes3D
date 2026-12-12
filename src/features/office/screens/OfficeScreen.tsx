@@ -4908,6 +4908,7 @@ export function OfficeScreen({
             agents={state.agents}
             cardsByStatus={taskBoard.cardsByStatus}
             selectedCard={taskBoard.selectedCard}
+            loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}
             activeRuns={taskBoard.activeRuns}
             cronJobs={taskBoard.cronJobs}
             cronLoading={taskBoard.cronLoading}
@@ -5018,6 +5019,7 @@ export function OfficeScreen({
               agents={state.agents}
               cardsByStatus={taskBoard.cardsByStatus}
               selectedCard={taskBoard.selectedCard}
+              loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}
               activeRuns={taskBoard.activeRuns}
               cronJobs={taskBoard.cronJobs}
               cronLoading={taskBoard.cronLoading}

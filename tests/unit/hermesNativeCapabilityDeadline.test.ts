@@ -38,6 +38,7 @@ it("does not wait for unavailable native REST capabilities to admit a healthy We
     expect(hello).toMatchObject({ ok: true, payload: { type: "hello-ok", adapterType: "hermes-agent" } });
     expect(hello.payload.features.methods).toContain("sessions.list");
     expect(hello.payload.features.methods).not.toContain("tasks.create");
+    expect(hello.payload.features.methods).not.toContain("tasks.detail");
     expect(hello.payload.features.methods).not.toContain("cron.add");
     expect(requests.some((path) => path.startsWith("/api/cron/jobs"))).toBe(true);
   } finally {

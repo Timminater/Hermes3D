@@ -8,6 +8,7 @@ class HermesHttpError extends Error {
   constructor(status, detail) {
     super(`Hermes API returned HTTP ${status}${detail ? `: ${detail}` : ""}.`);
     this.status = status;
+    this.detail = detail;
   }
 }
 

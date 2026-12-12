@@ -20,9 +20,10 @@ import {
 } from "lucide-react";
 
 import type { AgentState } from "@/features/agents/state/store";
-import { isKanbanManagedTaskId } from "@/lib/tasks/gateway";
+import { isKanbanManagedTaskId, type LoadKanbanTaskDetail } from "@/lib/tasks/gateway";
 import type { CronJobSummary } from "@/lib/cron/types";
 import type { TaskBoardCard, TaskBoardStatus, TaskBoardWriteCapabilities, UpdateTaskBoardCard } from "@/features/office/tasks/types";
+import { NativeTaskActivity } from "./NativeTaskActivity";
 
 const STATUS_ORDER: TaskBoardStatus[] = [
   "inbox",
@@ -166,6 +167,7 @@ export function TaskBoardView({
   agents,
   cardsByStatus,
   selectedCard,
+  loadNativeTaskDetail,
   activeRuns,
   cronJobs,
   cronLoading,
@@ -184,6 +186,7 @@ export function TaskBoardView({
   agents: AgentState[];
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
+  loadNativeTaskDetail?: LoadKanbanTaskDetail;
   activeRuns: Array<{ runId: string; agentId: string; label: string }>;
   cronJobs: CronJobSummary[];
   cronLoading: boolean;
@@ -517,6 +520,12 @@ export function TaskBoardView({
               >
                 Save task text
               </button>
+
+              {selectedIsNative && (loadNativeTaskDetail ? (
+                <NativeTaskActivity key={selectedCard.id} taskId={selectedCard.id} load={loadNativeTaskDetail} />
+              ) : (
+                <p className="text-xs text-white/55">Native task activity is unavailable on this connection.</p>
+              ))}
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">

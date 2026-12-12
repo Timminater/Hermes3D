@@ -762,7 +762,7 @@ function createHermesAgentUpstream(options) {
       catch { return []; }
     };
     const agent = agentRoster.find((entry) => entry.id === defaultAgentId);
-    return new Set((await Promise.all([
+    const detected = new Set((await Promise.all([
       optional(() => tasks.detect(probeOptions), ["tasks.list", "tasks.create", "tasks.update", "tasks.delete"]),
       ...(rosterKnown ? [
         optional(() => profileProbe.listProfiles(), ["agents.create", "agents.delete"]),
@@ -771,6 +771,8 @@ function createHermesAgentUpstream(options) {
         optional(() => cron.listForAgent(agent, probeOptions), ["cron.list", "cron.add", "cron.update", "cron.remove", "cron.pause", "cron.resume", "cron.run"]),
       ] : []),
     ])).flat());
+    if (detected.has("tasks.list") && tasks.supportsDetail()) detected.add("tasks.detail");
+    return detected;
   };
 
   const emitObservedActivity = (agentId, runId, source, phase, leaseMs, title) => {
@@ -1284,6 +1286,10 @@ function createHermesAgentUpstream(options) {
       case "tasks.list":
         if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban is unavailable.");
         return resOk(id, await tasks.list(p));
+
+      case "tasks.detail":
+        if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban activity is unavailable.");
+        return resOk(id, await tasks.detail(p.id));
 
       case "tasks.create":
         if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban creation is unavailable.");

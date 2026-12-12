@@ -13,6 +13,7 @@ export function KanbanImmersiveScreen({
   agents,
   cardsByStatus,
   selectedCard,
+  loadNativeTaskDetail,
   activeRuns,
   cronJobs,
   cronLoading,
@@ -30,6 +31,7 @@ export function KanbanImmersiveScreen({
   agents: AgentState[];
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
+  loadNativeTaskDetail?: ComponentProps<typeof TaskBoardView>["loadNativeTaskDetail"];
   activeRuns: Array<{ runId: string; agentId: string; label: string }>;
   cronJobs: CronJobSummary[];
   cronLoading: boolean;
@@ -112,6 +114,7 @@ export function KanbanImmersiveScreen({
             agents={agents}
             cardsByStatus={cardsByStatus}
             selectedCard={selectedCard}
+            loadNativeTaskDetail={loadNativeTaskDetail}
             activeRuns={activeRuns}
             cronJobs={cronJobs}
             cronLoading={cronLoading}
