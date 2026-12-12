@@ -234,7 +234,8 @@
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "585aec859c880488d248f1a052c141b3ab99f4a8"
+        "585aec859c880488d248f1a052c141b3ab99f4a8",
+        "d980c9b961abf407f83105c9e19f804d139dc743"
       ],
       "remaining": "GitHub review and comment writes used a simulated CLI."
     },
@@ -257,7 +258,11 @@
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "75c51c93dd63d0df3ece0c015d524df3a7f336df"
+        "75c51c93dd63d0df3ece0c015d524df3a7f336df",
+        "ff21953007ec6b1a9c831cd37945bdf2d693b80f",
+        "3c830a918178c0f241a7d6f8a399206833f5d932",
+        "72c7e2d2919085facec6cd71c26dcf45bbe477c8",
+        "b95d9ad252bdd16912f00f786210d502392a2866"
       ],
       "remaining": "Voice selection and playback used browser and provider fixtures. No paid provider calls were made."
     },
@@ -358,7 +363,8 @@
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "b62b6750d87216517694ed2ed9dc5774e2a736fd"
+        "b62b6750d87216517694ed2ed9dc5774e2a736fd",
+        "93dd273f9d927017f66b9a8867a924f32747f27d"
       ],
       "remaining": "Verified with Chromium WebGL. Native OBS capture and hardware-specific performance were not measured."
     }

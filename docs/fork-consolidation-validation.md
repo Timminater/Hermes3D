@@ -2,7 +2,29 @@
 
 The observations below identify the source revision tested. Native upstream checks and Studio browser or bridge checks exercise different parts of the connection. The [package register](fork-consolidation-status.json) tracks remaining validation per package.
 
+## December 12 integrated result
+
+The [checks for `b95d9ad252bdd16912f00f786210d502392a2866`](https://github.com/Timminater/Hermes3D/actions/runs/48961804366) passed on Ubuntu with Node 22.22.1. GitHub ran `npm ci --ignore-scripts`, lint (zero errors, nine warnings), typecheck, **1,421 tests in 217 files** including TSX, the production build and the dev-server smoke. The package register covers 25 core packages, four opt-in modules and three deferred modules. All 86 donor links match the original list in order and cover 81 distinct revisions.
+
+The complete 23-case browser run and the subsequent targeted reruns are listed below. On `b95d9ad`, Chromium passed both speech specs and both additional two-tab probes in 1.5 minutes. Switching to on-device speech or turning off replies canceled the outstanding cloud preview in the other tab without another cloud request. The final focused R22 check passed 28 tests in five files.
+
+The local Linux amd64 production image for this revision was `sha256:98cafee44420081cd9f26190ac7f8f8500dff2a338698b2f4cfd78ea2db89fc7`. Four network-isolated HTTP checks passed. Only the opt-in URL served the camera view. The served Orbital GLB matched the source bytes. The speech endpoint rejected unsupported providers and returned a configuration error for either missing API key. With an owner list set, the GitHub endpoint rejected an out-of-scope repository before invoking the CLI. The stock image has no GitHub CLI, so an allowed repository returned `missing-gh`. Use a Studio host with an authenticated `gh` installation to enable the GitHub integration.
+
+The first [container smoke](#production-container-smoke) exhausted the VFS storage driver’s free space while creating a replacement container. After clearing temporary build caches, the same image passed the full smoke. Node 22.22.1 started as a non-root user without Git, a checkout or development TypeScript. The build identifier, license, WebSocket connection to the sibling adapter and protected HTTP configuration matched the fixture. The adapter refused an external bind without a token as expected. A Studio restart retained the empty furniture layout and completed onboarding at revision 1. After SIGKILL and replacement, the standalone adapter restored the saved profile, role file, chat and receipt. Replaying the same submission produced one model request in total. The four isolated HTTP checks also passed on the rerun.
+
 ## December 12 optional modules
+
+The [first integrated CI run](https://github.com/Timminater/Hermes3D/actions/runs/48960812563) at `b62b675` passed lint (nine warnings), typecheck, 1,408 tests across 214 files, production build and dev-server smoke. Chromium 156.0.8078.79 on Linux passed all 23 Playwright cases in 5.3 minutes with one worker and `HERMES3D_E2E_GATEWAY=1`. Both Kanban cases ran. Software rendering used SwiftShader. The theme test limits animation callbacks for input responsiveness. The separate renderer measurement ran without that test override.
+
+### Follow-up review
+
+- A renamed or transferred local origin could block other allowed repositories. `d980c9b` omits only the unverified local panel. The follow-up suite passed 24 tests.
+- Merely opening history could enqueue an old confirmed reply for speech. Five regressions failed at `b62b675` and passed after `ff21953`. Imported history and legacy output stay silent, and redisplaying a confirmed reply does not speak it twice.
+- With saved sessions, a generic roster refresh could request a native session preview. The native bridge may resume that session to retrieve history. `93dd273` uses roster metadata and live events for the camera, with no preview on local or remote gateway paths. The browser fixture now supplies saved Studio history and rejects any local RPC beyond connection and roster retrieval.
+
+In the [review checkpoint](https://github.com/Timminater/Hermes3D/actions/runs/48961351967), `3c830a9` passed 1,418 tests in 216 files and the remaining CI checks. The four mobile, reconnect, onboarding and camera browser cases passed again on `93dd273`. Playwright reported 4/4 in 2.8 minutes. The test wrapper then exited with code 127 because the scratch launcher was edited while in use. The next run used a separate launcher. At `72c7e2d` it exited successfully with five passing cases in 2.6 minutes, including the camera with seeded history, both speech cases and two additional cross-tab probes.
+
+To reproduce the two-tab check, use a disposable Studio state directory and one browser context. Intercept `/api/office/voice/reply` in the browser so that no synthesis request reaches an external service. Set the same gateway in both tabs with ElevenLabs replies enabled and booth speech disabled. In the second tab start a preview and hold its HTTP response. In the first tab disable voice replies. Verify the preview’s abort signal, a disabled preview button and one intercepted request total. Reset the fixture and repeat, selecting the local provider in the first tab instead. Check that the second tab can preview an installed voice and still has only one intercepted HTTP request. The unit test also covers a failed save and an unrelated gateway.
 
 ### Scope and acceptance checks
 
@@ -20,7 +42,9 @@ npm run test -- --run tests/unit/agentAvatarGlbInstance.test.ts tests/unit/agent
   tests/unit/officeTheme.test.ts tests/unit/nativeTaskDetail.test.ts tests/unit/taskBoardView.test.ts \
   tests/unit/githubOwnerAllowlist.test.ts tests/unit/githubImmersiveOwnerRefresh.test.tsx \
   tests/unit/boothVoice.test.ts tests/unit/useVoiceReplyPlayback.test.ts \
-  tests/unit/voiceReplyProvider.test.ts tests/unit/voiceReplySettings.test.ts tests/unit/streamOutput.test.ts
+  tests/unit/voiceReplyProvider.test.ts tests/unit/voiceReplySettings.test.ts tests/unit/streamOutput.test.ts \
+  tests/unit/useFinalizedAssistantReplyListener.test.ts tests/unit/agentFleetHydration.test.ts \
+  tests/unit/officePresenceReadOnly.test.ts tests/unit/useStudioSpeechConsent.test.ts
 npm run e2e -- --workers=1 --timeout=90000 tests/e2e/connection-settings.spec.ts \
   tests/e2e/office-theme.spec.ts tests/e2e/office-stream.spec.ts
 ```
@@ -29,7 +53,7 @@ npm run e2e -- --workers=1 --timeout=90000 tests/e2e/connection-settings.spec.ts
 
 ### Runtime dependencies
 
-At `39d3ad3`, `npm audit --omit=dev` identified **nine affected production packages**, including two rated critical. `1ab0be3` updates the lockfile and direct pins. A clean `npm ci --ignore-scripts --omit=dev` followed by the same audit reported **zero**. The wider `npm audit` that includes development and build tools still reported 16 affected packages, one critical, five high, nine moderate and one low. The table records the paths reviewed.
+At `39d3ad3`, `npm audit --omit=dev` identified **nine affected production packages**, including two rated critical. `1ab0be3` updates the lockfile and direct pins. A clean `npm ci --ignore-scripts --omit=dev` followed by the same audit reported **zero**. The wider `npm audit` that includes development and build tools still reported 16 affected packages, one critical, five high, nine moderate and one low. Repeating with an empty npm cache reproduced that total. The existing npm cache counted 31 affected packages including transitive dependents. Both reports listed the same 27 distinct advisory URLs across ten packages with direct advisories. The production-only audit still reported zero. To compare on the same lockfile, run `npm audit --omit=dev --json` and `npm audit --json --cache "$(mktemp -d)"` with npm 11.19.1. The table records the production paths reviewed.
 
 | Package | Old → patched | Application path |
 | --- | --- | --- |

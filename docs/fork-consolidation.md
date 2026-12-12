@@ -219,7 +219,7 @@ Treat autonomous execution, Claude and Devin as separate opt-in adapters. Each n
 
 ### R20 — GitHubprojecten gericht filteren
 
-Set `STUDIO_GITHUB_OWNERS=example-org,example-user` on the Studio server and restart it. Omit the variable to use the normal GitHub CLI scope. A blank entry or malformed list blocks GitHub operations until corrected. Names match exactly, ignoring case. Search queries, stand-up activity, pull request details, inline comments and reviews are filtered before use. A repository lookup with automatic rename following disabled checks that the current name still belongs to the configured owner. Existing GitHub permissions apply. The owner filter is independent of task board selection.
+Set `STUDIO_GITHUB_OWNERS=example-org,example-user` on the Studio server and restart it. Omit the variable to use the normal GitHub CLI scope. A blank entry or malformed list blocks GitHub operations until corrected. Names match exactly, ignoring case. Search queries, stand-up activity, pull request details, inline comments and reviews are filtered before use. A repository lookup with automatic rename following disabled checks that the current name still belongs to the configured owner. If the local origin no longer resolves under the allowed name, Studio hides that repository panel and keeps the independent review and author queues available. Existing GitHub permissions apply. The owner filter is independent of task board selection.
 
 - wahyusurya [fbe60f4d6f](https://github.com/wahyusurya/Hermes3D/commit/fbe60f4d6ffdffb99cc3db516abcfcae50a8398f)
 - wahyusurya [eabea7ba33](https://github.com/wahyusurya/Hermes3D/commit/eabea7ba330e43b546f3c020af2c234b1b336b60)
@@ -236,7 +236,7 @@ Use exact profile routing, a server-side allowlist, confined workspace file read
 
 In [Studio audio settings](../README.md#speech-and-booth-audio), voice replies, booth speech and booth sound effects have separate preferences per gateway. New configurations default to silence. An existing ElevenLabs opt-in and its voice and speed are preserved. Local speech uses only voices the browser reports as installed on the device. Missing voices leave the text available without contacting a cloud provider.
 
-Selecting a cloud provider and enabling speech allows text to be sent to that provider. Studio checks the relevant preference before synthesis. A preview needs at least one speech switch enabled. The server holds the keys. MiniMax supports a region, model, voice, playback speed, timeout and request cancellation. There is no automatic failover between providers.
+Selecting a cloud provider and enabling speech allows text to be sent to that provider. Only newly confirmed live replies can trigger automatic speech. Restoring a saved chat stays silent. Studio checks the relevant preference before synthesis. A preview needs at least one speech switch enabled. Switching off speech or selecting a different provider invalidates outstanding grants in other tabs for that gateway on the same origin. The playback code checks the stored revision before fetching audio. A failed settings save is visible. This browser-side control depends on shared browser storage and does not coordinate separate devices. The server holds the keys. MiniMax supports a region, model, voice, playback speed, timeout and request cancellation. There is no automatic failover between providers.
 
 - Codex [91d6c52d17](https://github.com/onursi/Hermes3D/commit/91d6c52d171d6d40489594f15e7d4cb830c68831)
 - octo-patch [a5db4fa507](https://github.com/octo-patch/Hermes3D/commit/a5db4fa50717dba56f5aea041bc695f64bac5d95)
@@ -303,7 +303,7 @@ Keep the CLI adapter separate. Require bounded queue and output, a single writer
 
 ### R32 — Optionele OBS-/wanddisplaymodus
 
-Use [the camera-only office](office-stream.md) at `/office?stream=1` for an OBS browser source or a wall display. It uses Studio authentication, the saved layout, theme and agent avatars. It omits the interactive controls, conversation bubbles and speech playback. The stream connection skips gateway reconfiguration and settings writes. Normal office navigation retains the saved 2D or 3D preference.
+Use [the camera-only office](office-stream.md) at `/office?stream=1` for an OBS browser source or a wall display. It uses Studio authentication, the saved layout, theme and agent avatars. It omits the interactive controls, conversation bubbles and speech playback. The stream connection skips gateway reconfiguration and settings writes. The local roster uses only `agents.list`. Remote gateway presence reads roster and status without requesting conversation previews. This prevents a native `session.resume` when a display opens. Normal office navigation retains the saved 2D or 3D preference.
 
 The frame clock counts a frame only after the renderer draws to the canvas. A render target pass alone does not count. Space toggles pause. Page suspension and loss of the WebGL context stop the clock. Resume keeps the same canvas, while R explicitly resets it. The optional orbit camera and limits for FPS, pixel ratio and shadows apply to the camera URL. The donor build feed was excluded.
 
