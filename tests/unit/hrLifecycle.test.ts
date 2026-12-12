@@ -16,7 +16,7 @@ type Hr = {
   request(params: HrRequestInput, signal?: AbortSignal): Promise<unknown>;
   isAvailable(agentId: string): boolean;
   isProtected(agentId: string): boolean;
-  record(event: { agentId: string; runId: string; ok: boolean; model: string; error: string; durationMs: number }): void;
+  recordOutcome(fields: StoreKey[], applyRun: (state: Store) => void, event: { agentId: string; runId: string; ok: boolean; model: string; error: string; durationMs: number }): void;
   tick(): void;
 };
 
@@ -232,6 +232,28 @@ describe("HR service lifecycle", () => {
       .map(([, value]) => value).join("\n")).toBe(targetKnowledge);
   });
 
+  it("publishes the employee outcome in the same snapshot as the terminal receipt and chat", async () => {
+    const office = fixture({ writer: "Editor" });
+    const commit = vi.spyOn(office.state(), "change");
+    const result = { agentId: "writer", runId: "first", ok: true, model: MODEL, durationMs: 120, error: "" };
+    office.hr().recordOutcome(["runReceipts", "conversationHistory"], (draft) => {
+      draft.runReceipts.set("first", { status: "completed" });
+      draft.conversationHistory.set("agent:writer:main", [{ role: "assistant", content: "Done" }]);
+    }, result);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect([...commit.mock.calls[0][0]]).toEqual(expect.arrayContaining(["hr", "runReceipts", "conversationHistory"]));
+    office.restart();
+    expect((await office.status()).employees.find((person) => person.agentId === "writer")?.completed).toBe(1);
+    expect(office.state().get().runReceipts.get("first")).toMatchObject({ status: "completed" });
+    expect(office.state().get().conversationHistory.get("agent:writer:main")).toHaveLength(1);
+    expect(() => office.hr().recordOutcome(["runReceipts"], (draft) => {
+      draft.runReceipts.set("second", { status: "completed" });
+      throw new Error("Write refused");
+    }, { ...result, runId: "second" })).toThrow("Write refused");
+    expect(office.state().get().runReceipts.has("second")).toBe(false);
+    expect((await office.status()).employees.find((person) => person.agentId === "writer")?.completed).toBe(1);
+  });
+
   it("rolls back through the regular outcome path without rerunning training on idempotent retries", async () => {
     const office = fixture({ coach: "Reviewer" });
     const initial = await office.status();
@@ -251,13 +273,14 @@ describe("HR service lifecycle", () => {
     expect(office.state().get().agentFiles.get("coach/HR_DEVELOPMENT.md")).toContain("Before submitting work");
     office.restart();
 
+    const saveFailure = ({ runReceipts }: Store) => { runReceipts.set("failure", { status: "failed" }); };
     const failure = { agentId: "coach", ok: false, model: MODEL, error: "JSON parse error", durationMs: 200 };
-    office.hr().record({ ...failure, runId: "run-1" });
-    office.hr().record({ ...failure, runId: "run-1" });
-    office.hr().record({ ...failure, runId: "run-2" });
+    office.hr().recordOutcome(["runReceipts"], saveFailure, { ...failure, runId: "run-1" });
+    office.hr().recordOutcome(["runReceipts"], saveFailure, { ...failure, runId: "run-1" });
+    office.hr().recordOutcome(["runReceipts"], saveFailure, { ...failure, runId: "run-2" });
     expect((await office.status()).employees.find(({ agentId }) => agentId === "coach"))
       .toMatchObject({ failed: 2, canRollback: true, skills: ["quality-check"] });
-    office.hr().record({ ...failure, runId: "run-3" });
+    office.hr().recordOutcome(["runReceipts"], saveFailure, { ...failure, runId: "run-3" });
     expect((await office.status()).employees.find(({ agentId }) => agentId === "coach"))
       .toMatchObject({ failed: 3, canRollback: false, skills: [], training: { applied: false } });
     expect(office.state().get().agentFiles.has("coach/HR_DEVELOPMENT.md")).toBe(false);

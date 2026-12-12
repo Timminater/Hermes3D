@@ -23,9 +23,10 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
 
   // The adapter publishes a complete snapshot synchronously. Clone the mutable values
   // as well as the maps so a rejected change cannot leak into the live roster.
-  function change(edit, { startup = false, personnel = false } = {}) {
+  function change(edit, { startup = false, personnel = false, fields = [] } = {}) {
     const now = Date.now();
-    const result = state.change(personnel ? PERSONNEL : ["hr"], (draft) => {
+    const keys = new Set([...(personnel ? PERSONNEL : ["hr"]), ...fields]);
+    const result = state.change(keys, (draft) => {
       const data = startup ? bootstrap(draft, defaultModel, now) : structuredClone(draft.hr.get("office"));
       const log = (action, detail) => data.audit.push({ at: now, action, detail: redact(detail).slice(0, 1000) });
       const value = edit({ office: data, state: draft, now, log });
@@ -96,19 +97,30 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
     });
   }
 
-  function record(event) {
+  // Publish the run receipt, conversation and personnel outcome in one snapshot.
+  // A client can terminate the adapter immediately after the final chat event.
+  function recordOutcome(fields, applyRun, event) {
     const employee = find(office(), event.agentId);
-    if (!employee || employee.activity?.recent?.some((entry) => entry.runId === event.runId)) return;
-    change(({ office: data, state: draft, now, log }) => {
+    if (!employee || employee.activity?.recent?.some((entry) => entry.runId === event.runId)) {
+      return state.change(fields, applyRun);
+    }
+    return change(({ office: data, state: draft, now, log }) => {
+      const result = applyRun(draft);
       const person = find(data, event.agentId);
       development.record(person, event, now);
       if (!person.protected && development.shouldRollback(person)) {
         const agent = structuredClone(draft.agentRegistry.get(person.agentId));
-        development.rollback({ employee: person, agent, files: draft.agentFiles, now });
-        draft.agentRegistry.set(person.agentId, agent);
-        log("automatic rollback", `Failure rate increased after coaching · ${person.agentId}`);
+        try {
+          development.rollback({ employee: person, agent, files: draft.agentFiles, now });
+          draft.agentRegistry.set(person.agentId, agent);
+          log("automatic rollback", `Failure rate increased after coaching · ${person.agentId}`);
+        } catch (error) {
+          // A changed checkpoint must not discard the run that exposed the regression.
+          log("rollback blocked", `${person.agentId} · ${error.message}`);
+        }
       }
-    }, { personnel: employee.canRollback });
+      return result;
+    }, { personnel: employee.canRollback, fields });
   }
 
   function coachingTarget(data, draft, agentId, now) {
@@ -340,7 +352,7 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
   }
 
   return {
-    handle, request, tick, record, syncRoster, isProtected, isAvailable,
+    handle, request, tick, recordOutcome, syncRoster, isProtected, isAvailable,
     isManaged: (id) => isStoredHrManaged(office(), id),
     isEvaluating: (id) => evaluating.has(id),
   };

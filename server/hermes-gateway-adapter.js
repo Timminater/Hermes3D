@@ -618,7 +618,7 @@ function storeRunStart(runId, fingerprint, options = {}) {
 
 function storeRunFailure(run, errorMessage) {
   try {
-    adapterState.change(["runReceipts"], ({ runReceipts }) => {
+    commitOutcome(run, errorMessage, ["runReceipts"], ({ runReceipts }) => {
       const { signal } = run;
       const receipt = { ...runReceipts.get(run.runId), status: signal.aborted ? "aborted" : "failed" };
       if (run.teamRunId || run.hrAssignment) {
@@ -642,16 +642,12 @@ function endRun(run) {
   busyAgents.delete(run.agentId);
 }
 
-function recordHrRun(run, error) {
-  if (!hr) return;
-  try {
-    hr.record({
-      agentId: run.agentId, runId: run.runId, ok: error === undefined, error,
-      durationMs: Date.now() - run.startedAt, model: run.model,
-    });
-  } catch (failure) {
-    console.warn("[hermes-adapter] Could not record HR activity:", sanitizeErrorMessage(failure));
-  }
+function commitOutcome(run, error, fields, applyRun) {
+  if (!hr) return adapterState.change(fields, applyRun);
+  return hr.recordOutcome(fields, applyRun, {
+    agentId: run.agentId, runId: run.runId, ok: error === undefined, error,
+    durationMs: Date.now() - run.startedAt, model: run.model,
+  });
 }
 
 function createRunEvents(run) {
@@ -726,7 +722,6 @@ async function runDelegatedTurn(run, agent, message) {
   const events = createRunEvents(run);
   events.lifecycle("start");
   let phase = "end";
-  let failure;
   try {
     const response = await runAgenticLoop(run, agent, message, [], events);
     commitResponse(run, agent, message, response);
@@ -734,7 +729,6 @@ async function runDelegatedTurn(run, agent, message) {
     return { ok: true, agent_id: agent.id, response };
   } catch (error) {
     const message = sanitizeErrorMessage(error);
-    failure = message;
     storeRunFailure(run, message);
     if (run.signal.aborted) events.chat("aborted", {});
     else {
@@ -744,7 +738,7 @@ async function runDelegatedTurn(run, agent, message) {
     return { ok: false, error: message };
   } finally {
     endRun(run);
-    recordHrRun(run, failure);
+    if (hr) broadcastHrChange();
     events.lifecycle(phase);
   }
 }
@@ -957,7 +951,7 @@ async function runAgenticLoop(run, agent, userMessage, tools, events) {
 
 function commitResponse(run, agent, userMessage, assistantMessage) {
   run.signal.throwIfAborted();
-  adapterState.change(["conversationHistory", "runReceipts"], (state) => {
+  commitOutcome(run, undefined, ["conversationHistory", "runReceipts"], (state) => {
     if (agent.settings.continuity !== false) {
       const timestamp = Date.now();
       state.conversationHistory.set(run.sessionKey, [
@@ -1009,7 +1003,6 @@ async function runChat(run, agent, message) {
   const events = createRunEvents(run);
   events.lifecycle("start");
   let phase = "end";
-  let failure;
   try {
     const text = await runAgenticLoop(run, agent, message, toolsForAgent(agent.id), events);
     commitResponse(run, agent, message, text);
@@ -1019,7 +1012,7 @@ async function runChat(run, agent, message) {
       recent, byAgent: [{ agentId: agent.id, recent }],
     } } });
   } catch (error) {
-    failure = sanitizeErrorMessage(error);
+    const failure = sanitizeErrorMessage(error);
     storeRunFailure(run, failure);
     if (run.signal.aborted) events.chat("aborted", {});
     else {
@@ -1028,7 +1021,7 @@ async function runChat(run, agent, message) {
     }
   } finally {
     endRun(run);
-    recordHrRun(run, failure);
+    if (hr) broadcastHrChange();
     events.lifecycle(phase);
   }
 }
