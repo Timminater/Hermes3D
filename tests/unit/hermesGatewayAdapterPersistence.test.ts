@@ -55,12 +55,13 @@ async function stopChild(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM"
   await exited;
 }
 
-async function adapter(home: string, upstreamUrl: string, preload?: string) {
+async function adapter(home: string, upstreamUrl: string, preload?: string, environment = {}) {
   const child = spawn(process.execPath, [...(preload ? ["--require", preload] : []), ADAPTER], {
     cwd: home,
     env: { ...process.env, HOME: home, HERMES_API_URL: upstreamUrl, HERMES_MODEL: MODEL,
       HERMES_ADAPTER_PORT: "0", HERMES_ADAPTER_HOST: "127.0.0.1", HERMES_ADAPTER_TOKEN: TOKEN,
-      HERMES_ADAPTER_STATE_DIR: path.join(home, "standalone"), HERMES_API_KEY: "" },
+      HERMES_ADAPTER_STATE_DIR: path.join(home, "standalone"), HERMES_API_KEY: "", HERMES_ADAPTER_TEAM_RUNS: "0",
+      ...environment },
     stdio: ["ignore", "pipe", "pipe"],
   });
   cleanup.push(() => stopChild(child));
@@ -80,13 +81,13 @@ async function adapter(home: string, upstreamUrl: string, preload?: string) {
   return { ...ready, child };
 }
 
-async function start(home: string, upstreamUrl: string, preload?: string) {
-  const result = await adapter(home, upstreamUrl, preload);
+async function start(home: string, upstreamUrl: string, preload?: string, environment?: Record<string, string>) {
+  const result = await adapter(home, upstreamUrl, preload, environment);
   if ("error" in result) throw new Error(result.error);
   return result;
 }
 
-async function connect(url: string) {
+async function connect(url: string, token = TOKEN) {
   const ws = new WebSocket(url);
   let nextId = 0;
   const frames: Frame[] = [];
@@ -115,7 +116,7 @@ async function connect(url: string) {
       ws.send(JSON.stringify({ type: "req", id, method, params }));
     });
   };
-  const hello = await call<GatewayHelloOk & { features: { methods: string[]; events: string[] } }>("connect", { auth: { token: TOKEN } });
+  const hello = await call<GatewayHelloOk & { features: { methods: string[]; events: string[] } }>("connect", { auth: { token } });
   const event = async (name: string, expected: object) => vi.waitFor(() => {
     const found = frames.find((entry) => entry.event === name && Object.entries(expected)
       .every(([key, value]) => Object.is(value, entry.payload?.[key])));
@@ -616,5 +617,182 @@ describe("standalone adapter streams", () => {
     await expect(send(verified, PRIMARY, "interrupted", "hold")).rejects.toMatchObject({ code: "RUN_INTERRUPTED" });
     await expect(verified.call("agent.wait", { runId: "interrupted" })).resolves.toEqual({ status: "error" });
     expect(completionRequests).toBe(3);
+  });
+});
+
+describe("standalone team runs", () => {
+  const enabled = { HERMES_ADAPTER_TEAM_RUNS: "1" };
+  type TeamRun = {
+    runId: string;
+    status: string;
+    members: Array<{ agentId: string; runId: string; status: string; response?: string }>;
+  };
+
+  function teamRun(client: Awaited<ReturnType<typeof connect>>, method: "start" | "wait" | "get" | "cancel", params: object) {
+    return client.call<{ run: TeamRun }>(`team.runs.${method}`, params).then(({ run }) => run);
+  }
+
+  function plan(idempotencyKey: string, agentIds: string[], prefix: string) {
+    return { idempotencyKey, goal: `Goal for ${prefix}`, assignments: agentIds.map((agentId, index) => ({ agentId, task: `${prefix} ${index}` })) };
+  }
+
+  it("advertises and accepts team operations only with opt-in and gateway authentication", async () => {
+    const unavailable = await start(temporaryDirectory(), "http://127.0.0.1:1");
+    const initial = await connect(unavailable.url);
+    expect(initial.hello.features.methods).not.toContain("team.runs.start");
+    await expect(initial.call("team.runs.list")).rejects.toMatchObject({ code: "UNSUPPORTED" });
+    const absentToken = await start(temporaryDirectory(), "http://127.0.0.1:1", undefined, { ...enabled, HERMES_ADAPTER_TOKEN: "" });
+    const anonymous = await connect(absentToken.url, "");
+    await expect(anonymous.call("team.runs.list")).rejects.toMatchObject({ code: "UNSUPPORTED" });
+    const secured = await start(temporaryDirectory(), "http://127.0.0.1:1", undefined, enabled);
+    await expect(connect(secured.url, "wrong-token")).rejects.toMatchObject({ code: "unauthorized" });
+    const authorized = await connect(secured.url);
+    expect(authorized.hello.features.methods).toEqual(expect.arrayContaining([
+      "team.runs.start", "team.runs.list", "team.runs.get", "team.runs.wait", "team.runs.cancel",
+    ]));
+    await expect(authorized.call("team.runs.list")).resolves.toEqual({ runs: [] });
+  });
+
+  it("runs assigned turns in parallel and keeps their real outputs and identities after reconnect or restart", async () => {
+    const requests = new Map<string, ServerResponse>();
+    let requestCount = 0;
+    const upstream = await fixture((_req, res, body) => {
+      requestCount++;
+      const input = (body as CompletionRequest).messages.at(-1)!.content;
+      expect(input).toContain("Goal for collaboration");
+      requests.set(input.split("\n").at(-1)!, res);
+    });
+    const home = temporaryDirectory();
+    const original = await start(home, upstream, undefined, enabled);
+    const client = await connect(original.url);
+    const agents = await Promise.all([createAgent(client, "Researcher"), createAgent(client, "Reviewer")]);
+    const input = plan("shared-identity", agents, "collaboration");
+    await expect(teamRun(client, "start", plan("invalid", [agents[0], agents[0]], "duplicate")))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    const first = await teamRun(client, "start", input);
+    const second = await teamRun(client, "start", input);
+    expect(second).toEqual(first);
+    await expect(teamRun(client, "start", { ...input, goal: "Changed goal" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(send(client, selection(agents[0]), "chat-busy", "Parallel chat")).rejects.toMatchObject({ code: "BUSY" });
+    await expect(teamRun(client, "start", { ...input, idempotencyKey: "another" })).rejects.toMatchObject({ code: "BUSY" });
+    await vi.waitFor(() => expect([...requests.keys()].sort()).toEqual(["collaboration 0", "collaboration 1"]));
+    await expect(teamRun(client, "wait", { runId: first.runId, timeoutMs: 20 })).resolves.toMatchObject({ status: "running" });
+    const joined = teamRun(client, "wait", { runId: first.runId, timeoutMs: 1_000 });
+    const successful = requests.get("collaboration 0")!;
+    sse(successful);
+    finish(successful, "Verified evidence");
+    const failed = requests.get("collaboration 1")!;
+    failed.writeHead(503).end();
+    const result = await joined;
+    expect(result).toMatchObject({ status: "partial", counts: { completed: 1, failed: 1 }, members: [
+      { agentId: agents[0], status: "completed", response: "Verified evidence" },
+      { agentId: agents[1], status: "failed", error: "Hermes API HTTP 503" },
+    ] });
+    await client.event("chat", { runId: result.members[0].runId, state: "final" });
+    await client.event("chat", { runId: result.members[1].runId, state: "error" });
+    await expect(client.call("chat.history", { sessionKey: selection(agents[0]) })).resolves.toMatchObject({
+      messages: [{ role: "user" }, { role: "assistant", content: "Verified evidence" }],
+    });
+    await stopChild(original.child, "SIGKILL");
+    const restarted = await start(home, upstream, undefined, enabled);
+    const reconnected = await connect(restarted.url);
+    await expect(teamRun(reconnected, "start", input)).resolves.toEqual(result);
+    await expect(reconnected.call("team.runs.list")).resolves.toMatchObject({ runs: [{ runId: first.runId, status: "partial" }] });
+    expect(requestCount).toBe(2);
+  });
+
+  it("aborts real upstream requests on cancellation and timeout, caps concurrency, and releases specialists", async () => {
+    const closed: string[] = [];
+    const requested: string[] = [];
+    const upstream = await fixture((_req, res, body) => {
+      const task = (body as CompletionRequest).messages.at(-1)!.content.split("\n").at(-1)!;
+      requested.push(task);
+      sse(res);
+      if (task === "available") return finish(res, "Specialist released");
+      res.on("close", () => closed.push(task));
+    });
+    const live = await start(temporaryDirectory(), upstream, undefined, { ...enabled, HERMES_ADAPTER_TEAM_TIMEOUT_MS: "1500" });
+    const client = await connect(live.url);
+    const agents = await Promise.all(Array.from({ length: 6 }, (_value, index) => createAgent(client, `Specialist ${index}`)));
+    const manual = await teamRun(client, "start", plan("cancel", agents.slice(0, 2), "cancel"));
+    const slow = await teamRun(client, "start", plan("slow", agents.slice(2, 4), "slow"));
+    await expect(teamRun(client, "start", plan("limit", agents.slice(4), "limit"))).rejects.toMatchObject({ code: "BUSY" });
+    await vi.waitFor(() => expect(requested).toHaveLength(4));
+    await teamRun(client, "cancel", { runId: manual.runId });
+    await expect(teamRun(client, "wait", { runId: manual.runId })).resolves.toMatchObject({ status: "cancelled" });
+    await expect(teamRun(client, "wait", { runId: slow.runId, timeoutMs: 2_500 })).resolves.toMatchObject({ status: "timed_out" });
+    await vi.waitFor(() => expect(closed.sort()).toEqual(["cancel 0", "cancel 1", "slow 0", "slow 1"]));
+    await send(client, selection(agents[2]), "next-chat", "available");
+    await client.event("chat", { runId: "next-chat", state: "final" });
+  });
+
+  it("reports interrupted members after SIGKILL and never submits the reserved work again", async () => {
+    const requests: string[] = [];
+    const upstream = await fixture((_req, res, body) => {
+      const task = (body as CompletionRequest).messages.at(-1)!.content.split("\n").at(-1)!;
+      requests.push(task);
+      sse(res);
+      if (task === "crash 0") finish(res, "Durable result");
+    });
+    const home = temporaryDirectory();
+    const live = await start(home, upstream, undefined, enabled);
+    const client = await connect(live.url);
+    const input = plan("keep-identity", await Promise.all([createAgent(client, "Completed"), createAgent(client, "Pending")]), "crash");
+    const { runId } = await teamRun(client, "start", input);
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.waitFor(async () => expect((await teamRun(client, "get", { runId })).members[0].status).toBe("completed"));
+    await stopChild(live.child, "SIGKILL");
+    const reconnected = await connect((await start(home, upstream, undefined, enabled)).url);
+    const retried = await teamRun(reconnected, "start", input);
+    expect(retried).toMatchObject({ runId, status: "interrupted", members: [
+      { status: "completed", response: "Durable result" }, { status: "interrupted" },
+    ] });
+    expect(requests.sort()).toEqual(["crash 0", "crash 1"]);
+  });
+
+  it("lets the main orchestrator split work, wait and synthesize, and aborts child requests with their parent", async () => {
+    function callAgent(res: ServerResponse, name: string, args: object) {
+      data(res, { choices: [{ finish_reason: "tool_calls", delta: {
+        tool_calls: [{ index: 0, id: "gateway-team-tool", function: { name, arguments: JSON.stringify(args) } }],
+      } }] });
+      return res.end("data: [DONE]\n\n");
+    }
+    const children = new Map<string, ServerResponse>();
+    const closed: string[] = [];
+    const toolResults: unknown[] = [];
+    const upstream = await fixture((_req, res, body) => {
+      const request = body as CompletionRequest & { tools?: Array<{ function: { name: string } }> };
+      const last = request.messages.at(-1)!;
+      sse(res);
+      if (["complete", "stop"].includes(last.content)) {
+        expect(request.tools?.some((tool) => tool.function.name === "delegate_team")).toBe(true);
+        return callAgent(res, "delegate_team", plan("unused-provided-key", agents, last.content));
+      }
+      if (last.role === "tool") {
+        toolResults.push(JSON.parse(last.content));
+        return finish(res, "Together: A and B");
+      }
+      expect(request.tools).toBeUndefined();
+      const task = last.content.split("\n").at(-1)!;
+      children.set(task, res);
+      res.on("close", () => closed.push(task));
+    });
+    const live = await start(temporaryDirectory(), upstream, undefined, enabled);
+    const client = await connect(live.url);
+    const agents = await Promise.all([createAgent(client, "One"), createAgent(client, "Two")]);
+    await send(client, PRIMARY, "main-delegates", "complete");
+    await vi.waitFor(() => expect(children.size).toBe(2));
+    finish(children.get("complete 0")!, "A");
+    expect(toolResults).toEqual([]);
+    finish(children.get("complete 1")!, "B");
+    await expect(client.event("chat", { runId: "main-delegates", state: "final" })).resolves.toMatchObject({ message: { content: "Together: A and B" } });
+    expect(toolResults).toMatchObject([{ ok: true, status: "completed", members: [{ response: "A" }, { response: "B" }] }]);
+    await send(client, PRIMARY, "main-aborts", "stop");
+    await vi.waitFor(() => expect(children.size).toBe(4));
+    await client.call("chat.abort", { runId: "main-aborts" });
+    await client.event("chat", { runId: "main-aborts", state: "aborted" });
+    await vi.waitFor(() => expect(closed.sort()).toEqual(["complete 0", "complete 1", "stop 0", "stop 1"]));
+    await expect(client.call("team.runs.list")).resolves.toMatchObject({ runs: [{ status: "cancelled" }, { status: "completed" }] });
+    expect(toolResults).toHaveLength(1);
   });
 });

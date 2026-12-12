@@ -140,6 +140,7 @@ import {
   HQSidebar,
   type HQSidebarTab,
 } from "@/features/office/components/HQSidebar";
+import { TeamRunPanel } from "@/features/office/components/TeamRunPanel";
 import { CompanyBuilderModal } from "@/features/company-builder/components/CompanyBuilderModal";
 import {
   buildGenerateCompanyPlanPrompt,
@@ -4925,6 +4926,10 @@ export function OfficeScreen({
           activeTab={activeSidebarTab}
           inboxCount={unseenInboxCount}
           operationsPanels={{
+            team: {
+              label: "Team runs",
+              content: <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={state.agents} />,
+            },
             projects: {
               label: "Projects",
               content: (

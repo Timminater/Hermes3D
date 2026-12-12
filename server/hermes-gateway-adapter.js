@@ -19,6 +19,8 @@
  *   HERMES_ADAPTER_HOST   WebSocket bind address      (default: 127.0.0.1)
  *   HERMES_ADAPTER_PORT   WebSocket port              (default: 18789)
  *   HERMES_ADAPTER_TOKEN  Shared gateway credential   (required for external bind)
+ *   HERMES_ADAPTER_TEAM_RUNS  Set to 1 to enable team runs with a gateway token
+ *   HERMES_ADAPTER_TEAM_TIMEOUT_MS  Deadline for a team run (default: 300000)
  *   HERMES_MODEL          Model identifier            (default: hermes)
  *   HERMES_AGENT_NAME     Display name in Hermes3D UI   (default: Hermes)
  */
@@ -34,6 +36,7 @@ const { createHash, randomBytes } = require("crypto");
 const { openAdapterState } = require("./hermes-adapter-state");
 const { readServerEvents } = require("./hermes-adapter-sse");
 const { createApprovalManager } = require("./hermes-adapter-approvals");
+const { createTeamRuns, TEAM_RUN_METHODS, TEAM_TIMEOUT } = require("./hermes-adapter-team-runs");
 
 function loadDotenvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -68,6 +71,7 @@ const HERMES_API_URL = (process.env.HERMES_API_URL || "http://localhost:8642").r
 const HERMES_API_KEY = process.env.HERMES_API_KEY || "";
 const ADAPTER_HOST = process.env.HERMES_ADAPTER_HOST?.trim() || "127.0.0.1";
 const ADAPTER_TOKEN = process.env.HERMES_ADAPTER_TOKEN?.trim() || "";
+const TEAM_RUNS_ENABLED = process.env.HERMES_ADAPTER_TEAM_RUNS === "1" && Boolean(ADAPTER_TOKEN);
 const ADAPTER_PORT = parseInt(process.env.HERMES_ADAPTER_PORT || "18789", 10);
 const HERMES_MODEL = process.env.HERMES_MODEL || "hermes";
 const HERMES_AGENT_NAME = process.env.HERMES_AGENT_NAME || "Hermes";
@@ -77,6 +81,7 @@ const AGENT_ID = "hermes";
 const MAIN_KEY = "main";
 const MAIN_SESSION_KEY = `agent:${AGENT_ID}:${MAIN_KEY}`;
 const MAX_TOOL_ROUNDS = 8;
+const MAX_TEAM_RESULT_LENGTH = 32_000;
 
 // ---------------------------------------------------------------------------
 // Orchestrator system prompt
@@ -204,6 +209,28 @@ const TEAM_TOOLS = [
   },
 ];
 
+const BATCH_DELEGATION_TOOL = {
+  type: "function",
+  function: {
+    name: "delegate_team",
+    description: "Split a shared goal among two to six existing specialists in parallel, wait, and return their individual results. Use list_team to discover agent IDs first.",
+    parameters: {
+      type: "object",
+      required: ["goal", "assignments"],
+      properties: {
+        goal: { type: "string", maxLength: 4_000 },
+        assignments: {
+          type: "array", minItems: 2, maxItems: 6,
+          items: {
+            type: "object", required: ["agentId", "task"],
+            properties: { agentId: { type: "string" }, task: { type: "string", maxLength: 4_000 } },
+          },
+        },
+      },
+    },
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Standalone adapter state
 // ---------------------------------------------------------------------------
@@ -217,6 +244,7 @@ const defaultAgent = {
   settings: { wipe: false, continuity: true, model: HERMES_MODEL },
 };
 let adapterState;
+let teamRuns;
 const activeRuns = new Map();
 const busyAgents = new Set();
 const activeSendEventFns = new Set();
@@ -456,10 +484,10 @@ const approvals = createApprovalManager({
   },
 });
 
-function beginRun({ runId, sessionKey, agentId, parentSignal }) {
+function beginRun({ runId, sessionKey, agentId, parentSignal, teamRunId }) {
   const controller = new AbortController();
   const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal;
-  const run = { runId, sessionKey, agentId, controller, signal, approvalRequests: new Set() };
+  const run = { runId, sessionKey, agentId, controller, signal, approvalRequests: new Set(), teamRunId };
   signal.addEventListener("abort", () => approvals.abortRun(run), { once: true });
   activeRuns.set(runId, run);
   busyAgents.add(agentId);
@@ -476,12 +504,19 @@ function storeRunStart(runId, fingerprint) {
   });
 }
 
-function storeRunFailure(run) {
+function storeRunFailure(run, errorMessage) {
   try {
     adapterState.change(["runReceipts"], ({ runReceipts }) => {
-      runReceipts.set(run.runId, {
-        ...runReceipts.get(run.runId), status: run.signal.aborted ? "aborted" : "failed",
-      });
+      const { signal } = run;
+      const receipt = { ...runReceipts.get(run.runId), status: signal.aborted ? "aborted" : "failed" };
+      if (run.teamRunId) {
+        if (signal.reason === TEAM_TIMEOUT) {
+          receipt.outcome = "timed_out";
+          receipt.error = TEAM_TIMEOUT.message;
+        } else if (signal.aborted) receipt.error = "The agent's assignment was cancelled.";
+        else receipt.error = errorMessage.slice(0, 1_000);
+      }
+      runReceipts.set(run.runId, receipt);
     });
   } catch (error) {
     console.warn("[hermes-adapter] Could not store the terminal run status:", sanitizeErrorMessage(error));
@@ -561,12 +596,18 @@ async function execDelegateTask(args, parent) {
   if (!agent || !message) return JSON.stringify({ ok: false, error: "A known agent_id and message are required." });
   if (busyAgents.has(targetId)) return JSON.stringify({ ok: false, error: "The target agent is already working." });
   parent.signal.throwIfAborted();
-  const runId = randomId();
+  let runId;
+  do runId = randomId();
+  while (adapterState.get().runReceipts.has(runId));
   const sessionKey = `agent:${targetId}:${MAIN_KEY}`;
   storeRunStart(runId, runFingerprint(sessionKey, message));
   const run = beginRun({
     runId, sessionKey, agentId: targetId, parentSignal: parent.signal,
   });
+  return JSON.stringify(await runDelegatedTurn(run, agent, message));
+}
+
+async function runDelegatedTurn(run, agent, message) {
   const events = createRunEvents(run);
   events.lifecycle("start");
   let phase = "end";
@@ -574,16 +615,16 @@ async function execDelegateTask(args, parent) {
     const response = await runAgenticLoop(run, agent, message, [], events);
     commitResponse(run, agent, message, response);
     events.chat("final", { stopReason: "end_turn", message: { role: "assistant", content: response } });
-    return JSON.stringify({ ok: true, agent_id: targetId, response });
+    return { ok: true, agent_id: agent.id, response };
   } catch (error) {
     const message = sanitizeErrorMessage(error);
-    storeRunFailure(run);
+    storeRunFailure(run, message);
     if (run.signal.aborted) events.chat("aborted", {});
     else {
       phase = "error";
       events.chat("error", { errorMessage: message });
     }
-    return JSON.stringify({ ok: false, error: message });
+    return { ok: false, error: message };
   } finally {
     endRun(run);
     events.lifecycle(phase);
@@ -673,6 +714,17 @@ async function executeToolCall(name, args, run) {
   switch (name) {
     case "spawn_agent":        return execSpawnAgent(args);
     case "delegate_task":      return execDelegateTask(args, run);
+    case "delegate_team": {
+      if (!teamRuns || run.agentId !== AGENT_ID) return JSON.stringify({ ok: false, error: "Team delegation is unavailable." });
+      const result = await teamRuns.delegate(args, run);
+      if (!result.run) return JSON.stringify({ ok: false, error: result.message });
+      const { runId, status, counts, members } = result.run;
+      return JSON.stringify({ ok: true, runId, status, counts, members: members.map((member) => ({
+        agentId: member.agentId, name: member.agentName, status: member.status, error: member.error,
+        response: member.response?.slice(0, 4_000),
+        responseTruncated: member.responseTruncated || (member.response?.length ?? 0) > 4_000,
+      })) });
+    }
     case "list_team":          return execListTeam();
     case "configure_agent":    return execConfigureAgent(args);
     case "dismiss_agent":      return execDismissAgent(args);
@@ -682,7 +734,10 @@ async function executeToolCall(name, args, run) {
 }
 
 async function runAgenticLoop(run, agent, userMessage, tools, events) {
-  const prompt = buildSystemPrompt(agent);
+  const teamGuide = tools.includes(BATCH_DELEGATION_TOOL)
+    ? "For a goal with independent subtasks, use delegate_team to give each existing specialist a distinct task and wait for their results. Synthesize the results and report any failed or incomplete assignments."
+    : "";
+  const prompt = [buildSystemPrompt(agent), teamGuide].filter(Boolean).join("\n\n");
   const messages = prompt ? [{ role: "system", content: prompt }] : [];
   if (!agent.settings.wipe) messages.push(...getHistory(run.sessionKey));
   messages.push({ role: "user", content: userMessage });
@@ -731,7 +786,13 @@ function commitResponse(run, agent, userMessage, assistantMessage) {
         { role: "assistant", content: assistantMessage, timestamp },
       ]);
     }
-    state.runReceipts.set(run.runId, { ...state.runReceipts.get(run.runId), status: "completed" });
+    const receipt = { ...state.runReceipts.get(run.runId), status: "completed" };
+    if (run.teamRunId) {
+      const response = redactSecrets(assistantMessage);
+      receipt.response = response.slice(0, MAX_TEAM_RESULT_LENGTH);
+      if (response.length > MAX_TEAM_RESULT_LENGTH) receipt.responseTruncated = true;
+    }
+    state.runReceipts.set(run.runId, receipt);
   });
 }
 
@@ -750,6 +811,7 @@ const ADAPTER_METHODS = [
   "agents.list", "agents.create", "agents.delete", "agents.update", "agents.files.get", "agents.files.set",
   "sessions.list", "sessions.preview", "sessions.patch", "sessions.reset", "chat.send", "chat.abort", "chat.history",
   "agent.wait", "exec.approval.resolve", "status", "config.get", "models.list",
+  ...(TEAM_RUNS_ENABLED ? TEAM_RUN_METHODS : []),
 ];
 
 async function runChat(run, agent, message) {
@@ -757,7 +819,7 @@ async function runChat(run, agent, message) {
   events.lifecycle("start");
   let phase = "end";
   try {
-    const tools = agent.id === AGENT_ID ? TEAM_TOOLS : [];
+    const tools = agent.id === AGENT_ID ? [...TEAM_TOOLS, ...(teamRuns ? [BATCH_DELEGATION_TOOL] : [])] : [];
     const text = await runAgenticLoop(run, agent, message, tools, events);
     commitResponse(run, agent, message, text);
     events.chat("final", { stopReason: "end_turn", message: { role: "assistant", content: text } });
@@ -784,6 +846,12 @@ async function handleMethod(method, params, id) {
   const notFound = () => resErr(id, "NOT_FOUND", "Agent or session does not exist.");
   const busy = () => resErr(id, "BUSY", "The agent is already working.");
   const invalid = (message) => resErr(id, "INVALID_REQUEST", message);
+
+  if (TEAM_RUN_METHODS.includes(method)) {
+    if (!teamRuns) return resErr(id, "UNSUPPORTED", "Team runs are disabled on this adapter.");
+    const response = await teamRuns.handle(method, p);
+    return response.code ? resErr(id, response.code, response.message) : resOk(id, response);
+  }
 
   switch (method) {
     case "agents.list": {
@@ -1016,6 +1084,26 @@ async function startAdapter() {
     defaultAgent,
     warn: (message) => console.warn(`[hermes-adapter] ${message}`),
   });
+  if (TEAM_RUNS_ENABLED) {
+    const configuredTimeout = Number(process.env.HERMES_ADAPTER_TEAM_TIMEOUT_MS);
+    const timeoutMs = Number.isSafeInteger(configuredTimeout) && configuredTimeout >= 100 && configuredTimeout <= 1_200_000
+      ? configuredTimeout : 300_000;
+    teamRuns = createTeamRuns({
+      state: adapterState,
+      defaultAgentId: AGENT_ID,
+      timeoutMs,
+      sessionKeyFor: (agentId) => `agent:${agentId}:${MAIN_KEY}`,
+      isBusy: (agentId) => busyAgents.has(agentId),
+      newRunId: randomId,
+      runFingerprint,
+      async startMember({ runId, sessionKey, agentId, agent, message }, teamRunId, parentSignal) {
+        const run = beginRun({ runId, sessionKey, agentId, teamRunId, parentSignal });
+        await runDelegatedTurn(run, agent, message);
+      },
+      redact: redactSecrets,
+      warn: (message) => console.warn(`[hermes-adapter] ${message}`),
+    });
+  }
   const httpServer = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("Hermes Gateway Adapter – OK\n");
