@@ -1,6 +1,6 @@
 import { useGLTF } from "@react-three/drei";
 import { cleanup, render } from "@testing-library/react";
-import { useMemo, type RefObject } from "react";
+import type { RefObject } from "react";
 import { Group, type Object3D } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,22 +33,18 @@ describe("cached GLB avatar rig", () => {
       value: (object: Object3D) => avatarMount.add(object),
     });
 
-    function Rig() {
-      const limbTargets = useMemo<Record<AvatarLimb, RefObject<Group | null>>>(() => ({
-        leftArm: { current: null },
-        rightArm: { current: null },
-        leftLeg: { current: null },
-        rightLeg: { current: null },
-      }), []);
-      return (
-        <svg>
-          <AgentAvatarGlbModel profile={profile} limbTargets={limbTargets} onLoaded={onLoaded} />
-          <g ref={(node) => { limbTargets.leftArm.current = node ? leftArm : null; }} />
-        </svg>
-      );
-    }
-
-    const view = render(<Rig />);
+    const limbTargets: Record<AvatarLimb, RefObject<Group | null>> = {
+      leftArm: { current: null },
+      rightArm: { current: null },
+      leftLeg: { current: null },
+      rightLeg: { current: null },
+    };
+    const view = render(
+      <svg>
+        <AgentAvatarGlbModel profile={profile} limbTargets={limbTargets} onLoaded={onLoaded} />
+        <g ref={(node) => { limbTargets.leftArm.current = node ? leftArm : null; }} />
+      </svg>,
+    );
     const mountedLimb = leftArm.getObjectByName("leftArm");
     expect(mountedLimb?.parent).toBe(leftArm);
     expect(mountedLimb?.position.toArray()).toEqual([0, 0, 0]);
