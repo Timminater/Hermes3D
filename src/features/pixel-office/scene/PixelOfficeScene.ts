@@ -32,6 +32,7 @@ import {
 } from "@/features/pixel-office/types";
 
 const TILE = PIXEL_TILE_SIZE;
+const MAX_GROUND_TEXTURE_TILES = 64;
 
 const STATUS_DOT_COLOR: Record<string, number> = {
   working: 0x4ade80,
@@ -102,8 +103,8 @@ export const createPixelOfficeScene = (params: {
 
     create() {
       this.sim = createPixelSimulation(map);
-      this.registerSprites([...buildGroundTileSprites(), ...buildFurnitureSprites()]);
       this.renderGround();
+      this.registerSprites(buildFurnitureSprites());
       this.renderFurniture();
       this.renderZoneLabels();
       this.setupCamera();
@@ -123,6 +124,7 @@ export const createPixelOfficeScene = (params: {
         nowMs: Date.now(),
         dtMs: delta,
         cleaningActive: state.cleaningActive,
+        roomDeskByAgentId: state.roomDeskByAgentId,
       });
       this.syncAgents(poses);
     }
@@ -157,23 +159,62 @@ export const createPixelOfficeScene = (params: {
     // -------------------------------------------------------------------
 
     private renderGround() {
+      const sprites = buildGroundTileSprites();
+      if (map.cols > MAX_GROUND_TEXTURE_TILES || map.rows > MAX_GROUND_TEXTURE_TILES) {
+        this.renderGroundTilemap(sprites);
+      } else {
+        this.registerSprites(sprites);
+        this.renderGroundTexture();
+      }
+    }
+
+    private groundSpriteKey(tx: number, ty: number, hasSprite: (key: string) => boolean) {
+      const tile = map.ground[ty * map.cols + tx];
+      if (tile === "void") return null;
+      const key = `tile_${tile}`;
+      const altKey = `${key}_alt`;
+      return (tx * 7 + ty * 13 + tx * ty) % 5 === 0 && hasSprite(altKey) ? altKey : key;
+    }
+
+    private renderGroundTexture() {
       const rt = this.add.renderTexture(0, 0, worldWidth, worldHeight);
       rt.setOrigin(0, 0);
       rt.setDepth(0);
       rt.beginDraw();
+      const hasSprite = (key: string) => this.textures.exists(key);
       for (let ty = 0; ty < map.rows; ty += 1) {
         for (let tx = 0; tx < map.cols; tx += 1) {
-          const tile = map.ground[ty * map.cols + tx];
-          if (tile === "void") continue;
-          const altKey = `tile_${tile}_alt`;
-          const useAlt =
-            this.textures.exists(altKey) && ((tx * 7 + ty * 13 + tx * ty) % 5 === 0);
-          const key = useAlt ? altKey : `tile_${tile}`;
-          if (!this.textures.exists(key)) continue;
-          rt.batchDraw(key, tx * TILE, ty * TILE);
+          const key = this.groundSpriteKey(tx, ty, hasSprite);
+          if (key && hasSprite(key)) rt.batchDraw(key, tx * TILE, ty * TILE);
         }
       }
       rt.endDraw();
+    }
+
+    private renderGroundTilemap(sprites: PixelSprite[]) {
+      // Share a single row of sprite textures across the floor. Phaser's
+      // tile layer culls it to the camera instead of baking the whole world.
+      const atlasKey = "pixel-office-ground";
+      const atlas = this.textures.createCanvas(atlasKey, sprites.length * TILE, TILE);
+      if (!atlas) return;
+      const spriteIndices = new Map<string, number>();
+      const context = atlas.getContext();
+      for (const [index, sprite] of sprites.entries()) {
+        paintSpriteToContext(sprite, context, index * TILE, 0);
+        spriteIndices.set(sprite.key, index);
+      }
+      atlas.refresh();
+
+      const hasSprite = (key: string) => spriteIndices.has(key);
+      const data = Array.from({ length: map.rows }, (_, ty) =>
+        Array.from({ length: map.cols }, (_, tx) => {
+          const key = this.groundSpriteKey(tx, ty, hasSprite);
+          return key ? spriteIndices.get(key) ?? -1 : -1;
+        }),
+      );
+      const tilemap = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE, insertNull: true });
+      const tileset = tilemap.addTilesetImage(atlasKey);
+      if (tileset) tilemap.createLayer(0, tileset)?.setDepth(0);
     }
 
     private renderFurniture() {
@@ -206,10 +247,15 @@ export const createPixelOfficeScene = (params: {
         if (!zoneEntry.label) continue;
         const centerX = (zoneEntry.tx + zoneEntry.tw / 2) * TILE;
         const topY = zoneEntry.ty * TILE + 44;
+        const roomSign = zoneEntry.kind === "department" || zoneEntry.kind === "lead_office" || zoneEntry.kind === "director_office";
         const text = this.add.text(0, 0, zoneEntry.label, {
           fontFamily: "system-ui, sans-serif",
           fontSize: "16px",
           color: "#5b5346",
+          ...(roomSign && {
+            align: "center",
+            wordWrap: { width: (zoneEntry.tw - 2) * TILE, useAdvancedWrap: true },
+          }),
         });
         text.setResolution(4);
         text.setOrigin(0.5, 0.5);
@@ -270,7 +316,8 @@ export const createPixelOfficeScene = (params: {
         MAX_ZOOM,
       );
       camera.setZoom(zoom);
-      camera.centerOn(worldWidth / 2, worldHeight * 0.42);
+      const focus = map.cameraFocus;
+      camera.centerOn(focus ? focus.tx * TILE : worldWidth / 2, focus ? focus.ty * TILE : worldHeight * 0.42);
     }
 
     private setupPointerControls() {

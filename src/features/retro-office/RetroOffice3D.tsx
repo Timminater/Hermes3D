@@ -40,6 +40,9 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
+import type { OfficeOrganization } from "@/features/office/organization/organizationState";
+import { allocateDepartmentRoomDesks, buildDepartmentRoomPlan } from "@/features/retro-office/core/departmentRooms";
+import { buildDepartmentWing, DEPARTMENT_WING_ENTRANCE, reconcileDepartmentWalk } from "@/features/retro-office/core/departmentRoomGeometry";
 import {
   buildCourtyardNavGrid,
   canPlaceInCourtyard,
@@ -61,6 +64,7 @@ import {
   saveOfficeLayout,
 } from "@/features/retro-office/core/courtyardPersistence";
 import { CourtyardScene } from "@/features/retro-office/scene/CourtyardScene";
+import { DepartmentWingScene } from "@/features/retro-office/scene/DepartmentWingScene";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
@@ -222,7 +226,7 @@ import type {
   RenderAgent,
   SceneActor,
 } from "@/features/retro-office/core/types";
-import type { NavGrid } from "@/features/retro-office/core/navigation";
+import type { NavGrid, WalkableArea } from "@/features/retro-office/core/navigation";
 import type { OfficeLayoutSnapshot } from "@/lib/office/layoutSnapshot";
 import { AgentModel as AgentObjectModel } from "@/features/retro-office/objects/agents";
 import { JukeboxModel as InteractiveJukeboxModel } from "@/features/retro-office/objects/Jukebox";
@@ -923,10 +927,15 @@ function useAgentTick(
   conversationGroups: ConversationGroup[] = [],
   conversationExpiryRef: React.RefObject<Map<string, number>> | null = null,
   courtyard = false,
+  departmentMovement?: { walkableAreas: readonly WalkableArea[]; geometryKey: string; firstDeskIndex: number },
 ) {
+  const walkableAreas = departmentMovement?.walkableAreas;
+  const departmentGeometryKey = departmentMovement?.geometryKey;
+  const firstDepartmentDeskIndex = departmentMovement?.firstDeskIndex;
   const renderAgentsRef = useRef<RenderAgent[]>([]);
   const renderAgentLookupRef = useRef<Map<string, RenderAgent>>(new Map());
   const deskByAgentRef = useRef<Map<string, number>>(new Map());
+  const departmentHomesRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const gymByAgentRef = useRef<Map<string, number>>(new Map());
   const qaByAgentRef = useRef<Map<string, number>>(new Map());
   const stickyUntilRef = useRef<Map<string, number>>(new Map());
@@ -936,15 +945,18 @@ function useAgentTick(
   // Nav grid is rebuilt lazily whenever the furniture array reference changes.
   const navGridRef = useRef<NavGrid | null>(null);
   const gridSourceRef = useRef<FurnitureItem[]>([]);
+  const gridAreasRef = useRef<readonly WalkableArea[] | undefined>(undefined);
+  const previousGeometryKey = useRef(departmentGeometryKey);
 
   const getNavGrid = useCallback((): NavGrid => {
     const furniture = furnitureRef.current ?? [];
-    if (navGridRef.current === null || gridSourceRef.current !== furniture) {
-      navGridRef.current = courtyard ? buildCourtyardNavGrid(furniture) : buildNavGrid(furniture);
+    if (navGridRef.current === null || gridSourceRef.current !== furniture || gridAreasRef.current !== walkableAreas) {
+      navGridRef.current = courtyard ? buildCourtyardNavGrid(furniture) : buildNavGrid(furniture, walkableAreas);
       gridSourceRef.current = furniture;
+      gridAreasRef.current = walkableAreas;
     }
     return navGridRef.current;
-  }, [courtyard, furnitureRef]);
+  }, [courtyard, furnitureRef, walkableAreas]);
 
   const serverTarget = useCallback(() => courtyard
     ? getCourtyardServerTarget(furnitureRef.current, getNavGrid())
@@ -968,17 +980,31 @@ function useAgentTick(
       astar(fx, fy, tx, ty, getNavGrid()),
     [getNavGrid],
   );
+  const departmentHome = useCallback((agentId: string) => {
+    if (firstDepartmentDeskIndex === undefined || isRemoteOfficeAgentId(agentId)) return null;
+    const index = assignedDeskIndexByAgentId[agentId];
+    return index >= firstDepartmentDeskIndex ? (deskLocations[index] ?? null) : null;
+  }, [assignedDeskIndexByAgentId, deskLocations, firstDepartmentDeskIndex]);
   const pickRoamPoint = useCallback((agentId: string) => {
     if (isRemoteOfficeAgentId(agentId)) {
       return REMOTE_ROAM_POINTS[
         Math.floor(Math.random() * REMOTE_ROAM_POINTS.length)
       ];
     }
+    const home = departmentHome(agentId);
+    if (home) {
+      const positions = [
+        { x: home.x, y: home.y - 50 },
+        { x: home.x - 65, y: home.y - 25 },
+        { x: home.x + 65, y: home.y - 25 },
+      ].filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 12));
+      return positions[Math.floor(Math.random() * positions.length)] ?? home;
+    }
     const points = courtyard
       ? COURTYARD_ROAM_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7))
       : ROAM_POINTS;
     return points[Math.floor(Math.random() * points.length)] ?? COURTYARD_SPAWN_POINTS[0];
-  }, [courtyard, getNavGrid]);
+  }, [courtyard, departmentHome, getNavGrid]);
   const pickSpawnPoint = useCallback((agentId: string) => {
     if (isRemoteOfficeAgentId(agentId)) {
       return REMOTE_ROAM_POINTS[
@@ -989,11 +1015,17 @@ function useAgentTick(
       const points = COURTYARD_SPAWN_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7));
       return points[Math.floor(Math.random() * points.length)] ?? pickRoamPoint(agentId);
     }
+    if (walkableAreas) {
+      const points = ROAM_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7));
+      return points[Math.floor(Math.random() * points.length)] ?? getCourtyardApproach(getNavGrid(), {
+        x: 1675, y: 350, facing: 0,
+      });
+    }
     return {
       x: Math.random() * 800 + 100,
       y: Math.random() * 500 + 100,
     };
-  }, [courtyard, getNavGrid, pickRoamPoint]);
+  }, [courtyard, getNavGrid, pickRoamPoint, walkableAreas]);
 
   const standupActive =
     standupMeeting?.phase === "gathering" ||
@@ -1047,7 +1079,17 @@ function useAgentTick(
     for (const id of stickyUntilRef.current.keys())
       if (!activeIds.has(id)) stickyUntilRef.current.delete(id);
 
-    const currentMap = new Map(renderAgentsRef.current.map((a) => [a.id, a]));
+    const geometryChanged = previousGeometryKey.current !== departmentGeometryKey;
+    previousGeometryKey.current = departmentGeometryKey;
+    const currentMap = new Map<string, RenderAgent>();
+    for (const actor of renderAgentsRef.current) {
+      const current = geometryChanged ? reconcileDepartmentWalk(actor, getNavGrid()) : actor;
+      if (current) currentMap.set(current.id, current);
+    }
+    if (geometryChanged) {
+      placedConversationGroupIdsRef.current.clear();
+      conversationSlotByAgentIdRef.current.clear();
+    }
 
     // Lay out circles for conversation groups that don't have one yet, and
     // drop placements for groups that ended or changed membership.
@@ -1095,6 +1137,7 @@ function useAgentTick(
     }
 
     const next: RenderAgent[] = [];
+    const departmentHomes = new Map<string, { x: number; y: number }>();
 
     agents.forEach((agent, idx) => {
       const now = Date.now();
@@ -1196,8 +1239,10 @@ function useAgentTick(
         idx % Math.max(qaLabStations.length, 1);
       const deskPos =
         typeof deskIdx === "number" ? (deskLocations[deskIdx] ?? null) : null;
-      // Unassigned agents intentionally have no synthetic desk fallback. Desk routing is now
-      // driven by persisted workspace assignments instead of sequential scene-local ownership.
+      const home = departmentHome(agent.id);
+      const previousHome = departmentHomesRef.current.get(agent.id);
+      const homeChanged = home && (previousHome?.x !== home.x || previousHome?.y !== home.y);
+      if (home) departmentHomes.set(agent.id, home);
       if (!deskPos) {
         stickyUntilRef.current.delete(agent.id);
       }
@@ -1804,7 +1849,7 @@ function useAgentTick(
             ns.targetY = existing.y;
             ns.path = [];
             ns.state = "standing";
-          } else if (existing.status === "working") {
+          } else if (existing.status === "working" || (homeChanged && !existing.pingPongUntil)) {
             ns.interactionTarget = undefined;
             ns.smsBoothStage = undefined;
             ns.phoneBoothStage = undefined;
@@ -1821,8 +1866,8 @@ function useAgentTick(
           }
         }
       } else {
-        // New agent — spawn at a random position and plan path to first target.
-        const { x: sx, y: sy } = pickSpawnPoint(agent.id);
+        // Department members arrive near their assigned desk.
+        const { x: sx, y: sy } = home ?? pickSpawnPoint(agent.id);
         const serverRoomRoute = serverRoute(sx, sy);
         const smsBoothRoute = resolveSmsBoothRoute(smsBoothItem, sx, sy);
         const phoneBoothRoute = resolvePhoneBoothRoute(phoneBoothItem, sx, sy);
@@ -1941,6 +1986,7 @@ function useAgentTick(
       }
       next.push({ ...agent, ...ns, status: effectiveStatus } as RenderAgent);
     });
+    departmentHomesRef.current = departmentHomes;
     renderAgentsRef.current = next;
     const renderAgentLookup = renderAgentLookupRef.current;
     renderAgentLookup.clear();
@@ -1952,6 +1998,8 @@ function useAgentTick(
     assignedDeskIndexByAgentId,
     conversationGroups,
     conversationMembershipByAgentId,
+    departmentGeometryKey,
+    departmentHome,
     deskHoldByAgentId,
     deskLocations,
     furnitureRef,
@@ -2631,7 +2679,15 @@ export function RetroOffice3D(props: RetroOffice3DProps) {
   if (allowsLayoutChange && officeLayout === "courtyard") {
     return <CourtyardOffice {...props} key={props.storageNamespace} onOfficeLayoutChange={changeLayout} />;
   }
-  return <RetroOfficeScene {...props} onOfficeLayoutChange={allowsLayoutChange ? changeLayout : undefined} />;
+  const activeLayout = allowsLayoutChange ? officeLayout : "standard";
+  return (
+    <RetroOfficeScene
+      {...props}
+      key={activeLayout}
+      officeLayout={activeLayout}
+      onOfficeLayoutChange={allowsLayoutChange ? changeLayout : undefined}
+    />
+  );
 }
 
 function CourtyardOffice(props: RetroOffice3DProps & { onOfficeLayoutChange: (layout: OfficeLayout) => void }) {
@@ -2672,6 +2728,7 @@ function RetroOfficeScene({
   officeLayout = "standard",
   onOfficeLayoutChange,
   agents,
+  organization,
   officeCenterSignal = 0,
   animationState = null,
   readOnly = false,
@@ -2917,8 +2974,16 @@ function RetroOfficeScene({
   onTaskBoardRefreshCronJobs?: () => void;
   officeLayout?: OfficeLayout;
   onOfficeLayoutChange?: (layout: OfficeLayout) => void;
+  organization?: OfficeOrganization;
 }) {
   const courtyard = officeLayout === "courtyard";
+  const departments = officeLayout === "departments";
+  const departmentPlan = useMemo(() => departments ? buildDepartmentRoomPlan(organization) : null, [departments, organization]);
+  const departmentWing = useMemo(() => departmentPlan ? buildDepartmentWing(departmentPlan) : null, [departmentPlan]);
+  const departmentGeometryKey = useMemo(
+    () => departmentWing ? JSON.stringify([remoteOfficeEnabled, ...departmentWing.rooms.map(({ room }) => room.id)]) : undefined,
+    [departmentWing, remoteOfficeEnabled],
+  );
   const resolvedCleaningCues = animationState?.cleaningCues ?? cleaningCues;
   const resolvedDanceUntilByAgentId =
     animationState?.danceUntilByAgentId ?? EMPTY_NUMBER_RECORD;
@@ -2957,6 +3022,22 @@ function RetroOfficeScene({
       (item) => !isRetiredPingPongLamp(item),
     ),
   );
+  const sceneFurniture = useMemo(
+    () => departmentWing ? [...furniture, ...departmentWing.furniture] : furniture,
+    [departmentWing, furniture],
+  );
+  const departmentWalkableAreas = useMemo<WalkableArea[] | undefined>(() => departmentWing ? [
+    { x: 0, y: 0, w: LOCAL_OFFICE_CANVAS_WIDTH, h: remoteOfficeEnabled ? CANVAS_H : LOCAL_OFFICE_CANVAS_HEIGHT },
+    departmentWing.floor,
+  ] : undefined, [departmentWing, remoteOfficeEnabled]);
+  const navigationFurniture = useMemo(
+    () => departmentWing ? [...sceneFurniture, ...departmentWing.entranceWalls] : sceneFurniture,
+    [departmentWing, sceneFurniture],
+  );
+  const navigationFurnitureRef = useRef(navigationFurniture);
+  useLayoutEffect(() => {
+    navigationFurnitureRef.current = navigationFurniture;
+  }, [navigationFurniture]);
   const furnitureRef = useRef(furniture);
   const hydratedFurnitureRevisionRef = useRef<number | null>(null);
   const furnitureWritesClosedRef = useRef(false);
@@ -3286,10 +3367,18 @@ function RetroOfficeScene({
       toWorld(LOCAL_OFFICE_CANVAS_WIDTH / 2, LOCAL_OFFICE_CANVAS_HEIGHT / 2),
     [],
   );
-  const cameraTarget = remoteOfficeEnabled
-    ? DISTRICT_CAMERA_TARGET
-    : LOCAL_CAMERA_TARGET;
-  const cameraZoom = remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : 56;
+  const departmentWidth = departmentWing ? departmentWing.floor.x + departmentWing.floor.w : 0;
+  const departmentDepth = departmentWing ? departmentWing.floor.y + departmentWing.floor.h : 0;
+  const departmentCamera = useMemo(() => {
+    if (!departmentWidth) return null;
+    const depth = Math.max(departmentDepth, remoteOfficeEnabled ? CANVAS_H : LOCAL_OFFICE_CANVAS_HEIGHT);
+    return {
+      target: toWorld(departmentWidth / 2, depth / 2),
+      zoom: 52 * LOCAL_OFFICE_CANVAS_WIDTH / Math.max(departmentWidth, depth * 1.65),
+    };
+  }, [departmentDepth, departmentWidth, remoteOfficeEnabled]);
+  const cameraTarget = departmentCamera?.target ?? (remoteOfficeEnabled ? DISTRICT_CAMERA_TARGET : LOCAL_CAMERA_TARGET);
+  const cameraZoom = departmentCamera?.zoom ?? (remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : 56);
   const CAM_POS = useMemo<[number, number, number]>(
     () => computeOverviewCameraPosition(cameraTarget, cameraZoom),
     [cameraTarget, cameraZoom],
@@ -3474,16 +3563,26 @@ function RetroOfficeScene({
     () => furniture.filter((item) => item.type === "desk_cubicle"),
     [furniture],
   );
-  const deskLocations = useMemo(() => getDeskLocations(furniture), [furniture]);
+  const sceneDesks = useMemo(
+    () => departmentWing ? sceneFurniture.filter((item) => item.type === "desk_cubicle") : deskItems,
+    [departmentWing, deskItems, sceneFurniture],
+  );
+  const deskLocations = useMemo(() => getDeskLocations(sceneFurniture), [sceneFurniture]);
+  const sceneDeskAssignments = useMemo(() => departmentPlan ? allocateDepartmentRoomDesks({
+    plan: departmentPlan,
+    agentIds: agents.filter((agent) => !isRemoteOfficeAgentId(agent.id)).map((agent) => agent.id),
+    assignments: deskAssignmentByDeskUid,
+    overflowDeskIds: deskItems.map((desk) => desk._uid),
+  }).assignments : deskAssignmentByDeskUid, [agents, departmentPlan, deskAssignmentByDeskUid, deskItems]);
   const assignedDeskIndexByAgentId = useMemo(() => {
     const next: Record<string, number> = {};
-    deskItems.forEach((item, index) => {
-      const agentId = deskAssignmentByDeskUid[item._uid];
+    sceneDesks.forEach((item, index) => {
+      const agentId = sceneDeskAssignments[item._uid];
       if (!agentId) return;
       next[agentId] = index;
     });
     return next;
-  }, [deskAssignmentByDeskUid, deskItems]);
+  }, [sceneDeskAssignments, sceneDesks]);
   const janitorCleaningStops = useMemo(
     () => getJanitorCleaningStops(furniture),
     [furniture],
@@ -3569,7 +3668,7 @@ function RetroOfficeScene({
     gymWorkoutLocations,
     qaLabStations,
     meetingSeatLocations,
-    furnitureRef,
+    departmentWing ? navigationFurnitureRef : furnitureRef,
     lastSeenByAgentId,
     resolvedDeskHoldByAgentId,
     resolvedDanceUntilByAgentId,
@@ -3582,6 +3681,11 @@ function RetroOfficeScene({
     conversationGroups,
     conversationExpiryRef,
     courtyard,
+    departmentWalkableAreas && departmentGeometryKey ? {
+      walkableAreas: departmentWalkableAreas,
+      geometryKey: departmentGeometryKey,
+      firstDeskIndex: deskItems.length,
+    } : undefined,
   );
   useEffect(() => {
     const syncRenderAgentUi = () => {
@@ -3908,13 +4012,13 @@ function RetroOfficeScene({
     if (!monitorAgentId) return null;
     const deskIdx = assignedDeskIndexByAgentId[monitorAgentId];
     if (typeof deskIdx !== "number") return null;
-    const computerItems = furniture.filter((item) => item.type === "computer");
+    const computerItems = sceneFurniture.filter((item) => item.type === "computer");
     return (
       computerItems.find(
         (item) => resolveDeskIndexForItem(item, deskLocations) === deskIdx,
       ) ?? null
     );
-  }, [assignedDeskIndexByAgentId, deskLocations, furniture, monitorAgentId]);
+  }, [assignedDeskIndexByAgentId, deskLocations, sceneFurniture, monitorAgentId]);
   const agentRosterVisible = agentRosterOpen && !immersiveOverlayActive;
   const selectedItem = useMemo(
     () => furniture.find((item) => item._uid === selectedUid) ?? null,
@@ -3927,14 +4031,17 @@ function RetroOfficeScene({
   const selectedDeskActionItem = useMemo(
     () =>
       deskActionUid
-        ? (furniture.find(
+        ? (sceneDesks.find(
             (item) => item._uid === deskActionUid && item.type === "desk_cubicle",
           ) ?? null)
         : null,
-    [deskActionUid, furniture],
+    [deskActionUid, sceneDesks],
   );
   const selectedDeskActionAssignedAgentId =
+    selectedDeskActionItem ? (sceneDeskAssignments[selectedDeskActionItem._uid] ?? "") : "";
+  const selectedDeskReservationId =
     selectedDeskActionItem ? (deskAssignmentByDeskUid[selectedDeskActionItem._uid] ?? "") : "";
+  const selectedDepartmentDesk = selectedDeskActionItem && departmentWing?.furniture.includes(selectedDeskActionItem);
   const selectedDeskActionAssignedAgent = useMemo(
     () =>
       selectedDeskActionAssignedAgentId
@@ -3952,11 +4059,11 @@ function RetroOfficeScene({
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
   useEffect(() => {
     if (!onStandardDeskInventoryChange) return;
-    const ready = !courtyard && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
+    const ready = officeLayout === "standard" && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
       lastFurnitureSavedRef.current === furniture;
     onStandardDeskInventoryChange(ready ? deskItems : null);
     return () => onStandardDeskInventoryChange(null);
-  }, [courtyard, deskItems, editMode, furniture, layoutSaveError, layoutSaving, onStandardDeskInventoryChange, readOnly, sharedFurnitureHydrated]);
+  }, [deskItems, editMode, furniture, layoutSaveError, layoutSaving, officeLayout, onStandardDeskInventoryChange, readOnly, sharedFurnitureHydrated]);
   const reportLayoutSaveError = useCallback((error: string | null) => {
     layoutSaveErrorRef.current = error;
     setLayoutSaveError(error);
@@ -5365,19 +5472,16 @@ function RetroOfficeScene({
 
   const resolveAgentIdForDeskItem = useCallback(
     (uid: string) => {
-      const item = furniture.find((entry) => entry._uid === uid);
+      const item = sceneFurniture.find((entry) => entry._uid === uid);
       if (!item) return null;
-      const deskIdx = resolveDeskIndexForItem(
-        item,
-        getDeskLocations(furniture),
-      );
+      const deskIdx = resolveDeskIndexForItem(item, deskLocations);
       if (deskIdx < 0) return null;
       for (const [id, index] of deskByAgentRef.current) {
         if (index === deskIdx) return id;
       }
       return null;
     },
-    [deskByAgentRef, furniture],
+    [deskByAgentRef, deskLocations, sceneFurniture],
   );
 
   const openKanbanBoard = useCallback(
@@ -5416,7 +5520,7 @@ function RetroOfficeScene({
   const handleDeskClick = useCallback(
     (uid: string, shortcut?: OfficeStation) => {
       if (editMode) return;
-      const item = furniture.find((f) => f._uid === uid);
+      const item = sceneFurniture.find((f) => f._uid === uid);
       if (!item) return;
       setStationVisit(shortcut ? { station: shortcut, started: false } : null);
       if (item.type !== "desk_cubicle") {
@@ -5623,7 +5727,7 @@ function RetroOfficeScene({
       closeManualSmsBoothView,
       closeManualPhoneBoothView,
       editMode,
-      furniture,
+      sceneFurniture,
       manualSmsBoothOpen,
       manualPhoneBoothOpen,
       activeKanbanUid,
@@ -5671,7 +5775,7 @@ function RetroOfficeScene({
 
   const sendAssignedAgentToDesk = useCallback(
     (deskItem: FurnitureItem) => {
-      const agentId = deskAssignmentByDeskUid[deskItem._uid];
+      const agentId = sceneDeskAssignments[deskItem._uid];
       if (!agentId) return;
       const agent = renderAgentLookupRef.current.get(agentId);
       if (!agent) return;
@@ -5685,7 +5789,7 @@ function RetroOfficeScene({
         state: "walking",
       });
     },
-    [deskAssignmentByDeskUid, planPath, renderAgentLookupRef],
+    [sceneDeskAssignments, planPath, renderAgentLookupRef],
   );
 
   const handleGoToDesk = useCallback(() => {
@@ -5775,6 +5879,10 @@ function RetroOfficeScene({
     (wx: number, wz: number) => {
       if (drag.kind !== "placing" && drag.kind !== "moving") return;
       const { cx, cy } = worldToCanvas(wx, wz);
+      if (departments && cx >= LOCAL_OFFICE_CANVAS_WIDTH) {
+        setGhostPos(null);
+        return;
+      }
       if (drag.kind === "placing") {
         const preview = {
           _uid: "__placement_ghost__",
@@ -5792,11 +5900,12 @@ function RetroOfficeScene({
         setFurniture((prev) => prev.map((entry) => entry._uid === drag.uid ? moved : entry));
       }
     },
-    [courtyard, drag, setFurniture, worldToCanvas],
+    [courtyard, departments, drag, setFurniture, worldToCanvas],
   );
 
   const handleFloorClick = useCallback(
     (wx: number, wz: number) => {
+      if (departments && worldToCanvas(wx, wz).cx >= LOCAL_OFFICE_CANVAS_WIDTH) return;
       if (drag.kind === "placing") {
         const { cx, cy } = worldToCanvas(wx, wz);
         if (drag.itemType === "wall") {
@@ -5843,7 +5952,7 @@ function RetroOfficeScene({
       }
       if (drag.kind === "moving") setDrag({ kind: "idle" });
     },
-    [courtyard, drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
+    [courtyard, departments, drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
   );
 
   const startPlacing = useCallback((type: string) => {
@@ -6224,6 +6333,7 @@ function RetroOfficeScene({
             data-testid="office-3d-scene"
             data-office-theme={officeTheme}
             data-office-layout={officeLayout}
+            data-department-count={departments ? (organization?.departments.length ?? 0) : undefined}
             dpr={streamOutput?.dpr}
             adaptiveMaxDpr={streamOutput ? undefined : graphicsQualityConfig.maxDpr}
             frameloop={streamOutput ? "never" : "always"}
@@ -6267,7 +6377,9 @@ function RetroOfficeScene({
               zoomSpeed={0.8}
               panSpeed={0.6}
               minDistance={4}
-              maxDistance={65}
+              maxDistance={departmentCamera ? Math.max(65, Math.hypot(
+                CAM_POS[0] - cameraTarget[0], CAM_POS[1] - cameraTarget[1], CAM_POS[2] - cameraTarget[2],
+              ) * 1.8) : 65}
               maxPolarAngle={Math.PI / 2.2}
               enableRotate={!spaceDown}
               mouseButtons={{
@@ -6338,9 +6450,17 @@ function RetroOfficeScene({
                 forestLodge={forestLodge}
                 showRemoteOffice={remoteOfficeEnabled}
                 showLocalOffice={!courtyard}
+                eastEntrance={departmentWing ? DEPARTMENT_WING_ENTRANCE : undefined}
               />
             )}
             {courtyard && <CourtyardScene forestLodge={forestLodge} />}
+            {departmentWing && (
+              <DepartmentWingScene
+                wing={departmentWing}
+                forestLodge={forestLodge}
+                onDeskClick={editMode ? undefined : handleDeskClick}
+              />
+            )}
 
             {/* Wall pictures — procedural, no async loading. */}
             {(!courtyard || remoteOfficeEnabled) && (
@@ -7421,19 +7541,23 @@ function RetroOfficeScene({
               >
                 {t("Go to desk")}
               </button>
-              <button
-                type="button"
-                onClick={() => setDeskAssignPickerOpen((prev) => !prev)}
-                disabled={!onDeskAssignmentChange}
-                className="rounded-md border border-amber-700/35 bg-amber-900/18 px-2 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-800/30 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {t("Assign agent")}
-              </button>
+              {selectedDepartmentDesk ? (
+                <p className="self-center text-[11px] text-amber-100/70">{t("Assigned by the office organization")}</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDeskAssignPickerOpen((prev) => !prev)}
+                  disabled={!onDeskAssignmentChange}
+                  className="rounded-md border border-amber-700/35 bg-amber-900/18 px-2 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-800/30 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {t("Assign agent")}
+                </button>
+              )}
             </div>
-            {deskAssignPickerOpen && onDeskAssignmentChange ? (
+            {deskAssignPickerOpen && onDeskAssignmentChange && !selectedDepartmentDesk ? (
               <div className="mt-2">
                 <select
-                  value={selectedDeskActionAssignedAgentId}
+                  value={selectedDeskReservationId}
                   onChange={(event) => {
                     const nextAgentId = event.target.value.trim();
                     onDeskAssignmentChange(

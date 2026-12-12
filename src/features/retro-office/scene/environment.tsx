@@ -321,10 +321,12 @@ export const FloorAndWalls = memo(function FloorAndWalls({
   showRemoteOffice = true,
   showLocalOffice = true,
   forestLodge = false,
+  eastEntrance,
 }: {
   showRemoteOffice?: boolean;
   showLocalOffice?: boolean;
   forestLodge?: boolean;
+  eastEntrance?: { north: number; south: number };
 }) {
   const palette = forestLodge ? LODGE_PALETTE : CLASSIC_PALETTE;
   const districtWidth = CANVAS_W * SCALE;
@@ -366,6 +368,9 @@ export const FloorAndWalls = memo(function FloorAndWalls({
   const localSouthWallZ = localOfficeCenterZ + localOfficeHeight / 2;
   const localWestWallX = localOfficeCenterX - localOfficeWidth / 2;
   const localEastWallX = localOfficeCenterX + localOfficeWidth / 2;
+  const eastWallSegments = eastEntrance
+    ? [[0, eastEntrance.north], [eastEntrance.south, LOCAL_OFFICE_CANVAS_HEIGHT]]
+    : [[0, LOCAL_OFFICE_CANVAS_HEIGHT]];
   const groundCenterX = showRemoteOffice ? districtCenterX : localOfficeCenterX;
   const groundCenterZ = showRemoteOffice ? districtCenterZ : localOfficeCenterZ;
   const groundWidth = showRemoteOffice ? districtWidth : localOfficeWidth;
@@ -788,12 +793,16 @@ export const FloorAndWalls = memo(function FloorAndWalls({
           axis="z"
         />
       ) : null}
-      <PerimeterWall
-        forestLodge={forestLodge}
-        center={[localEastWallX, localOfficeCenterZ]} visible={showLocalOffice}
-        length={localOfficeHeight}
-        axis="z"
-      />
+      {eastWallSegments.map(([start, end]) => (
+        <PerimeterWall
+          key={start}
+          forestLodge={forestLodge}
+          center={[localEastWallX, localNorthWallZ + (start + end) / 2 * SCALE]}
+          visible={showLocalOffice}
+          length={(end - start) * SCALE}
+          axis="z"
+        />
+      ))}
       {showRemoteOffice ? (
         <PerimeterWall
           forestLodge={forestLodge}
@@ -833,10 +842,16 @@ export const FloorAndWalls = memo(function FloorAndWalls({
           <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
         </mesh>
       ) : null}
-      <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ]} visible={showLocalOffice}>
-        <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-        <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
-      </mesh>
+      {eastWallSegments.map(([start, end]) => (
+        <mesh
+          key={start}
+          position={[localEastWallX - 0.04, 0.03, localNorthWallZ + (start + end) / 2 * SCALE]}
+          visible={showLocalOffice}
+        >
+          <boxGeometry args={[0.04, 0.06, (end - start) * SCALE]} />
+          <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
+        </mesh>
+      ))}
       {showRemoteOffice ? (
         <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ + remoteOfficeOffsetZ]}>
           <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />

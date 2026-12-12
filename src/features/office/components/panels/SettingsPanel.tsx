@@ -497,9 +497,9 @@ export function SettingsPanel({
       ) : null}
       {officeLayout && onOfficeLayoutChange ? (
         <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
-          {t("3D office layout")}
+          {renderMode === "2d" ? t("2D office layout") : t("3D office layout")}
           <select
-            className="rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100 disabled:opacity-50"
+            className="min-w-0 max-w-[60%] rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100 disabled:opacity-50"
             value={officeLayout}
             disabled={officeLayoutChangeDisabled}
             onChange={(event) => {
@@ -507,7 +507,7 @@ export function SettingsPanel({
               if (option) onOfficeLayoutChange(option.id);
             }}
           >
-            {OFFICE_LAYOUT_OPTIONS.map(({ id, label }) => (
+            {OFFICE_LAYOUT_OPTIONS.filter(({ id }) => renderMode !== "2d" || id !== "courtyard").map(({ id, label }) => (
               <option key={id} value={id}>{t(label)}</option>
             ))}
           </select>

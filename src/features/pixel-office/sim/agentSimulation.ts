@@ -17,13 +17,16 @@ import {
   type PixelStationKind,
 } from "@/features/pixel-office/types";
 
+type PixelSimulationTick = {
+  inputs: PixelAgentInput[];
+  nowMs: number;
+  dtMs: number;
+  cleaningActive: boolean;
+  roomDeskByAgentId?: ReadonlyMap<string, string>;
+};
+
 export type PixelSimulation = {
-  tick: (params: {
-    inputs: PixelAgentInput[];
-    nowMs: number;
-    dtMs: number;
-    cleaningActive: boolean;
-  }) => PixelAgentPose[];
+  tick: (params: PixelSimulationTick) => PixelAgentPose[];
   /** Exposes internal state for tests/debugging. */
   getState: () => PixelSimState;
 };
@@ -476,12 +479,8 @@ export const createPixelSimulation = (map: PixelOfficeMap): PixelSimulation => {
     nowMs,
     dtMs,
     cleaningActive,
-  }: {
-    inputs: PixelAgentInput[];
-    nowMs: number;
-    dtMs: number;
-    cleaningActive: boolean;
-  }): PixelAgentPose[] => {
+    roomDeskByAgentId,
+  }: PixelSimulationTick): PixelAgentPose[] => {
     const stepMs = Math.min(Math.max(dtMs, 0), MAX_STEP_MS);
 
     // Roster sync: drop absent agents and free their desks.
@@ -503,13 +502,21 @@ export const createPixelSimulation = (map: PixelOfficeMap): PixelSimulation => {
       }
     }
 
-    // Sticky desk assignment: first free desk in map order, agents by id.
-    for (const input of sortedInputs) {
-      if (input.status !== "working" && input.status !== "error") continue;
-      if (state.deskByAgentId[input.id]) continue;
-      const used = new Set(Object.values(state.deskByAgentId));
-      const freeDesk = map.desks.find((deskSlot) => !used.has(deskSlot.id));
-      if (freeDesk) state.deskByAgentId[input.id] = freeDesk.id;
+    if (roomDeskByAgentId) {
+      for (const { id } of sortedInputs) {
+        const deskId = roomDeskByAgentId.get(id);
+        if (deskId && deskById.has(deskId)) state.deskByAgentId[id] = deskId;
+        else delete state.deskByAgentId[id];
+      }
+    } else {
+      // Sticky desk assignment in standard HQ: first free desk in map order.
+      for (const input of sortedInputs) {
+        if (input.status !== "working" && input.status !== "error") continue;
+        if (state.deskByAgentId[input.id]) continue;
+        const used = new Set(Object.values(state.deskByAgentId));
+        const freeDesk = map.desks.find((deskSlot) => !used.has(deskSlot.id));
+        if (freeDesk) state.deskByAgentId[input.id] = freeDesk.id;
+      }
     }
 
     for (const input of sortedInputs) {

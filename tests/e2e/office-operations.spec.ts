@@ -13,10 +13,17 @@ async function installWorkspaceFixture(page: Page) {
   return writes;
 }
 
-async function installGatewayFixture(page: Page) {
+async function installGatewayFixture(page: Page, withDepartment = false) {
   await stubStudioRoute(page, {
     version: 1,
     gateway: { url: "http://127.0.0.1:9119", token: "", adapterType: "hermes-agent" },
+    organizations: withDepartment ? {
+      "http://localhost:9119": {
+        revision: 1,
+        departments: [{ id: "support", name: "Support", leadId: "fixture" }],
+        members: [{ agentId: "fixture", role: "Manager", departmentId: "support", managerId: null }],
+      },
+    } : undefined,
     avatars: {},
     focused: {},
   });
@@ -192,4 +199,49 @@ test("camera-only SPEAKER mode frames a live reply and returns without showing i
   await expect.poll(shot, { timeout: 25_000 }).toBeNull();
   expect(workspaceWrites).toEqual([]);
   expect(gateway.calls.every((method) => method === "connect" || method === "agents.list")).toBe(true);
+});
+
+test("shares the department layout between Pixel and 3D without saving generated furniture", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 430, height: 690 });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("hermes-office-render-mode-v1", "2d");
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 80);
+    window.cancelAnimationFrame = (handle) => window.clearTimeout(handle);
+  });
+  const fonts = new Map([
+    ["codepoint-index/plane0/0-ff.json", "0-ff.json"],
+    ["font-meta/latin.json", "latin.json"],
+    ["font-files/latin/sans-serif.normal.400.woff", "noto-sans-latin.woff"],
+  ]);
+  await page.route("https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@*/**", (route) => {
+    const file = fonts.get(route.request().url().split("/packages/data/")[1]);
+    return file ? route.fulfill({
+      path: `tests/fixtures/office-benchmark-fonts/${file}`,
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }) : route.abort();
+  });
+  const writes = await installWorkspaceFixture(page);
+  await installGatewayFixture(page, true);
+  await page.goto("/office");
+  await expect(page.locator('[data-office-layout="standard"]')).toHaveAttribute("data-department-count", "1", { timeout: 25_000 });
+  const settings = page.getByRole("button", { name: "Studio settings" });
+  await settings.click();
+  const layout = page.getByRole("combobox", { name: "2D office layout" });
+  await layout.selectOption("departments");
+  await expect(page.locator('[data-office-layout="departments"] canvas').first()).toBeVisible();
+  await page.reload();
+  await expect(page.locator('[data-office-layout="departments"]')).toHaveAttribute("data-department-count", "1");
+  await page.getByTitle("Switch to the 3D office").click();
+  const scene = page.getByTestId("office-3d-scene");
+  await expect(scene).toHaveAttribute("data-office-layout", "departments", { timeout: 40_000 });
+  await expect(scene).toHaveAttribute("data-department-count", "1");
+  await expect(scene.locator("canvas").first()).toBeVisible();
+  await settings.press("Enter");
+  await page.getByRole("combobox", { name: "3D office layout" }).selectOption("standard");
+  await expect(scene).toHaveAttribute("data-office-layout", "standard");
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
 });

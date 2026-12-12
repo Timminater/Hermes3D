@@ -72,10 +72,11 @@ export const JANITOR_EXIT_POINTS: FacingPoint[] = [
 ];
 
 const GRID_CELL = 25;
-const GRID_COLS = Math.ceil(CANVAS_W / GRID_CELL);
-const GRID_ROWS = Math.ceil(CANVAS_H / GRID_CELL);
+const DEFAULT_GRID_COLUMNS = Math.ceil(CANVAS_W / GRID_CELL);
 
-export type NavGrid = Uint8Array;
+export type NavGrid = Uint8Array & { columns?: number };
+
+export type WalkableArea = { x: number; y: number; w: number; h: number };
 
 /**
  * Returns true if the given item type should block pathfinding cells.
@@ -86,8 +87,26 @@ export type NavGrid = Uint8Array;
 const itemBlocksNavigation = (type: string): boolean =>
   ITEM_METADATA[type]?.blocksNavigation ?? false;
 
-export function buildNavGrid(furniture: FurnitureItem[]): NavGrid {
-  const grid = new Uint8Array(GRID_COLS * GRID_ROWS);
+export function buildNavGrid(furniture: FurnitureItem[], areas?: readonly WalkableArea[]): NavGrid {
+  const width = areas ? Math.max(CANVAS_W, ...areas.map(({ x, w }) => x + w)) : CANVAS_W;
+  const height = areas ? Math.max(CANVAS_H, ...areas.map(({ y, h }) => y + h)) : CANVAS_H;
+  const columns = Math.ceil(width / GRID_CELL);
+  const rows = Math.ceil(height / GRID_CELL);
+  const grid: NavGrid = new Uint8Array(columns * rows);
+  if (columns !== DEFAULT_GRID_COLUMNS) grid.columns = columns;
+  if (areas) {
+    grid.fill(1);
+    const firstCell = (coordinate: number) => Math.ceil((coordinate - GRID_CELL / 2) / GRID_CELL);
+    for (const { x, y, w, h } of areas) {
+      const start = Math.max(0, firstCell(x));
+      const end = Math.min(columns, firstCell(x + w));
+      const firstRow = Math.max(0, firstCell(y));
+      const lastRow = Math.min(rows, firstCell(y + h));
+      for (let row = firstRow; row < lastRow; row += 1) {
+        grid.fill(0, row * columns + start, row * columns + end);
+      }
+    }
+  }
   const defaultPad = GRID_CELL * 0.6;
   for (const item of furniture) {
     if (!itemBlocksNavigation(item.type)) continue;
@@ -98,35 +117,37 @@ export function buildNavGrid(furniture: FurnitureItem[]): NavGrid {
     const x2 = bounds.x + bounds.w + itemPad;
     const y2 = bounds.y + bounds.h + itemPad;
     const c1 = Math.max(0, Math.floor(x1 / GRID_CELL));
-    const c2 = Math.min(GRID_COLS - 1, Math.floor(x2 / GRID_CELL));
+    const c2 = Math.min(columns - 1, Math.floor(x2 / GRID_CELL));
     const r1 = Math.max(0, Math.floor(y1 / GRID_CELL));
-    const r2 = Math.min(GRID_ROWS - 1, Math.floor(y2 / GRID_CELL));
+    const r2 = Math.min(rows - 1, Math.floor(y2 / GRID_CELL));
     for (let row = r1; row <= r2; row += 1) {
       for (let column = c1; column <= c2; column += 1) {
-        grid[row * GRID_COLS + column] = 1;
+        grid[row * columns + column] = 1;
       }
     }
   }
 
-  for (let column = 0; column < GRID_COLS; column += 1) {
+  for (let column = 0; column < columns; column += 1) {
     grid[column] = 1;
-    grid[(GRID_ROWS - 1) * GRID_COLS + column] = 1;
+    grid[(rows - 1) * columns + column] = 1;
   }
-  for (let row = 0; row < GRID_ROWS; row += 1) {
-    grid[row * GRID_COLS] = 1;
-    grid[row * GRID_COLS + GRID_COLS - 1] = 1;
+  for (let row = 0; row < rows; row += 1) {
+    grid[row * columns] = 1;
+    grid[row * columns + columns - 1] = 1;
   }
   return grid;
 }
 
 /** True when the nav cell containing (x, y) is inside the grid and unblocked. */
 export const isNavPointFree = (grid: NavGrid, x: number, y: number): boolean => {
+  const columns = grid.columns ?? DEFAULT_GRID_COLUMNS;
+  const rows = grid.length / columns;
   const column = Math.floor(x / GRID_CELL);
   const row = Math.floor(y / GRID_CELL);
-  if (column < 0 || column >= GRID_COLS || row < 0 || row >= GRID_ROWS) {
+  if (column < 0 || column >= columns || row < 0 || row >= rows) {
     return false;
   }
-  return grid[row * GRID_COLS + column] === 0;
+  return grid[row * columns + column] === 0;
 };
 
 /**
@@ -144,6 +165,8 @@ export const isNavAreaFree = (
   y: number,
   radius: number = AGENT_RADIUS,
 ): boolean => {
+  const columns = grid.columns ?? DEFAULT_GRID_COLUMNS;
+  const rows = grid.length / columns;
   const firstColumn = Math.floor((x - radius) / GRID_CELL);
   const lastColumn = Math.floor((x + radius) / GRID_CELL);
   const firstRow = Math.floor((y - radius) / GRID_CELL);
@@ -151,14 +174,14 @@ export const isNavAreaFree = (
   if (
     firstColumn < 0 ||
     firstRow < 0 ||
-    lastColumn >= GRID_COLS ||
-    lastRow >= GRID_ROWS
+    lastColumn >= columns ||
+    lastRow >= rows
   ) {
     return false;
   }
   for (let row = firstRow; row <= lastRow; row += 1) {
     for (let column = firstColumn; column <= lastColumn; column += 1) {
-      if (grid[row * GRID_COLS + column] !== 0) return false;
+      if (grid[row * columns + column] !== 0) return false;
     }
   }
   return true;
@@ -171,17 +194,19 @@ export function astar(
   ey: number,
   grid: NavGrid,
 ): { x: number; y: number }[] {
+  const columns = grid.columns ?? DEFAULT_GRID_COLUMNS;
+  const rows = grid.length / columns;
   const clamp = (value: number, low: number, high: number) =>
     Math.min(high, Math.max(low, value));
   const toCell = (x: number, y: number) => ({
-    c: clamp(Math.floor(x / GRID_CELL), 0, GRID_COLS - 1),
-    r: clamp(Math.floor(y / GRID_CELL), 0, GRID_ROWS - 1),
+    c: clamp(Math.floor(x / GRID_CELL), 0, columns - 1),
+    r: clamp(Math.floor(y / GRID_CELL), 0, rows - 1),
   });
   const cellCx = (column: number) => column * GRID_CELL + GRID_CELL / 2;
   const cellCy = (row: number) => row * GRID_CELL + GRID_CELL / 2;
 
   const findFree = (column: number, row: number) => {
-    if (!grid[row * GRID_COLS + column]) return { c: column, r: row };
+    if (!grid[row * columns + column]) return { c: column, r: row };
     for (let distance = 1; distance < 10; distance += 1) {
       for (let rowOffset = -distance; rowOffset <= distance; rowOffset += 1) {
         for (
@@ -199,13 +224,13 @@ export function astar(
           const nextColumn = column + columnOffset;
           if (
             nextRow < 0 ||
-            nextRow >= GRID_ROWS ||
+            nextRow >= rows ||
             nextColumn < 0 ||
-            nextColumn >= GRID_COLS
+            nextColumn >= columns
           ) {
             continue;
           }
-          if (!grid[nextRow * GRID_COLS + nextColumn]) {
+          if (!grid[nextRow * columns + nextColumn]) {
             return { c: nextColumn, r: nextRow };
           }
         }
@@ -229,12 +254,12 @@ export function astar(
   // fine-grained adjustment instead of staying put.
   if (sc === ec && sr === er) return [{ x: ex, y: ey }];
 
-  const nodeCount = GRID_COLS * GRID_ROWS;
+  const nodeCount = columns * rows;
   const gCost = new Float32Array(nodeCount).fill(Infinity);
   const parent = new Int32Array(nodeCount).fill(-1);
   const visited = new Uint8Array(nodeCount);
-  const startIndex = sr * GRID_COLS + sc;
-  const endIndex = er * GRID_COLS + ec;
+  const startIndex = sr * columns + sc;
+  const endIndex = er * columns + ec;
   gCost[startIndex] = 0;
 
   const open: [number, number][] = [];
@@ -297,8 +322,8 @@ export function astar(
       let node = current;
       while (node !== startIndex) {
         path.push({
-          x: cellCx(node % GRID_COLS),
-          y: cellCy(Math.floor(node / GRID_COLS)),
+          x: cellCx(node % columns),
+          y: cellCy(Math.floor(node / columns)),
         });
         node = parent[node];
       }
@@ -308,20 +333,20 @@ export function astar(
       return path;
     }
 
-    const currentColumn = current % GRID_COLS;
-    const currentRow = Math.floor(current / GRID_COLS);
+    const currentColumn = current % columns;
+    const currentRow = Math.floor(current / columns);
     for (const [columnOffset, rowOffset, cost] of directions) {
       const nextColumn = currentColumn + columnOffset;
       const nextRow = currentRow + rowOffset;
       if (
         nextColumn < 0 ||
-        nextColumn >= GRID_COLS ||
+        nextColumn >= columns ||
         nextRow < 0 ||
-        nextRow >= GRID_ROWS
+        nextRow >= rows
       ) {
         continue;
       }
-      const nextIndex = nextRow * GRID_COLS + nextColumn;
+      const nextIndex = nextRow * columns + nextColumn;
       if (visited[nextIndex] || grid[nextIndex]) continue;
 
       // For diagonal moves, require both orthogonal neighbours to be free so
@@ -329,9 +354,9 @@ export function astar(
       // E.g. moving NE (dc=+1, dr=-1) requires N (dc=0, dr=-1) and E (dc=+1, dr=0) to be clear.
       if (columnOffset !== 0 && rowOffset !== 0) {
         const orthogonalA =
-          (currentRow + rowOffset) * GRID_COLS + currentColumn;
+          (currentRow + rowOffset) * columns + currentColumn;
         const orthogonalB =
-          currentRow * GRID_COLS + (currentColumn + columnOffset);
+          currentRow * columns + (currentColumn + columnOffset);
         if (grid[orthogonalA] || grid[orthogonalB]) continue;
       }
       const nextCost = gCost[current] + cost;

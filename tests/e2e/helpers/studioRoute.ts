@@ -1,9 +1,10 @@
 import type { Page, Route, Request } from "@playwright/test";
-import { normalizeStudioSettings, sanitizeStudioSettings, type StudioGatewayAdapterType } from "@/lib/studio/settings";
+import { normalizeStudioSettings, sanitizeStudioSettings, type StudioGatewayAdapterType, type StudioSettings } from "@/lib/studio/settings";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
 
 export type StudioSettingsFixture = {
   version: 1;
+  organizations?: StudioSettings["organizations"];
   gateway: { url: string; token: string; adapterType?: StudioGatewayAdapterType } | null;
   voiceReplies?: Record<string, { enabled?: boolean; voiceId?: string | null; speed?: number }>;
   focused: Record<string, { mode: "focused"; filter: string; selectedAgentId: string | null }>;
@@ -29,6 +30,7 @@ const createStudioRoute = (initial: StudioSettingsFixture = DEFAULT_SETTINGS) =>
   let settings: StudioSettingsFixture = {
     version: 1,
     gateway: initial.gateway ?? null,
+    organizations: initial.organizations,
     focused: { ...(initial.focused ?? {}) },
     avatars: { ...(initial.avatars ?? {}) },
     voiceReplies: { ...(initial.voiceReplies ?? {}) },

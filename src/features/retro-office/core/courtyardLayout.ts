@@ -6,6 +6,7 @@ import type { CanvasPoint, FacingPoint, FurnitureItem, FurnitureSeed } from "@/f
 export const OFFICE_LAYOUT_OPTIONS = [
   { id: "standard", label: "Standard" },
   { id: "courtyard", label: "Courtyard" },
+  { id: "departments", label: "Department offices" },
 ] as const;
 
 export type OfficeLayout = (typeof OFFICE_LAYOUT_OPTIONS)[number]["id"];

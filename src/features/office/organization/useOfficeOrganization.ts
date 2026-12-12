@@ -5,7 +5,8 @@ import { normalizeGatewayKey, resolveOfficeOrganization } from "@/lib/studio/set
 import { EMPTY_ORGANIZATION, type OfficeOrganization } from "./organizationState";
 
 export function useOfficeOrganization(gatewayUrl: string, connected: boolean, settings: StudioSettingsCoordinator) {
-  const key = connected ? normalizeGatewayKey(gatewayUrl) : null;
+  const gatewayKey = normalizeGatewayKey(gatewayUrl);
+  const key = connected ? gatewayKey : null;
   const [record, setRecord] = useState<{ key: string; organization?: OfficeOrganization; error?: string }>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -37,6 +38,9 @@ export function useOfficeOrganization(gatewayUrl: string, connected: boolean, se
   const current = record?.key === key ? record : null;
   return {
     key,
+    // Keep room geometry through a transient disconnect, while editing and
+    // synchronization still require a live connection to the same gateway.
+    sceneOrganization: record?.key === gatewayKey ? record?.organization : undefined,
     organization: current?.organization ?? EMPTY_ORGANIZATION,
     loading: Boolean(key && !current),
     error: current?.error,

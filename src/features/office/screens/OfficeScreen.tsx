@@ -4734,6 +4734,8 @@ export function OfficeScreen({
         ) : officeRenderMode === "2d" ? (
         <PixelOffice2D
           agents={sceneAgents}
+          organization={officeOrganization.sceneOrganization}
+          deskAssignmentByDeskUid={deskAssignmentByDeskUid}
           animationState={officeAnimationState}
           streamingTextByAgentId={streamingTextByAgentId}
           renderMode={officeRenderMode}
@@ -4780,6 +4782,7 @@ export function OfficeScreen({
         ) : (
         <RetroOffice3D
           agents={sceneAgents}
+          organization={officeOrganization.sceneOrganization}
           storageNamespace={activeFloor.id}
           layoutPreset="office"
           sharedFurniture={workspacePreferences?.furniture}
