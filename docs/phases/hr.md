@@ -40,6 +40,16 @@ Use an endpoint that honors `tool_choice: "none"` and isolates its own execution
 
 **Future due date** schedules a review. HR can identify an existing candidate at submission, without hiring or running the task. Startup and hourly checks move due requests to the approval queue. An operator must confirm dispatch, even with automatic hiring enabled. You can reject future requests or hand assigned work to another qualified employee. A changed assignment is checked again on approval.
 
+### Request through a department lead
+
+1. In **HQ → HR Office → Policy**, set the department and project limits. Under the department's limit, choose an **Authorized staffing lead** and save the policy. Choose an active profile already assigned to the department in HR, or choose an active unassigned profile and designate its staffing department here. Each profile can be authorized for one department. Set visual leads and reporting lines separately in Studio's organization chart.
+2. In **Staffing → Request through a department lead**, open the lead's chat. With a provider that supports function calling, specify the specialist role, task, existing project with a staffing budget, estimated staffing credits, and whether the appointment is temporary or permanent. Mention any skills from the [approved list](../../server/hr/development.js) and put other requirements in the task. Include a review date for future work. The adapter supplies the department from the profile's authorization at the start of the chat turn.
+3. Check **Vacancies and assignments** for the entry and its requesting department lead. Approve or decline it as an operator. Lead requests wait for approval before any assignment, hire, or model call for the task, including when automatic temporary hiring is enabled. Approval uses the existing specialist matching, department headcount, and department and project budgets.
+
+To revoke access, choose **No staffing lead** and save the policy. Moving a profile to a different HR department or making it unavailable also revokes the grant. Existing requests stay available for operator review. Only direct chat makes the staffing tool available to the authorized profile.
+
+Use **Department onboarding guidance** in the department limit to give newly hired specialists instructions about the team's working practices. HR includes that guidance in their generated prompt and updates the generated onboarding section when reassigning a managed specialist. Keep sensitive data out of prompts sent to the configured model provider.
+
 ## Organization and availability
 
 The protected HR Manager leads Human Resources when the role is open. HR and the primary Hermes profile have permanent protection. **Policy** can protect additional active employees. While HR is enabled, create and remove staff through HR. The old creation and dismissal controls are disabled. The HR manager has a chat profile and a dedicated HQ panel in the existing office.

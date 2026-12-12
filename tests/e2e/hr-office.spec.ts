@@ -9,7 +9,7 @@ const STAFFING = { role: "Proofreader", department: "Editorial", project: "Handb
 
 type ActionFrame = HrAction & { connectionScope: string; revision: number; idempotencyKey: string };
 
-async function installGatewayFixture(page: Page, supportsHr: boolean) {
+async function installGatewayFixture(page: Page, supportsHr: boolean, withLead = false) {
   await page.addInitScript(() => localStorage.setItem("hermes-office-render-mode-v1", "2d"));
   await stubStudioRoute(page, {
     version: 1, gateway: { url: "http://127.0.0.1:9119", token: "", adapterType: "hermes" }, avatars: {}, focused: {},
@@ -22,9 +22,11 @@ async function installGatewayFixture(page: Page, supportsHr: boolean) {
   const actions: ActionFrame[] = [];
   const agents = [{ id: "hermes", identity: { name: "Hermes" } }];
   if (supportsHr) agents.push({ id: "hr-manager", identity: { name: "HR Manager" } });
+  if (withLead) agents.push({ id: "editor", identity: { name: "Editor" } });
   const methods = ["agents.list", "sessions.list", "tasks.list"];
   if (supportsHr) methods.push("hr.status", "hr.action");
   let snapshot: HrSnapshot = {
+    ...(withLead ? { departmentStaffing: true } : {}),
     revision: 4, models: [MODEL], skills: ["quality-check"], reports: [], audit: [], requests: [],
     policy: { autoHire: false, autoCoach: false, protectedIds: ["hermes", "hr-manager"], idleDays: [7, 14, 30, 60, 90],
       departments: [{ department: STAFFING.department, budget: 4, maxStaff: 2 }], projects: [{ project: STAFFING.project, budget: 4 }] },
@@ -50,7 +52,9 @@ async function installGatewayFixture(page: Page, supportsHr: boolean) {
         case "hr.action": {
           actions.push(params);
           if (!supportsHr || params.revision !== snapshot.revision || !params.idempotencyKey) return reject("Invalid HR mutation.");
-          if (params.type === "request") {
+          if (params.type === "policy" && withLead) {
+            snapshot = { ...snapshot, policy: params.policy, revision: snapshot.revision + 1 };
+          } else if (params.type === "request") {
             snapshot = { ...snapshot, revision: snapshot.revision + 1, requests: [{
               role: params.role, department: params.department, project: params.project, task: params.task,
               cost: params.cost, temporary: params.temporary, skills: params.skills, dueAt: params.dueAt ?? null,
@@ -154,4 +158,26 @@ test.describe("Dutch HR", () => {
     expect(actions).toEqual([{ ...STAFFING, task: "Language", type: "request",
       connectionScope: "fixture-office", revision: 4, idempotencyKey: expect.any(String) }]);
   });
+});
+
+test("an operator authorizes a staffing lead and can open their chat without sending a message", async ({ page }) => {
+  const { calls, actions } = await installGatewayFixture(page, true, true);
+  const tabs = await openHeadquarters(page, calls);
+  await tabs.getByRole("tab", { name: "HR Office" }).click();
+  const panel = page.getByRole("tabpanel", { name: "HR Office" });
+  await panel.getByRole("button", { name: "Policy", exact: true }).click();
+  const policy = panel.getByTestId("hr-policy-form");
+  await policy.getByLabel("Authorized staffing lead").selectOption("editor");
+  await policy.getByLabel("Department onboarding guidance").fill("Read the style guide.");
+  await policy.getByRole("button", { name: "Review policy changes" }).click();
+  expect(actions).toEqual([]);
+  await page.getByTestId("hr-action-confirmation").getByRole("button", { name: "Save HR policy" }).click();
+  await expect(panel.getByText("HR policy saved.")).toBeVisible();
+  expect(actions).toMatchObject([{ type: "policy", policy: { departments: [
+    { department: STAFFING.department, leadAgentId: "editor", onboardingGuidance: "Read the style guide." },
+  ] } }]);
+  await panel.getByRole("button", { name: "Staffing", exact: true }).click();
+  await panel.getByRole("button", { name: "Chat with Editor" }).click();
+  await expect(page.getByTestId("office-chat-viewport")).toContainText("Editor");
+  expect(calls).not.toContain("chat.send");
 });

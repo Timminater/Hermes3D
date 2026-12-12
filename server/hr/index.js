@@ -2,7 +2,9 @@
 
 const { createHash, randomUUID } = require("node:crypto");
 const { bootstrap, snapshot, validateStoredHr } = require("./personnel-state");
-const { policyFrom, plan, assign, checkCapacity } = require("./personnel-staffing");
+const {
+  policyFrom, plan, assign, checkCapacity, canLeadDepartment, departmentForLead, scopeLeadRequest, leadRequestIdentity,
+} = require("./personnel-staffing");
 const { applyLifecycle, canExpire } = require("./personnel-lifecycle");
 const development = require("./development");
 
@@ -30,6 +32,13 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
       const data = startup ? bootstrap(draft, defaultModel, now) : structuredClone(draft.hr.get("office"));
       const log = (action, detail) => data.audit.push({ at: now, action, detail: redact(detail).slice(0, 1000) });
       const value = edit({ office: data, state: draft, now, log });
+      for (const entry of data.policy.departments) {
+        const { department, leadAgentId } = entry;
+        if (leadAgentId && !canLeadDepartment(find(data, leadAgentId), department)) {
+          delete entry.leadAgentId;
+          log("lead removed", `${department} · ${leadAgentId}`);
+        }
+      }
       data.revision++;
       draft.hr.set("office", data);
       return value;
@@ -189,13 +198,20 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
     }
   }
 
-  function staff(context, params, receipt) {
+  function staff(context, params, receipt, leadAgentId) {
     const { office: data, state: draft, now, log } = context;
     const { type } = params;
     let request;
     if (type === "request") {
       request = plan(data, params, now);
       data.requests.push(request);
+      if (leadAgentId) {
+        request.requestedByLeadId = leadAgentId;
+        if (request.status === "pending") request.reason = "Department lead request awaiting operator approval.";
+        receipt.requestId = request.id;
+        log("lead request", `${request.id} · ${leadAgentId} · ${request.department}`);
+        return request;
+      }
     } else {
       request = data.requests.find((item) => item.id === params.requestId);
       if (!request || !(request.status === "pending" || (type === "reject" && request.status === "planned"))) {
@@ -243,9 +259,9 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
     });
   }
 
-  async function submit(params, key, signal) {
+  async function submit(params, key, signal, leadAgentId) {
     const { revision, idempotencyKey, ...action } = params;
-    const hash = digest(action);
+    const hash = digest(leadAgentId ? leadRequestIdentity(action) : action);
     const previous = office().receipts.find((entry) => entry.key === key);
     if (previous) {
       if (previous.hash !== hash) throw new Error("The submission key is already associated with another HR change.");
@@ -284,12 +300,21 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
             const previous = new Map(previousPolicy[collection].map((row) => [row[field], row]));
             for (const item of policy[collection]) {
               const name = item[field];
-              if (JSON.stringify(previous.get(name)) !== JSON.stringify(item)) {
+              const prior = previous.get(name);
+              if (!prior || item.budget !== prior.budget || item.maxStaff !== prior.maxStaff) {
                 log("budget", `${field} · ${name} · ${item.budget} credits${field === "department" ? " · " + item.maxStaff + " places" : ""}`);
               }
+              if (item.leadAgentId !== prior?.leadAgentId) {
+                if (prior?.leadAgentId) log("lead removed", `${name} · ${prior.leadAgentId}`);
+                if (item.leadAgentId) log("lead authorized", `${name} · ${item.leadAgentId}`);
+              }
+              if (item.onboardingGuidance !== prior?.onboardingGuidance) log("department guidance", name);
               previous.delete(name);
             }
-            for (const name of previous.keys()) log("budget", `Removed ${field} limit · ${name}`);
+            for (const [name, prior] of previous) {
+              log("budget", `Removed ${field} limit · ${name}`);
+              if (prior.leadAgentId) log("lead removed", `${name} · ${prior.leadAgentId}`);
+            }
           }
           for (const id of new Set([...policy.protectedIds, ...previousPolicy.protectedIds])) {
             const protectedNow = policy.protectedIds.includes(id);
@@ -305,7 +330,7 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
         case "request":
         case "approve":
         case "reject":
-          return staff(context, params, receipt);
+          return staff(context, params, receipt, leadAgentId);
         case "apply":
         case "rollback":
           if (busy(params.agentId)) throw new Error("The employee is busy.");
@@ -342,17 +367,26 @@ function createHr({ state, home, defaultModel, isBusy, redact, notify, dispatch,
     return read();
   }
 
-  async function request(args, signal, parentRunId = randomUUID()) {
+  async function request(args, signal, runId = randomUUID(), lead) {
     // Whitelist tool inputs. HR tools cannot set policy, approve or dismiss staff.
     const { role, department, project, task, skills, temporary, cost, dueAt } = args;
-    const action = { type: "request", role, department, project, task, skills, temporary, cost, dueAt };
-    const idempotencyKey = `manager:${digest([parentRunId, action])}`;
-    const item = await submit({ ...action, idempotencyKey, revision: office().revision }, idempotencyKey, signal);
+    const input = { role, department, project, task, skills, temporary, cost, dueAt };
+    const action = { type: "request", ...(lead ? scopeLeadRequest(office(), lead.agentId, lead.department, input) : input) };
+    const idempotencyKey = lead
+      ? `lead:${digest([lead.agentId, runId, leadRequestIdentity(action)])}`
+      : `manager:${digest([runId, action])}`;
+    const item = await submit({ ...action, idempotencyKey, revision: office().revision }, idempotencyKey, signal, lead?.agentId);
     return { requestId: item.id, status: item.status, agentId: item.agentId, reason: item.reason, response: item.response };
   }
 
+  function requestFromAgent(args, { agentId, signal, runId, hrLeadDepartment }) {
+    if (!agentId || !state.get().agentRegistry.has(agentId)) throw new Error("HR staffing is unavailable to this agent.");
+    return request(args, signal, runId, CORE.has(agentId) ? undefined : { agentId, department: hrLeadDepartment });
+  }
+
   return {
-    handle, request, tick, recordOutcome, syncRoster, isProtected, isAvailable,
+    handle, request, requestFromAgent, tick, recordOutcome, syncRoster, isProtected, isAvailable,
+    leadDepartment: (id) => state.get().agentRegistry.has(id) ? departmentForLead(office(), id) : undefined,
     isManaged: (id) => isStoredHrManaged(office(), id),
     isEvaluating: (id) => evaluating.has(id),
   };

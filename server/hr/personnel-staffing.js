@@ -53,6 +53,65 @@ function limits(value, name, includeHeadcount) {
   return entries;
 }
 
+function canLeadDepartment(employee, department) {
+  return employee?.status === "active" && !CORE_IDS.includes(employee.agentId)
+    && (!employee.department || key(employee.department) === key(department));
+}
+
+function departmentForLead(office, agentId) {
+  const department = office.policy.departments.find((entry) => entry.leadAgentId === agentId);
+  const employee = department && office.employees.find((person) => person.agentId === agentId);
+  return department && canLeadDepartment(employee, department.department) ? department.department : undefined;
+}
+
+function scopeLeadRequest(office, leadAgentId, expectedDepartment, input) {
+  const scope = departmentForLead(office, leadAgentId);
+  if (!scope) throw new Error("HR staffing is unavailable to this agent.");
+  if (!expectedDepartment || key(scope) !== key(expectedDepartment)) {
+    throw new Error("HR staffing authorization changed during this turn. Start a new chat turn.");
+  }
+  if (input.department !== undefined && key(field(input.department, "department", 80, true)) !== key(scope)) {
+    throw new Error("A department lead can request staff only for their own department.");
+  }
+  const request = staffingInput(office, { ...input, department: scope });
+  if (!office.policy.projects.some((entry) => entry.project === request.project)) {
+    throw new Error("Select a project with an HR staffing budget.");
+  }
+  return request;
+}
+
+function leadRequestIdentity(request) {
+  return {
+    ...request, department: key(request.department), project: key(request.project), role: key(request.role),
+    skills: [...request.skills].sort(),
+  };
+}
+
+function departmentSettings(raw, office) {
+  const entries = limits(raw, "department", true);
+  const leadIds = new Set();
+  for (const [index, entry] of entries.entries()) {
+    const previous = office.policy?.departments?.find(({ department }) => key(department) === key(entry.department));
+    const { leadAgentId = previous?.leadAgentId, onboardingGuidance = previous?.onboardingGuidance } = raw[index];
+    if (leadAgentId != null) {
+      if (typeof leadAgentId !== "string" || leadAgentId.length > 128 ||
+        !canLeadDepartment(office.employees.find(({ agentId }) => agentId === leadAgentId), entry.department)) {
+        throw new Error("Choose an active employee assigned to this department or an unassigned employee.");
+      }
+      if (leadIds.has(leadAgentId)) throw new Error("A department lead can request staff for only one department.");
+      leadIds.add(leadAgentId);
+      entry.leadAgentId = leadAgentId;
+    }
+    if (onboardingGuidance !== undefined) {
+      if (typeof onboardingGuidance !== "string" || onboardingGuidance.length > 2_000) {
+        throw new Error("Department onboarding guidance must be at most 2000 characters.");
+      }
+      if (onboardingGuidance.trim()) entry.onboardingGuidance = onboardingGuidance.trim();
+    }
+  }
+  return entries;
+}
+
 function policyFrom(raw, office) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid staffing policy.");
   const protectedIds = rows(raw.protectedIds, "protected agents", (value) => {
@@ -70,13 +129,13 @@ function policyFrom(raw, office) {
     autoHire: flag(raw.autoHire, "automatic hiring setting"),
     autoCoach: flag(raw.autoCoach, "automatic coaching setting"),
     protectedIds: [...new Set([...CORE_IDS, ...protectedIds])],
-    departments: limits(raw.departments, "department", true),
+    departments: departmentSettings(raw.departments, office),
     projects: limits(raw.projects, "project", false),
     idleDays,
   };
 }
 
-function plan(office, params, now) {
+function staffingInput(office, params) {
   const role = field(params.role, "role", 80, true);
   const departmentLabel = field(params.department, "department", 80, true);
   const projectLabel = field(params.project, "project", 80, true);
@@ -89,14 +148,20 @@ function plan(office, params, now) {
     return skill;
   });
   const dueAt = params.dueAt == null ? null : integer(params.dueAt, "review date", 0, 8_640_000_000_000_000);
-  if (dueAt !== null && dueAt <= now) throw new Error("The staffing review date must be in the future.");
-  const planned = dueAt !== null;
   return {
-    id: randomUUID(), role, department, project, task,
+    role, department, project, task, dueAt,
     skills: [...new Set(requestedSkills)],
     temporary: flag(params.temporary, "temporary assignment setting"),
     cost: integer(params.cost, "staffing cost", 1, MAX_CREDITS),
-    dueAt, status: planned ? "planned" : "pending",
+  };
+}
+
+function plan(office, params, now) {
+  const input = staffingInput(office, params);
+  if (input.dueAt !== null && input.dueAt <= now) throw new Error("The staffing review date must be in the future.");
+  const planned = input.dueAt !== null;
+  return {
+    id: randomUUID(), ...input, status: planned ? "planned" : "pending",
     reason: planned ? "Scheduled for staffing review." : "Awaiting staffing review.",
     agentId: null, model: "",
   };
@@ -170,6 +235,8 @@ function createSpecialist(office, request, { state, home, now }) {
     review: "Probation started.", recommendations: [], probationUntil: now + 14 * DAY,
     expiresAt: request.temporary ? now + 30 * DAY : null, canRollback: false, managed: true,
   };
+  const guidance = onboardingForDepartment(office, employee.department);
+  if (guidance) employee.onboardingGuidance = guidance;
   checkCapacity(office, employee);
   const boundaries = "Work only on the assigned task within the office's authorized scope. Report missing data, permissions, or dependencies.";
   state.agentRegistry.set(agentId, {
@@ -181,8 +248,13 @@ function createSpecialist(office, request, { state, home, now }) {
   return employee;
 }
 
+function onboardingForDepartment(office, department) {
+  return office.policy.departments?.find((entry) => key(entry.department) === key(department))?.onboardingGuidance || "";
+}
+
 function specialistHeading(employee) {
-  return `You are a specialist in the role of ${employee.role}.\n\nDepartment: ${employee.department}. Project: ${employee.project}.`;
+  const scope = `You are a specialist in the role of ${employee.role}.\n\nDepartment: ${employee.department}. Project: ${employee.project}.`;
+  return employee.onboardingGuidance ? `${scope}\n\nDepartment onboarding guidance:\n${employee.onboardingGuidance}` : scope;
 }
 
 function specialistPrompt(employee, boundaries) {
@@ -231,4 +303,7 @@ function assign(office, request, options) {
   request.reason = matched ? "Assigned to an available specialist." : "New specialist provisioned and assigned.";
 }
 
-module.exports = { policyFrom, plan, assign, checkCapacity, specialistHeading, specialistPrompt };
+module.exports = {
+  policyFrom, plan, assign, checkCapacity, canLeadDepartment, departmentForLead, scopeLeadRequest,
+  leadRequestIdentity, onboardingForDepartment, specialistHeading, specialistPrompt,
+};

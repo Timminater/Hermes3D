@@ -23,7 +23,7 @@ const views = [
 type View = typeof views[number]["id"];
 type Confirmation = HrConfirmation & { revision: number };
 
-type Props = { hr: HrController; organization?: OfficeOrganization };
+type Props = { hr: HrController; organization?: OfficeOrganization; onOpenLeadChat?: (agentId: string) => void };
 
 function Overview({ snapshot, organization, changeView }: {
   snapshot: HrSnapshot; organization?: OfficeOrganization; changeView: (view: View) => void;
@@ -183,7 +183,7 @@ function submissionLabel(action: HrAction) {
   return label;
 }
 
-function HrPanelContent({ hr, organization, snapshot }: Props & { snapshot: HrSnapshot }) {
+function HrPanelContent({ hr, organization, snapshot, onOpenLeadChat }: Props & { snapshot: HrSnapshot }) {
   const [view, setView] = useState<View>("overview");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +209,7 @@ function HrPanelContent({ hr, organization, snapshot }: Props & { snapshot: HrSn
     try {
       finish(action, await hr.act(action, revision));
     } catch (reason) {
-      setError(reason instanceof Error ? tError(reason.message) : t("Studio could not perform the HR action."));
+      setError(reason instanceof Error ? tError(t(reason.message)) : t("Studio could not perform the HR action."));
     }
   }
   const queued = snapshot.requests.filter((request) => request.status === "pending").length;
@@ -236,7 +236,8 @@ function HrPanelContent({ hr, organization, snapshot }: Props & { snapshot: HrSn
       }}>{t("Retry same action")}</button>
     </div>}
     {view === "overview" && <Overview snapshot={snapshot} organization={organization} changeView={setView} />}
-    {view === "staffing" && <HrStaffing snapshot={snapshot} organization={organization} confirm={confirm} busy={busy} requestVersion={requestVersion} />}
+    {view === "staffing" && <HrStaffing snapshot={snapshot} organization={organization} confirm={confirm} busy={busy}
+      requestVersion={requestVersion} onOpenLeadChat={onOpenLeadChat} />}
     {view === "employees" && <HrEmployees snapshot={snapshot} organization={organization} confirm={confirm} busy={busy} />}
     {view === "policy" && <HrPolicyPanel key={policyVersion} snapshot={snapshot} organization={organization} confirm={confirm} busy={busy} />}
     {view === "activity" && <Activity snapshot={snapshot} confirm={confirm} busy={busy} />}
@@ -245,7 +246,7 @@ function HrPanelContent({ hr, organization, snapshot }: Props & { snapshot: HrSn
   </div>;
 }
 
-export function HrPanel({ hr, organization }: Props) {
+export function HrPanel({ hr, organization, onOpenLeadChat }: Props) {
   if (!hr.enabled) return <p className={`p-3 ${hrMuted}`}>{t("Connect to an authenticated standalone adapter with HR enabled.")}</p>;
   if (!hr.snapshot) return <div className="grid justify-items-start gap-2 p-3">
     {hr.error ? <>
@@ -253,5 +254,5 @@ export function HrPanel({ hr, organization }: Props) {
       <button type="button" className={hrButton} onClick={() => { void hr.refresh(); }}>{t("Retry HR")}</button>
     </> : <p role="status" className={hrMuted}>{t("Loading HR records…")}</p>}
   </div>;
-  return <HrPanelContent key={hr.scopeKey} hr={hr} organization={organization} snapshot={hr.snapshot} />;
+  return <HrPanelContent key={hr.scopeKey} hr={hr} organization={organization} snapshot={hr.snapshot} onOpenLeadChat={onOpenLeadChat} />;
 }

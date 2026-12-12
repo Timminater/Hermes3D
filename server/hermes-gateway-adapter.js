@@ -39,7 +39,7 @@ const { readServerEvents } = require("./hermes-adapter-sse");
 const { createApprovalManager } = require("./hermes-adapter-approvals");
 const { createTeamRuns, TEAM_RUN_METHODS, TEAM_TIMEOUT } = require("./hermes-adapter-team-runs");
 const { createHr, isStoredHrManaged } = require("./hr");
-const { buildPrompt } = require("./hr/development");
+const { buildPrompt, skills: hrSkills } = require("./hr/development");
 
 function loadDotenvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -249,6 +249,20 @@ const BATCH_DELEGATION_TOOL = {
   },
 };
 
+const HR_REQUEST_FIELDS = {
+  role: { type: "string" },
+  project: { type: "string" },
+  task: { type: "string" },
+  skills: {
+    type: "array", items: { type: "string", enum: hrSkills },
+    description: "Select approved skills from the catalog. Use an empty array when none apply and describe other requirements in the task.",
+  },
+  temporary: { type: "boolean", description: "True for a temporary appointment, false for a permanent appointment." },
+  cost: { type: "integer", minimum: 1, description: "Estimated staffing credits for a new specialist." },
+  dueAt: { type: "integer", description: "Future review date in Unix milliseconds, if needed." },
+};
+const HR_REQUEST_REQUIRED = ["role", "project", "task", "skills", "temporary", "cost"];
+
 const HR_STAFFING_TOOL = {
   type: "function",
   function: {
@@ -257,17 +271,21 @@ const HR_STAFFING_TOOL = {
     parameters: {
       type: "object",
       additionalProperties: false,
-      required: ["role", "department", "project", "task", "skills", "temporary", "cost"],
-      properties: {
-        role: { type: "string" },
-        department: { type: "string" },
-        project: { type: "string" },
-        task: { type: "string" },
-        skills: { type: "array", items: { type: "string" } },
-        temporary: { type: "boolean" },
-        cost: { type: "integer", minimum: 1, description: "Estimated staffing credits for a new specialist." },
-        dueAt: { type: "integer", description: "Future review date in Unix milliseconds, if needed." },
-      },
+      required: [...HR_REQUEST_REQUIRED, "department"],
+      properties: { ...HR_REQUEST_FIELDS, department: { type: "string" } },
+    },
+  },
+};
+const HR_LEAD_STAFFING_TOOL = {
+  type: "function",
+  function: {
+    name: HR_STAFFING_TOOL.function.name,
+    description: "Request a specialist for your assigned department and a project with an HR budget. The operator decides whether to approve and dispatch the work.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: HR_REQUEST_REQUIRED,
+      properties: HR_REQUEST_FIELDS,
     },
   },
 };
@@ -592,11 +610,11 @@ const approvals = createApprovalManager({
   },
 });
 
-function beginRun({ runId, sessionKey, agentId, parentSignal, teamRunId, hrAssignment = false }) {
+function beginRun({ runId, sessionKey, agentId, parentSignal, teamRunId, hrAssignment = false, hrLeadDepartment }) {
   const controller = new AbortController();
   const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal;
   const run = {
-    runId, sessionKey, agentId, controller, signal, approvalRequests: new Set(), teamRunId, hrAssignment,
+    runId, sessionKey, agentId, controller, signal, approvalRequests: new Set(), teamRunId, hrAssignment, hrLeadDepartment,
     startedAt: Date.now(), allowApprovals: !hrAssignment,
   };
   signal.addEventListener("abort", () => approvals.abortRun(run), { once: true });
@@ -872,11 +890,10 @@ async function executeToolCall(name, args, run) {
     case "dismiss_agent":      return execDismissAgent(args);
     case "read_agent_context": return execReadAgentContext(args);
     case "request_hr_staffing": {
-      if (!hr || ![AGENT_ID, HR_MANAGER_ID].includes(run.agentId)) {
+      if (!hr) {
         return JSON.stringify({ ok: false, error: "HR staffing is unavailable to this agent." });
       }
-      const { role, department, project, task, skills, temporary, cost, dueAt } = args;
-      const result = await hr.request({ role, department, project, task, skills, temporary, cost, dueAt }, run.signal, run.runId);
+      const result = await hr.requestFromAgent(args, run);
       return JSON.stringify(result);
     }
     case "hr_staffing_overview": {
@@ -886,7 +903,7 @@ async function executeToolCall(name, args, run) {
       const { employees, skills, policy } = await hr.handle("hr.status", {});
       return JSON.stringify({
         skills,
-        departments: policy.departments,
+        departments: policy.departments.map(({ department, maxStaff, budget }) => ({ department, maxStaff, budget })),
         idleDays: policy.idleDays,
         headcount: employees.length,
         employees: employees.slice(0, 100).map(({
@@ -904,7 +921,11 @@ async function runAgenticLoop(run, agent, userMessage, tools, events) {
   const teamGuide = tools.includes(BATCH_DELEGATION_TOOL)
     ? "For a goal with independent subtasks, use delegate_team to give each existing specialist a distinct task and wait for their results. Synthesize the results and report any failed or incomplete assignments."
     : "";
-  const prompt = [buildSystemPrompt(agent), teamGuide].filter(Boolean).join("\n\n");
+  const department = tools.includes(HR_LEAD_STAFFING_TOOL) ? run.hrLeadDepartment : undefined;
+  const leadGuide = department
+    ? `You can submit a staffing request for your assigned department, ${department}, using request_hr_staffing. Confirm the role, task, project, estimated staffing credits and whether the appointment is temporary or permanent if they are unclear. Use the approved skills from the tool schema. Put other requirements in the task and use an empty skills list if none apply. Report the returned request ID and status. Wait for the operator's decision before treating the work as assigned.`
+    : "";
+  const prompt = [buildSystemPrompt(agent), teamGuide, leadGuide].filter(Boolean).join("\n\n");
   const messages = prompt ? [{ role: "system", content: prompt }] : [];
   if (!agent.settings.wipe) messages.push(...getHistory(run.sessionKey));
   messages.push({ role: "user", content: userMessage });
@@ -990,9 +1011,9 @@ const ADAPTER_METHODS = [
   ...(HR_ENABLED ? HR_METHODS : []),
 ];
 
-function toolsForAgent(agentId) {
+function toolsForAgent({ agentId, hrLeadDepartment }) {
   if (hr && agentId === HR_MANAGER_ID) return [HR_OVERVIEW_TOOL, HR_STAFFING_TOOL];
-  if (agentId !== AGENT_ID) return [];
+  if (agentId !== AGENT_ID) return hrLeadDepartment ? [HR_LEAD_STAFFING_TOOL] : [];
   return [
     ...(hr ? [...HR_ORCHESTRATOR_TOOLS, HR_STAFFING_TOOL] : TEAM_TOOLS),
     ...(teamRuns ? [BATCH_DELEGATION_TOOL] : []),
@@ -1004,7 +1025,7 @@ async function runChat(run, agent, message) {
   events.lifecycle("start");
   let phase = "end";
   try {
-    const text = await runAgenticLoop(run, agent, message, toolsForAgent(agent.id), events);
+    const text = await runAgenticLoop(run, agent, message, toolsForAgent(run), events);
     commitResponse(run, agent, message, text);
     events.chat("final", { stopReason: "end_turn", message: { role: "assistant", content: text } });
     const recent = [{ key: run.sessionKey, updatedAt: Date.now() }];
@@ -1222,7 +1243,7 @@ async function handleMethod(method, params, id) {
       }
       if (isAgentBusy(agent.id)) return busy();
       storeRunStart(runId, fingerprint);
-      const run = beginRun({ runId, sessionKey, agentId: agent.id });
+      const run = beginRun({ runId, sessionKey, agentId: agent.id, hrLeadDepartment: hr?.leadDepartment(agent.id) });
       setImmediate(() => void runChat(run, agent, message));
       return resOk(id, { status: "started", runId });
     }

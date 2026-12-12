@@ -4,6 +4,7 @@ import { hrNumber } from "./hrUi";
 const staffingReasons = new Set([
   "Scheduled for staffing review.",
   "Awaiting staffing review.",
+  "Department lead request awaiting operator approval.",
   "Matching specialist identified for future staffing review.",
   "No available specialist matches this work. A new hire requires approval.",
   "Assigned to an available specialist.",
@@ -172,6 +173,8 @@ const auditLabels: Readonly<Record<string, string>> = {
   apply: "Coaching applied", budget: "Budget", completed: "Assignment completed", delete: "Profile dismissed",
   due: "Staffing due", evaluation: "Coaching evaluated", "evaluation failed": "Evaluation failed",
   "evaluation started": "Evaluation started", failed: "Assignment failed", hire: "Profile hired",
+  "lead request": "Department lead requested staff", "lead authorized": "Department lead authorized",
+  "lead removed": "Department lead authorization removed", "department guidance": "Department onboarding guidance changed",
   interrupted: "Evaluation interrupted", policy: "Policy updated", probation: "Probation review",
   protection: "Profile protection", reassign: "Employee reassigned", reject: "Staffing declined",
   request: "Staffing requested", restore: "Profile restored", review: "HR review",
@@ -180,7 +183,8 @@ const auditLabels: Readonly<Record<string, string>> = {
 };
 
 export function localizeAuditAction(action: string) {
-  if (getLocale() === "nl" && Object.hasOwn(auditLabels, action)) return t(auditLabels[action]);
+  if ((getLocale() === "nl" || action.startsWith("lead ") || action === "department guidance") &&
+    Object.hasOwn(auditLabels, action)) return t(auditLabels[action]);
   return action.replace(/[_-]/g, " ");
 }
 

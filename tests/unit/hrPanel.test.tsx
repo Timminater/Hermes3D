@@ -37,9 +37,11 @@ function setup(overrides: Partial<GatewayHelloOk> = {}) {
       return () => { handler = undefined; };
     },
   };
-  function Office({ url = activeUrl, visible = true, status = "connected" }: { url?: string; visible?: boolean; status?: GatewayStatus }) {
+  function Office({ url = activeUrl, visible = true, status = "connected", onOpenLeadChat }: {
+    url?: string; visible?: boolean; status?: GatewayStatus; onOpenLeadChat?: (agentId: string) => void;
+  }) {
     const hr = useHr({ client, status, gatewayUrl: url });
-    return visible ? <HrPanel hr={hr} /> : null;
+    return visible ? <HrPanel hr={hr} onOpenLeadChat={onOpenLeadChat} /> : null;
   }
   return {
     Office, call,
@@ -162,6 +164,52 @@ it("shows a dispatched result and cancels planned work through the decision conf
   expect(call.mock.calls.some(([method]) => method === "hr.action")).toBe(false);
   fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm cancellation" }));
   await waitFor(() => expect(call).toHaveBeenCalledWith("hr.action", expect.objectContaining({ type: "reject", requestId: "planned" })));
+});
+
+it("configures a lead and opens the actual profile chat from the Dutch staffing workspace", async () => {
+  const previousLanguage = document.documentElement.lang;
+  document.documentElement.lang = "nl";
+  try {
+    const { Office, call, setSnapshot, notifyChanged } = setup();
+    const openChat = vi.fn();
+    const lead = {
+      agentId: "quality-lead", name: "Rosa", role: "Lead", department: "Quality", project: "", model: "model",
+      status: "active" as const, skills: [], temporary: false, protected: false, busy: false, cost: 0, joinedAt: 1,
+      lastActiveAt: null, completed: 0, failed: 0, review: "", recommendations: [], probationUntil: null, expiresAt: null, canRollback: false,
+    };
+    const available = { ...initial, departmentStaffing: true, employees: [lead] };
+    setSnapshot(available);
+    render(<Office onOpenLeadChat={openChat} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Beleid" }));
+    fireEvent.change(screen.getByLabelText("Afdelingshoofd met aanvraagrecht"), { target: { value: lead.agentId } });
+    const onboardingGuidance = "Gebruik de releasechecklist.";
+    fireEvent.change(screen.getByLabelText("Inwerkinstructies voor de afdeling"), { target: { value: onboardingGuidance } });
+    fireEvent.click(screen.getByRole("button", { name: "Beleidswijzigingen controleren" }));
+    const confirmation = screen.getByRole("dialog", { name: "HR-beleid bevestigen" });
+    expect(call.mock.calls.some(([method]) => method === "hr.action")).toBe(false);
+    const department = { ...initial.policy.departments[0], leadAgentId: lead.agentId, onboardingGuidance };
+    fireEvent.click(within(confirmation).getByRole("button", { name: "HR-beleid opslaan" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("hr.action", expect.objectContaining({
+      type: "policy", policy: expect.objectContaining({ departments: [department] }),
+    })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    setSnapshot({ ...available, revision: 2, policy: { ...initial.policy, departments: [department] }, requests: [{
+      id: "lead-request", role: "Editor", department: "Quality", project: "Release", task: "Edit the release notes.",
+      skills: [], temporary: false, cost: 1, dueAt: null, agentId: null, model: "", status: "pending",
+      reason: "Department lead request awaiting operator approval.", requestedByLeadId: lead.agentId,
+    }] });
+    notifyChanged();
+    fireEvent.click(screen.getByRole("button", { name: "Personeelsbezetting" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Chatten met Rosa" }));
+    expect(openChat).toHaveBeenCalledWith(lead.agentId);
+    const request = within(screen.getByTestId("hr-request-lead-request"));
+    expect(request.getByText("Aanvragend afdelingshoofd")).toBeVisible();
+    expect(request.getByText("Rosa")).toBeVisible();
+    expect(request.getByText("De aanvraag van het afdelingshoofd wacht op goedkeuring van een operator.")).toBeVisible();
+  } finally {
+    document.documentElement.lang = previousLanguage;
+  }
 });
 
 it("omits coaching and lifecycle actions for the HR Manager even when its protection flag is missing", async () => {

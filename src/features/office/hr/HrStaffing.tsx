@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { t } from "@/i18n";
-import { Clock3, Plus, UserRoundCheck } from "lucide-react";
+import { Clock3, MessageSquare, Plus, UserRoundCheck } from "lucide-react";
 import { MAX_ORGANIZATION_LABEL, type OfficeOrganization } from "@/features/office/organization/organizationState";
 import { localizeStaffingReason } from "./hrMessages";
 import type { HrAction, HrRequest, HrSnapshot } from "./hrTypes";
@@ -132,8 +132,9 @@ function NewRequest({ snapshot, organization, confirm, busy }: {
 function RequestCard({ snapshot, request, confirm, busy }: {
   snapshot: HrSnapshot; request: HrRequest; confirm: HrConfirm; busy: boolean;
 }) {
-  const { id, role, department, project, task, cost, status, reason, dueAt, skills, agentId, model } = request;
+  const { id, role, department, project, task, cost, status, reason, dueAt, skills, agentId, model, requestedByLeadId } = request;
   const employee = snapshot.employees.find((entry) => entry.agentId === agentId);
+  const requester = snapshot.employees.find((entry) => entry.agentId === requestedByLeadId);
   const badge = REQUEST_STATUS[status];
   return <details data-testid={`hr-request-${id}`} className="rounded-lg border border-white/10 bg-black/10 p-2.5" open={status === "pending" || undefined}>
     <summary className="cursor-pointer text-sm font-medium text-slate-100">
@@ -146,6 +147,7 @@ function RequestCard({ snapshot, request, confirm, busy }: {
       <p className="whitespace-pre-wrap break-words text-sm text-slate-100">{task}</p>
       <HrFacts items={[
         { label: t("Hire credits"), value: hrNumber(cost) }, { label: t("Staffing"), value: request.temporary ? t("Temporary") : t("Permanent") },
+        ...(requestedByLeadId ? [{ label: t("Requesting department lead"), value: requester ? hrName(requester) : requestedByLeadId }] : []),
         ...(agentId ? [{ label: t("Assigned to"), value: employee ? hrName(employee) : agentId }] : []),
         ...(model ? [{ label: t("Model"), value: model }] : []), ...(skills.length ? [{ label: t("Skills"), value: skills.join(", ") }] : []),
         ...(dueAt !== null ? [{ label: t("Due"), value: hrDateTime(dueAt) }] : []),
@@ -174,12 +176,27 @@ function RequestCard({ snapshot, request, confirm, busy }: {
   </details>;
 }
 
-export function HrStaffing({ snapshot, organization, confirm, busy, requestVersion }: {
+export function HrStaffing({ snapshot, organization, confirm, busy, requestVersion, onOpenLeadChat }: {
   snapshot: HrSnapshot; organization?: OfficeOrganization; confirm: HrConfirm; busy: boolean; requestVersion: number;
+  onOpenLeadChat?: (agentId: string) => void;
 }) {
   const [filter, setFilter] = useState("all");
   const requests = snapshot.requests.filter((request) => filter === "all" || request.status === filter);
+  const leads = snapshot.policy.departments.flatMap(({ department, leadAgentId }) => {
+    const employee = leadAgentId && snapshot.employees.find((entry) => entry.agentId === leadAgentId && entry.status === "active");
+    return employee ? [{ department, employee }] : [];
+  });
   return <div className="grid gap-3">
+    {onOpenLeadChat && leads.length > 0 && <HrSection title={t("Request through a department lead")}>
+      <p className={hrMuted}>{t("In the lead’s chat, give the role, task, project, staffing credits and whether the appointment is temporary or permanent. Review the submitted request below.")}</p>
+      {leads.map(({ department, employee }) => <div key={employee.agentId}
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/10 p-2.5">
+        <span className="min-w-0 break-words text-xs text-slate-200">{department} · {hrName(employee)}</span>
+        <button type="button" className={hrButton} onClick={() => onOpenLeadChat(employee.agentId)}>
+          <MessageSquare size={14} aria-hidden="true" />{t("Chat with {name}", { name: hrName(employee) })}
+        </button>
+      </div>)}
+    </HrSection>}
     <NewRequest key={requestVersion} snapshot={snapshot} organization={organization} confirm={confirm} busy={busy} />
     <HrSection title={t("Vacancies and assignments")} actions={<Clock3 size={15} className="text-slate-300" aria-hidden="true" />}>
       {snapshot.requests.length > 0 && <HrField label={t("Filter requests")}><select className={hrInput} value={filter}

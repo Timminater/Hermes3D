@@ -33,7 +33,9 @@ function policyValid(value) {
     && optional(value.idleDays, (days) => list(days, count) && days.length === DEFAULT_IDLE_DAYS.length
       && days.every((daysIdle, index) => daysIdle > (days[index - 1] ?? 0)))
     && optional(value.departments, (departments) => records(departments, (item) => record(item)
-      && name(item.department) && count(item.maxStaff) && count(item.budget), (item) => normalized(item.department)))
+      && name(item.department) && count(item.maxStaff) && count(item.budget)
+      && optional(item.leadAgentId, name) && optional(item.onboardingGuidance, (guidance) => string(guidance) && guidance.length <= 2_000),
+    (item) => normalized(item.department)) && unique(departments.flatMap((item) => item.leadAgentId ? [item.leadAgentId] : [])))
     && optional(value.projects, (projects) => records(projects, (item) => record(item)
       && name(item.project) && count(item.budget), (item) => normalized(item.project)));
 }
@@ -50,6 +52,7 @@ function validActivity(activity) {
 function employeeValid(value) {
   return record(value) && name(value.agentId) && EMPLOYEE_STATUSES.has(value.status)
     && fields(value, ["name", "role", "department", "project", "model", "review"], string)
+    && optional(value.onboardingGuidance, string)
     && fields(value, ["skills", "recommendations"], strings)
     && fields(value, ["temporary", "protected", "busy", "canRollback"], flag)
     && fields(value, ["cost", "completed", "failed"], count)
@@ -64,6 +67,7 @@ function requestValid(value) {
   return record(value) && name(value.id) && REQUEST_STATUSES.has(value.status)
     && ["role", "department", "project", "task"].every((key) => name(value[key]))
     && count(value.cost) && value.cost > 0 && fields(value, ["model", "reason", "response"], string)
+    && optional(value.requestedByLeadId, name)
     && optional(value.skills, strings) && optional(value.temporary, flag)
     && optional(value.dueAt, nullableDate) && optional(value.agentId, (id) => id === null || name(id));
 }
@@ -137,13 +141,18 @@ function snapshot(office, isBusy, redact) {
   const protectedSet = new Set(protectedIds);
   return {
     revision: office.revision,
+    departmentStaffing: true,
     models: office.models.map(clean),
     skills: [...office.skills],
     policy: {
       autoHire: office.policy.autoHire,
       autoCoach: office.policy.autoCoach,
       protectedIds,
-      departments: office.policy.departments.map(({ department, maxStaff, budget }) => ({ department: clean(department), maxStaff, budget })),
+      departments: office.policy.departments.map(({ department, maxStaff, budget, leadAgentId, onboardingGuidance }) => ({
+        department: clean(department), maxStaff, budget,
+        ...(leadAgentId ? { leadAgentId } : {}),
+        ...(onboardingGuidance ? { onboardingGuidance: clean(onboardingGuidance) } : {}),
+      })),
       projects: office.policy.projects.map(({ project, budget }) => ({ project: clean(project), budget })),
       idleDays: [...office.policy.idleDays],
     },
@@ -194,6 +203,7 @@ function snapshot(office, isBusy, redact) {
       reason: clean(request.reason),
       agentId: request.agentId ?? null,
       model: clean(request.model),
+      ...(request.requestedByLeadId ? { requestedByLeadId: request.requestedByLeadId } : {}),
       ...(typeof request.response === "string" && request.response ? { response: clean(request.response) } : {}),
     })),
     reports: office.reports.map(({ at, text }) => ({ at, text: clean(text) })),

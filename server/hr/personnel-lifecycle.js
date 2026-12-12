@@ -1,7 +1,7 @@
 "use strict";
 
 const { createHash, randomUUID } = require("node:crypto");
-const { specialistHeading } = require("./personnel-staffing");
+const { onboardingForDepartment, specialistHeading } = require("./personnel-staffing");
 
 const PROTECTED_IDS = new Set(["hermes", "hr-manager"]);
 const OPEN_REQUEST_STATES = new Set(["pending", "planned"]);
@@ -154,7 +154,9 @@ function applyLifecycle({ office, state, params, now, isBusy, log, checkCapacity
     if (employee.managed) {
       const currentHeading = specialistHeading(employee);
       if (agent.systemPrompt?.startsWith(`${currentHeading}\n\n`)) {
-        agent.systemPrompt = specialistHeading(updatedEmployee) + agent.systemPrompt.slice(currentHeading.length);
+        assignment.onboardingGuidance = onboardingForDepartment(office, assignment.department);
+        agent.systemPrompt = specialistHeading({ ...updatedEmployee, onboardingGuidance: assignment.onboardingGuidance })
+          + agent.systemPrompt.slice(currentHeading.length);
       }
     }
     replaceEmployee(office, employee, assignment);

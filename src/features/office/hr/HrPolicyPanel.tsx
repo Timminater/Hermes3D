@@ -3,15 +3,20 @@ import { t } from "@/i18n";
 import { ShieldCheck } from "lucide-react";
 import { MAX_ORGANIZATION_LABEL, type OfficeOrganization } from "@/features/office/organization/organizationState";
 import type { HrConfirm } from "./HrStaffing";
-import type { HrDepartment, HrPolicy, HrProject, HrSnapshot } from "./hrTypes";
+import type { HrDepartment, HrEmployee, HrPolicy, HrProject, HrSnapshot } from "./hrTypes";
 import { HrField, HrSection, hrButton, hrGrid, hrInput, hrMatch, hrMuted, hrName, hrPrimary } from "./hrUi";
 
 const IDLE_LABELS = ["Review work", "Evaluate transfer", "Consider standby", "Consider archive", "Consider dismissal"];
 const PERMANENTLY_PROTECTED = new Set(["hermes", "hr-manager"]);
 const FLAG_STYLE = "flex items-start gap-2 rounded-lg border border-white/10 p-2.5 text-xs leading-relaxed text-slate-200";
 
-function BudgetEditor({ draft, setDraft, organization }: {
-  draft: HrPolicy; setDraft: (draft: HrPolicy) => void; organization?: OfficeOrganization;
+function isLeadCandidate(employee: HrEmployee, department: string) {
+  return employee.status === "active" && !PERMANENTLY_PROTECTED.has(employee.agentId)
+    && (!employee.department || hrMatch(employee.department) === hrMatch(department));
+}
+
+function BudgetEditor({ snapshot, draft, setDraft, organization }: {
+  snapshot: HrSnapshot; draft: HrPolicy; setDraft: (draft: HrPolicy) => void; organization?: OfficeOrganization;
 }) {
   const departments = draft.departments;
   const projects = draft.projects;
@@ -24,7 +29,10 @@ function BudgetEditor({ draft, setDraft, organization }: {
   return <>
     <HrSection title={t("Department limits")}>
       <p className={hrMuted}>{t("Set the staff cap and staffing credits available in each department.")}</p>
-      {departments.map(({ department, maxStaff, budget }, index) => <div key={index} className="min-w-0 space-y-2 rounded-lg border border-white/10 p-2.5">
+      {snapshot.departmentStaffing && <p className={hrMuted}>
+        {t("Authorize a department lead to request staff in their own chat. HR queues those requests for operator approval.")}
+      </p>}
+      {departments.map(({ department, maxStaff, budget, leadAgentId, onboardingGuidance }, index) => <div key={index} className="min-w-0 space-y-2 rounded-lg border border-white/10 p-2.5">
         <HrField label={t("Department name")}><input className={hrInput} required maxLength={MAX_ORGANIZATION_LABEL} list="hr-policy-departments"
           value={department} onChange={(event) => updateDepartment(index, { department: event.target.value })} /></HrField>
         <div className={hrGrid}>
@@ -33,6 +41,23 @@ function BudgetEditor({ draft, setDraft, organization }: {
           <HrField label={t("Department credits")}><input className={hrInput} type="number" min="0" step="1" required
             value={Number.isNaN(budget) ? "" : budget} onChange={(event) => updateDepartment(index, { budget: event.target.valueAsNumber })} /></HrField>
         </div>
+        {snapshot.departmentStaffing && <>
+          <HrField label={t("Authorized staffing lead")}>
+            <select className={hrInput} value={leadAgentId ?? ""}
+              onChange={(event) => updateDepartment(index, { leadAgentId: event.target.value || null })}>
+              <option value="">{t("No staffing lead")}</option>
+              {snapshot.employees.filter((employee) => employee.agentId === leadAgentId || (
+                isLeadCandidate(employee, department) &&
+                !departments.some((other, position) => position !== index && other.leadAgentId === employee.agentId)
+              )).map((employee) => <option key={employee.agentId} value={employee.agentId}>{hrName(employee)} · {employee.agentId}</option>)}
+            </select>
+          </HrField>
+          <HrField label={t("Department onboarding guidance")}>
+            <textarea className={hrInput} rows={2} maxLength={2000} value={onboardingGuidance ?? ""}
+              onChange={(event) => updateDepartment(index, { onboardingGuidance: event.target.value })}
+              placeholder={t("Add working practices for specialists joining this department")} />
+          </HrField>
+        </>}
         <button type="button" className={hrButton} onClick={() => setDraft({ ...draft, departments: departments.filter((_, position) => position !== index) })}>{t("Remove department limit")}</button>
       </div>)}
       <datalist id="hr-policy-departments">{organization?.departments.map(({ id, name }) => <option key={id} value={name} />)}</datalist>
@@ -91,6 +116,11 @@ export function HrPolicyPanel({ snapshot, organization, confirm, busy }: {
       setError(t("Enter five positive inactivity thresholds in ascending order."));
       return;
     }
+    if (draft.departments.some(({ department, leadAgentId }) => leadAgentId && !snapshot.employees.some((employee) =>
+      employee.agentId === leadAgentId && isLeadCandidate(employee, department)))) {
+      setError(t("Choose an active employee assigned to this department or an unassigned employee."));
+      return;
+    }
     const policy = { ...draft, departments: draft.departments.map((entry) => ({ ...entry, department: entry.department.trim() })),
       projects: draft.projects.map((entry) => ({ ...entry, project: entry.project.trim() })) };
     setError("");
@@ -111,7 +141,7 @@ export function HrPolicyPanel({ snapshot, organization, confirm, busy }: {
         <label className={FLAG_STYLE}><input type="checkbox" className="mt-0.5 accent-emerald-500" checked={draft.autoCoach}
           onChange={(event) => setDraft({ ...draft, autoCoach: event.target.checked })} /><span><b>{t("Automatic coaching approval")}</b><br />{t("Apply candidate changes after a passing A/B test.")}</span></label>
       </HrSection>
-      <BudgetEditor draft={draft} setDraft={setDraft} organization={organization} />
+      <BudgetEditor snapshot={snapshot} draft={draft} setDraft={setDraft} organization={organization} />
       <HrSection title={t("Protected employees")} actions={<ShieldCheck size={15} className="text-emerald-200" aria-hidden="true" />}>
         <p className={hrMuted}>{t("The primary agent and HR Manager are always protected. Add protection for other critical active employees.")}</p>
         {candidates.map((employee) => <label key={employee.agentId} className="flex min-w-0 items-center gap-2 text-sm text-slate-200">

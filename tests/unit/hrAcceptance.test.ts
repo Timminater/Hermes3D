@@ -23,7 +23,7 @@ const sessionKey = (agentId: string) => `agent:${agentId}:main`;
 type ModelCall = {
   model: string;
   stream: boolean;
-  tools?: Array<{ function: { name: string } }>;
+  tools?: Array<{ function: { name: string; parameters?: Record<string, unknown> } }>;
   messages: Array<{ role: string; content: string }>;
 };
 
@@ -240,6 +240,120 @@ afterEach(async () => {
 });
 
 describe("standalone adapter HR workflows", () => {
+  it("binds lead staffing requests to the actual profile and requires operator approval within both budgets", async () => {
+    const guidance = "Use the Editorial proofreading checklist when reviewing text.";
+    const leadTask = "Proofread the synthetic headline.";
+    const leadArgs = {
+      role: "Proofreader", project: STAFFING.project, task: leadTask,
+      skills: ["quality-check", "source-review"], temporary: true, cost: 2,
+    };
+    let withheld: ServerResponse | undefined;
+    const upstream = await fixture((res, request) => {
+      const last = request.messages.at(-1)!;
+      if (last.content === leadTask) return finish(res, "Proofreading complete.");
+      if (last.role === "tool") {
+        const retry = request.messages.filter((message) => message.role === "user").at(-1)?.content === "Request an Editorial proofreader."
+          && request.messages.filter((message) => message.role === "tool").length === 1;
+        if (retry) {
+          return tool(res, HR_REQUEST_TOOL, { ...leadArgs, role: " proofreader ", department: " EDITORIAL ",
+            project: " handbook ", task: ` ${leadTask}\n`, skills: ["source-review", "quality-check", "source-review"], dueAt: null });
+        }
+        return finish(res, "Staffing response received.");
+      }
+      if (last.content === "Wait before requesting staffing.") {
+        withheld = res;
+        return;
+      }
+      if (last.content === "Request from Finance.") {
+        return tool(res, HR_REQUEST_TOOL, { ...leadArgs, department: "Finance" });
+      }
+      if (last.content === "Request on an unknown project.") {
+        return tool(res, HR_REQUEST_TOOL, { ...leadArgs, project: "Unknown project" });
+      }
+      return tool(res, HR_REQUEST_TOOL, { ...leadArgs, requestedByLeadId: "hr-manager", type: "approve" });
+    });
+    const home = temporaryHome();
+    const seed = await startAdapter(home, upstream.url, { HERMES_ADAPTER_HR: "0" });
+    const previous = await connect(seed.url);
+    const leadId = await createAgent(previous, "Editorial lead");
+    const otherId = await createAgent(previous, "Finance lead");
+    await previous.close();
+    await seed.stop();
+    const adapter = await startAdapter(home, upstream.url);
+    const client = await connect(adapter.url);
+    const initial = await status(client);
+    expect(initial.departmentStaffing).toBe(true);
+    const editorial = { department: "Editorial", leadAgentId: leadId, maxStaff: 1, budget: 2, onboardingGuidance: guidance };
+    const finance = { department: "Finance", maxStaff: 1, budget: 2, leadAgentId: null };
+    const policy = { ...initial.policy, autoHire: true, departments: [editorial, finance],
+      projects: [{ project: leadArgs.project, budget: 1 }] };
+    await expect(action(client, initial, "grant-two-departments", {
+      type: "policy", policy: { ...policy, departments: [editorial, { ...finance, leadAgentId: leadId }] },
+    })).rejects.toThrow("A department lead can request staff for only one department.");
+    await action(client, initial, "configure-editorial-lead", { type: "policy", policy });
+    await send(client, otherId, "unauthorized-lead", "Request as a Finance lead.");
+    await client.event("chat", { runId: "unauthorized-lead", state: "error" });
+    expect(toolNames(upstream.requests.at(-1)!)).toEqual([]);
+    expect((await status(client)).requests).toEqual([]);
+
+    await send(client, leadId, "wrong-department", "Request from Finance.");
+    await client.event("chat", { runId: "wrong-department", state: "final" });
+    expect(upstream.requests.at(-1)?.messages.at(-1)?.content).toContain("only for their own department");
+    await send(client, leadId, "unknown-project", "Request on an unknown project.");
+    await client.event("chat", { runId: "unknown-project", state: "final" });
+    expect(upstream.requests.at(-1)?.messages.at(-1)?.content).toContain("Select a project with an HR staffing budget.");
+    expect((await status(client)).requests).toEqual([]);
+
+    await send(client, leadId, "authorized-lead", "Request an Editorial proofreader.");
+    await client.event("chat", { runId: "authorized-lead", state: "final" });
+    const pending = await status(client);
+    const completion = upstream.requests.at(-1)!;
+    expect(toolNames(completion)).toEqual([HR_REQUEST_TOOL]);
+    expect(completion.messages[0]?.content).toContain("your assigned department, Editorial");
+    expect(completion.tools?.[0].function.parameters?.properties).toMatchObject({
+      skills: { items: { enum: expect.arrayContaining(["quality-check", "source-review"]) } },
+      temporary: { type: "boolean" },
+    });
+    expect(pending.requests).toEqual([expect.objectContaining({ ...leadArgs, department: "Editorial",
+      requestedByLeadId: leadId, status: "pending", agentId: null })]);
+    expect(pending.employees).toHaveLength(initial.employees.length);
+    const toolResults = completion.messages.filter((message) => message.role === "tool").map((message) => JSON.parse(message.content));
+    expect(toolResults).toEqual([
+      expect.objectContaining({ requestId: pending.requests[0].id, status: "pending" }),
+      expect.objectContaining({ requestId: pending.requests[0].id, status: "pending" }),
+    ]);
+    expect(upstream.requests.some((request) => request.messages.at(-1)?.content === leadTask)).toBe(false);
+    const approve = { type: "approve", requestId: pending.requests[0].id } as const;
+    await expect(action(client, pending, "insufficient-project-budget", approve)).rejects.toThrow("Project staffing budget would be exceeded.");
+    const funded = await action(client, pending, "fund-project", {
+      type: "policy", policy: { ...pending.policy, projects: [{ project: leadArgs.project, budget: 2 }] },
+    });
+    await action(client, funded, "approve-lead-request", approve);
+    await vi.waitFor(async () => expect((await status(client)).requests[0].status).toBe("completed"));
+    expect(upstream.requests.at(-1)?.messages[0]?.content).toContain(guidance);
+    expect(toolNames(upstream.requests.at(-1)!)).toEqual([]);
+
+    await send(client, leadId, "leave-department", "Wait before requesting staffing.");
+    await vi.waitFor(() => expect(withheld).toBeDefined());
+    const beforeScopeChange = await status(client);
+    await action(client, beforeScopeChange, "change-lead-department", {
+      type: "policy", policy: { ...beforeScopeChange.policy,
+        departments: [{ ...editorial, leadAgentId: null }, { ...finance, leadAgentId: leadId }] },
+    });
+    tool(withheld!, HR_REQUEST_TOOL, leadArgs);
+    await client.event("chat", { runId: "leave-department", state: "final" });
+    const revoked = await status(client);
+    expect(revoked.policy.departments[0].leadAgentId).toBeUndefined();
+    expect(revoked.policy.departments[1].leadAgentId).toBe(leadId);
+    expect(revoked.requests).toHaveLength(1);
+    expect(upstream.requests.at(-1)?.messages.at(-1)?.content).toContain("HR staffing authorization changed during this turn.");
+    const reauthorized = await action(client, revoked, "restore-lead-grant", {
+      type: "policy", policy: { ...revoked.policy, departments: [editorial, finance] },
+    });
+    const moved = await action(client, reauthorized, "move-lead", { type: "reassign", agentId: leadId, role: "Lead", department: "Finance" });
+    expect(moved.policy.departments[0].leadAgentId).toBeUndefined();
+  });
+
   it("requires opt-in and a matching gateway token before advertising HR", async () => {
     const upstream = await fixture();
     const home = temporaryHome();

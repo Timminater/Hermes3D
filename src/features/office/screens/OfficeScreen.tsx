@@ -5149,7 +5149,8 @@ export function OfficeScreen({
                   onOpenManager={hrManagerPresent ? () => handleOpenAgentChat(HR_MANAGER_ID) : undefined}
                   onOpenOrganization={() => setActiveSidebarTab("organization")}
                   organization={hrOrganization}>
-                  <HrPanel hr={hr} organization={organizationReady ? officeOrganization.organization : undefined} />
+                  <HrPanel hr={hr} organization={organizationReady ? officeOrganization.organization : undefined}
+                    onOpenLeadChat={handleOpenAgentChat} />
                 </HrOffice>
               ),
             } } : {}),
