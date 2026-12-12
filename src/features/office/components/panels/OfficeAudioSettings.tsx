@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { StudioVoiceRepliesPreference, StudioVoiceRepliesPreferencePatch } from "@/lib/studio/settings";
 import { CURATED_ELEVENLABS_VOICES } from "@/lib/voiceReply/catalog";
+import type { SpeechPlaybackKind } from "@/lib/voiceReply/consent";
 import { getLocalSpeechVoices } from "@/lib/voiceReply/playback";
 import { isVoiceReplyProvider, MAX_VOICE_SPEED, MIN_VOICE_SPEED } from "@/lib/voiceReply/types";
 
@@ -15,6 +16,8 @@ const PLAYBACK_OPTIONS = [
 export type OfficeAudioSettingsProps = {
   loaded: boolean;
   preference: StudioVoiceRepliesPreference;
+  saveError: string | null;
+  isSpeechAllowed: (kind: SpeechPlaybackKind) => boolean;
   voiceId: string | null;
   onChange: (patch: StudioVoiceRepliesPreferencePatch) => void;
   onVoiceChange: (voiceId: string | null) => void;
@@ -23,7 +26,7 @@ export type OfficeAudioSettingsProps = {
 };
 
 export function OfficeAudioSettings({
-  loaded, preference, voiceId, onChange, onVoiceChange, onPreview, onStopPlayback,
+  loaded, preference, saveError, voiceId, onChange, onVoiceChange, onPreview, onStopPlayback,
 }: OfficeAudioSettingsProps) {
   const { provider, speed } = preference;
   const [localVoices, setLocalVoices] = useState(getLocalSpeechVoices);
@@ -202,6 +205,7 @@ export function OfficeAudioSettings({
         >
           {previewing ? "Stop preview" : "Preview selected voice"}
         </button>
+        {saveError ? <p role="alert" className="text-xs text-amber-200">{saveError}</p> : null}
         {previewError ? <p role="status" className="text-xs text-amber-200">{previewError}</p> : null}
       </div>
     </>

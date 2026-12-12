@@ -189,6 +189,7 @@ const AgentsPageScreen = () => {
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
     enabled: voice.loaded && voice.preference.enabled,
+    isSpeechAllowed: voice.isSpeechAllowed,
     provider: voice.preference.provider,
     voiceId: voice.voiceId,
     speed: voice.preference.speed,

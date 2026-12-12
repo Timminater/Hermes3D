@@ -1165,6 +1165,7 @@ export function OfficeScreen({
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
     enabled: voice.loaded && voice.preference.enabled,
+    isSpeechAllowed: voice.isSpeechAllowed,
     previewEnabled: voice.loaded && (voice.preference.enabled || voice.preference.boothSpeechEnabled),
     provider: voice.preference.provider,
     voiceId: voice.voiceId,
@@ -1173,6 +1174,8 @@ export function OfficeScreen({
   const audioSettings: OfficeAudioSettingsProps = {
     loaded: voice.loaded,
     preference: voice.preference,
+    saveError: voice.error,
+    isSpeechAllowed: voice.isSpeechAllowed,
     voiceId: voice.voiceId,
     onChange: voice.patchPreference,
     onVoiceChange: voice.setVoiceId,

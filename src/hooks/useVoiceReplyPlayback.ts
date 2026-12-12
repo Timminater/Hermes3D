@@ -82,6 +82,7 @@ type PlaybackEntry = {
 type PlaybackOptions = Omit<VoiceReplyRequest, "text"> & {
   enabled: boolean;
   previewEnabled?: boolean;
+  isSpeechAllowed?: (kind: "replies" | "preview") => boolean;
 };
 
 export const useVoiceReplyPlayback = (options: PlaybackOptions) => {
@@ -112,7 +113,10 @@ export const useVoiceReplyPlayback = (options: PlaybackOptions) => {
   useLayoutEffect(() => {
     const providerChanged = options.provider !== currentOptions.current.provider;
     currentOptions.current = options;
-    if (providerChanged || (active.current && !(active.current.preview ? options.previewEnabled : options.enabled))) {
+    const activeAllowed = !active.current || (active.current.preview
+      ? options.previewEnabled && options.isSpeechAllowed?.("preview") !== false
+      : options.enabled && options.isSpeechAllowed?.("replies") !== false);
+    if (providerChanged || !activeAllowed) {
       stop();
     }
   });
@@ -146,9 +150,9 @@ export const useVoiceReplyPlayback = (options: PlaybackOptions) => {
     while (!active.current) {
       const entry = queue.current.shift();
       if (!entry) return;
-      const { provider, voiceId, speed, enabled, previewEnabled } = currentOptions.current;
+      const { provider, voiceId, speed, enabled, previewEnabled, isSpeechAllowed } = currentOptions.current;
       const isPreview = Boolean(entry.finishPreview);
-      if (!(isPreview ? previewEnabled : enabled)) {
+      if (!(isPreview ? previewEnabled : enabled) || isSpeechAllowed?.(isPreview ? "preview" : "replies") === false) {
         entry.finishPreview?.(null);
         continue;
       }
@@ -181,14 +185,14 @@ export const useVoiceReplyPlayback = (options: PlaybackOptions) => {
 
   const enqueue = useCallback((value: string) => {
     const text = value.replace(/\s+/g, " ").trim();
-    if (!text || !currentOptions.current.enabled) return;
+    if (!text || !currentOptions.current.enabled || currentOptions.current.isSpeechAllowed?.("replies") === false) return;
     queue.current.push({ text });
     void drainQueue();
   }, [drainQueue]);
 
   const preview = useCallback((value: string): Promise<string | null> => {
     const text = value.trim();
-    if (!text || !currentOptions.current.previewEnabled) return Promise.resolve(null);
+    if (!text || !currentOptions.current.previewEnabled || currentOptions.current.isSpeechAllowed?.("preview") === false) return Promise.resolve(null);
     stop();
     return new Promise((finishPreview) => {
       queue.current.push({ text, finishPreview });

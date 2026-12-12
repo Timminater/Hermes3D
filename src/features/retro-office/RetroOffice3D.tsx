@@ -4159,7 +4159,7 @@ export function RetroOffice3D({
 
   const [boothVoice] = useState(createBoothVoicePlayback);
   const playBoothVoice = useEffectEvent((scenario: MockPhoneCallScenario) => {
-    if (!scenario.spokenText || !audioSettings || !boothSpeechEnabled) return;
+    if (!scenario.spokenText || !audioSettings || !boothSpeechEnabled || !audioSettings.isSpeechAllowed("booth")) return;
     void boothVoice.play({
       enabled: boothSpeechEnabled,
       request: {

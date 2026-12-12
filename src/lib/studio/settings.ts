@@ -319,7 +319,7 @@ const normalizeGatewayUrl = (value: unknown) => {
   }
 };
 
-const normalizeGatewayKey = (value: unknown) => {
+export const normalizeGatewayKey = (value: unknown) => {
   const key = normalizeGatewayUrl(value);
   return key ? key : null;
 };
