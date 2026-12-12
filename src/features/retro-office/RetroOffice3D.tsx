@@ -34,6 +34,27 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
+import {
+  buildCourtyardNavGrid,
+  canPlaceInCourtyard,
+  COURTYARD_GYM_FALLBACK,
+  COURTYARD_QA_FALLBACK,
+  COURTYARD_ROAM_POINTS,
+  COURTYARD_SPAWN_POINTS,
+  createCourtyardFurniture,
+  getCourtyardApproach,
+  getCourtyardServerTarget,
+  type OfficeLayout,
+} from "@/features/retro-office/core/courtyardLayout";
+import {
+  courtyardFurnitureNamespace,
+  loadCourtyardDeskAssignments,
+  loadCourtyardFurniture,
+  loadOfficeLayout,
+  saveCourtyardDeskAssignments,
+  saveOfficeLayout,
+} from "@/features/retro-office/core/courtyardPersistence";
+import { CourtyardScene } from "@/features/retro-office/scene/CourtyardScene";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
@@ -923,6 +944,7 @@ function useAgentTick(
   standupMeeting: StandupMeeting | null = null,
   conversationGroups: ConversationGroup[] = [],
   conversationExpiryRef: React.RefObject<Map<string, number>> | null = null,
+  courtyard = false,
 ) {
   const renderAgentsRef = useRef<RenderAgent[]>([]);
   const renderAgentLookupRef = useRef<Map<string, RenderAgent>>(new Map());
@@ -940,11 +962,28 @@ function useAgentTick(
   const getNavGrid = useCallback((): NavGrid => {
     const furniture = furnitureRef.current ?? [];
     if (navGridRef.current === null || gridSourceRef.current !== furniture) {
-      navGridRef.current = buildNavGrid(furniture);
+      navGridRef.current = courtyard ? buildCourtyardNavGrid(furniture) : buildNavGrid(furniture);
       gridSourceRef.current = furniture;
     }
     return navGridRef.current;
-  }, [furnitureRef]);
+  }, [courtyard, furnitureRef]);
+
+  const serverTarget = useCallback(() => courtyard
+    ? getCourtyardServerTarget(furnitureRef.current, getNavGrid())
+    : SERVER_ROOM_TARGET, [courtyard, furnitureRef, getNavGrid]);
+  const serverRoute = useCallback((x: number, y: number) => {
+    if (!courtyard) return resolveServerRoomRoute(x, y);
+    const target = serverTarget();
+    return { stage: "terminal" as const, targetX: target.x, targetY: target.y, facing: target.facing };
+  }, [courtyard, serverTarget]);
+  const gymDefault = courtyard ? COURTYARD_GYM_FALLBACK : GYM_DEFAULT_TARGET;
+  const qaDefault = courtyard ? COURTYARD_QA_FALLBACK : QA_LAB_DEFAULT_TARGET;
+  const gymRouteFor = useCallback((x: number, y: number, target: typeof gymDefault) => courtyard
+    ? { stage: "workout" as const, targetX: target.x, targetY: target.y, facing: target.facing }
+    : resolveGymRoute(x, y, target), [courtyard]);
+  const qaRouteFor = useCallback((x: number, y: number, target: typeof qaDefault) => courtyard
+    ? { stage: "station" as const, targetX: target.x, targetY: target.y, facing: target.facing }
+    : resolveQaLabRoute(x, y, target), [courtyard]);
 
   const planPath = useCallback(
     (fx: number, fy: number, tx: number, ty: number) =>
@@ -957,19 +996,26 @@ function useAgentTick(
         Math.floor(Math.random() * REMOTE_ROAM_POINTS.length)
       ];
     }
-    return ROAM_POINTS[Math.floor(Math.random() * ROAM_POINTS.length)];
-  }, []);
+    const points = courtyard
+      ? COURTYARD_ROAM_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7))
+      : ROAM_POINTS;
+    return points[Math.floor(Math.random() * points.length)] ?? COURTYARD_SPAWN_POINTS[0];
+  }, [courtyard, getNavGrid]);
   const pickSpawnPoint = useCallback((agentId: string) => {
     if (isRemoteOfficeAgentId(agentId)) {
       return REMOTE_ROAM_POINTS[
         Math.floor(Math.random() * REMOTE_ROAM_POINTS.length)
       ];
     }
+    if (courtyard) {
+      const points = COURTYARD_SPAWN_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7));
+      return points[Math.floor(Math.random() * points.length)] ?? pickRoamPoint(agentId);
+    }
     return {
       x: Math.random() * 800 + 100,
       y: Math.random() * 500 + 100,
     };
-  }, []);
+  }, [courtyard, getNavGrid, pickRoamPoint]);
 
   const standupActive =
     standupMeeting?.phase === "gathering" ||
@@ -1006,10 +1052,10 @@ function useAgentTick(
       const targetIndex = participantOrder.indexOf(agentId);
       const seats = [...meetingSeatLocations, ...MEETING_OVERFLOW_LOCATIONS];
       const fallbackSeat = seats[0] ?? { x: 145, y: 118, facing: Math.PI };
-      if (targetIndex < 0) return fallbackSeat;
-      return seats[targetIndex] ?? fallbackSeat;
+      const seat = seats[targetIndex] ?? fallbackSeat;
+      return courtyard ? getCourtyardApproach(getNavGrid(), seat) : seat;
     },
-    [meetingSeatLocations, standupMeeting?.participantOrder],
+    [courtyard, getNavGrid, meetingSeatLocations, standupMeeting?.participantOrder],
   );
 
   useEffect(() => {
@@ -1177,9 +1223,9 @@ function useAgentTick(
       if (!deskPos) {
         stickyUntilRef.current.delete(agent.id);
       }
-      const gymWorkoutPos = gymWorkoutLocations[gymIdx] ?? GYM_DEFAULT_TARGET;
+      const gymWorkoutPos = gymWorkoutLocations[gymIdx] ?? gymDefault;
       const qaStationPos = qaLabStations[qaIdx] ?? {
-        ...QA_LAB_DEFAULT_TARGET,
+        ...qaDefault,
         stationType: "console" as const,
       };
       const explicitMeetingHold =
@@ -1337,7 +1383,7 @@ function useAgentTick(
           // "walking" here would flap agents whose slot is briefly unreachable.
           if (arrivedAtCircle) ns.facing = conversationSlot.facing;
         } else if (explicitGymHold) {
-          const gymRoute = resolveGymRoute(
+          const gymRoute = gymRouteFor(
             existing.x,
             existing.y,
             gymWorkoutPos,
@@ -1384,7 +1430,7 @@ function useAgentTick(
               : "walking";
           ns.facing = gymRoute.facing;
         } else if (explicitQaHold) {
-          const qaLabRoute = resolveQaLabRoute(
+          const qaLabRoute = qaRouteFor(
             existing.x,
             existing.y,
             qaStationPos,
@@ -1429,7 +1475,7 @@ function useAgentTick(
               : "walking";
           ns.facing = qaLabRoute.facing;
         } else if (explicitGithubHold) {
-          const serverRoomRoute = resolveServerRoomRoute(
+          const serverRoomRoute = serverRoute(
             existing.x,
             existing.y,
           );
@@ -1638,7 +1684,7 @@ function useAgentTick(
         }
         if (effectiveStatus !== existing.status) {
           if (effectiveStatus === "working") {
-            const serverRoomRoute = resolveServerRoomRoute(
+            const serverRoomRoute = serverRoute(
               existing.x,
               existing.y,
             );
@@ -1652,12 +1698,12 @@ function useAgentTick(
               existing.x,
               existing.y,
             );
-            const gymRoute = resolveGymRoute(
+            const gymRoute = gymRouteFor(
               existing.x,
               existing.y,
               gymWorkoutPos,
             );
-            const qaLabRoute = resolveQaLabRoute(
+            const qaLabRoute = qaRouteFor(
               existing.x,
               existing.y,
               qaStationPos,
@@ -1799,11 +1845,11 @@ function useAgentTick(
       } else {
         // New agent — spawn at a random position and plan path to first target.
         const { x: sx, y: sy } = pickSpawnPoint(agent.id);
-        const serverRoomRoute = resolveServerRoomRoute(sx, sy);
+        const serverRoomRoute = serverRoute(sx, sy);
         const smsBoothRoute = resolveSmsBoothRoute(smsBoothItem, sx, sy);
         const phoneBoothRoute = resolvePhoneBoothRoute(phoneBoothItem, sx, sy);
-        const gymRoute = resolveGymRoute(sx, sy, gymWorkoutPos);
-        const qaLabRoute = resolveQaLabRoute(sx, sy, qaStationPos);
+        const gymRoute = gymRouteFor(sx, sy, gymWorkoutPos);
+        const qaLabRoute = qaRouteFor(sx, sy, qaStationPos);
         const initialTarget =
           effectiveStatus === "working"
             ? explicitMeetingHold && meetingTarget
@@ -1932,12 +1978,16 @@ function useAgentTick(
     deskLocations,
     furnitureRef,
     getNavGrid,
+    gymDefault,
+    gymRouteFor,
     gymHoldByAgentId,
     gymWorkoutLocations,
     smsBoothHoldByAgentId,
     phoneBoothHoldByAgentId,
+    qaDefault,
     qaHoldByAgentId,
     qaLabStations,
+    qaRouteFor,
     githubReviewByAgentId,
     meetingParticipants,
     meetingSeatLocations,
@@ -1945,6 +1995,7 @@ function useAgentTick(
     pickSpawnPoint,
     planPath,
     resolveMeetingTarget,
+    serverRoute,
     standupActive,
     standupMeeting,
   ]);
@@ -2276,7 +2327,7 @@ function useAgentTick(
               agent.interactionTarget === "server_room" &&
               agent.serverRoomStage !== "terminal"
             ) {
-              const nextServerRoomRoute = resolveServerRoomRoute(nx, ny);
+              const nextServerRoomRoute = serverRoute(nx, ny);
               return {
                 ...agent,
                 x: nx,
@@ -2302,8 +2353,8 @@ function useAgentTick(
             ) {
               const gymIdx = gymByAgentRef.current.get(agent.id) ?? 0;
               const workoutTarget =
-                gymWorkoutLocations[gymIdx] ?? GYM_DEFAULT_TARGET;
-              const nextGymRoute = resolveGymRoute(nx, ny, workoutTarget);
+                gymWorkoutLocations[gymIdx] ?? gymDefault;
+              const nextGymRoute = gymRouteFor(nx, ny, workoutTarget);
               return {
                 ...agent,
                 x: nx,
@@ -2329,10 +2380,10 @@ function useAgentTick(
             ) {
               const qaIdx = qaByAgentRef.current.get(agent.id) ?? 0;
               const qaTarget = qaLabStations[qaIdx] ?? {
-                ...QA_LAB_DEFAULT_TARGET,
+                ...qaDefault,
                 stationType: "console" as const,
               };
-              const nextQaLabRoute = resolveQaLabRoute(nx, ny, qaTarget);
+              const nextQaLabRoute = qaRouteFor(nx, ny, qaTarget);
               return {
                 ...agent,
                 x: nx,
@@ -2370,7 +2421,7 @@ function useAgentTick(
             } else if (agent.interactionTarget === "phone_booth") {
               nf = agent.facing;
             } else if (agent.interactionTarget === "server_room") {
-              nf = SERVER_ROOM_TARGET.facing;
+              nf = serverTarget().facing;
             } else if (agent.interactionTarget === "gym") {
               nf = agent.facing;
             } else if (agent.interactionTarget === "qa_lab") {
@@ -2508,6 +2559,7 @@ function useAgentTick(
     tick,
     deskByAgentRef,
     planPath,
+    serverTarget,
   };
 }
 
@@ -2573,7 +2625,59 @@ function OfficeCanvas({ children, ...props }: ComponentProps<typeof Canvas>) {
   );
 }
 
-export function RetroOffice3D({
+type RetroOffice3DProps = Omit<ComponentProps<typeof RetroOfficeScene>, "officeLayout" | "onOfficeLayoutChange">;
+
+export function RetroOffice3D(props: RetroOffice3DProps) {
+  const allowsLayoutChange = !props.readOnly && !props.streamOutput && props.layoutPreset !== "lobby";
+  const [officeLayout, setOfficeLayout] = useState<OfficeLayout>(loadOfficeLayout);
+  const changeLayout = useCallback((layout: OfficeLayout) => {
+    saveOfficeLayout(layout);
+    setOfficeLayout(layout);
+  }, []);
+
+  if (allowsLayoutChange && officeLayout === "courtyard") {
+    return <CourtyardOffice {...props} key={props.storageNamespace} onOfficeLayoutChange={changeLayout} />;
+  }
+  return <RetroOfficeScene {...props} onOfficeLayoutChange={allowsLayoutChange ? changeLayout : undefined} />;
+}
+
+function CourtyardOffice(props: RetroOffice3DProps & { onOfficeLayoutChange: (layout: OfficeLayout) => void }) {
+  const namespace = props.storageNamespace ?? "default";
+  const [assignments, setAssignments] = useState(() => loadCourtyardDeskAssignments(namespace));
+  const assignmentsRef = useRef(assignments);
+  const updateAssignments = useCallback((next: Record<string, string>) => {
+    assignmentsRef.current = next;
+    setAssignments(next);
+    saveCourtyardDeskAssignments(namespace, next);
+  }, [namespace]);
+  const assignDesk = useCallback((deskUid: string, agentId: string | null) => {
+    const next = Object.fromEntries(Object.entries(assignmentsRef.current).filter(
+      ([uid, id]) => uid !== deskUid && id !== agentId,
+    ));
+    if (agentId) next[deskUid] = agentId;
+    updateAssignments(next);
+  }, [updateAssignments]);
+  const resetDesks = useCallback((deskUids: string[]) => {
+    const next = { ...assignmentsRef.current };
+    for (const deskUid of deskUids) delete next[deskUid];
+    updateAssignments(next);
+  }, [updateAssignments]);
+
+  return (
+    <RetroOfficeScene
+      {...props}
+      officeLayout="courtyard"
+      onSaveSharedFurniture={undefined}
+      deskAssignmentByDeskUid={assignments}
+      onDeskAssignmentChange={assignDesk}
+      onDeskAssignmentsReset={resetDesks}
+    />
+  );
+}
+
+function RetroOfficeScene({
+  officeLayout = "standard",
+  onOfficeLayoutChange,
   agents,
   officeCenterSignal = 0,
   animationState = null,
@@ -2804,7 +2908,10 @@ export function RetroOffice3D({
   onTaskBoardUpdateCard?: UpdateTaskBoardCard;
   onTaskBoardDeleteCard?: (cardId: string) => void;
   onTaskBoardRefreshCronJobs?: () => void;
+  officeLayout?: OfficeLayout;
+  onOfficeLayoutChange?: (layout: OfficeLayout) => void;
 }) {
+  const courtyard = officeLayout === "courtyard";
   const resolvedCleaningCues = animationState?.cleaningCues ?? cleaningCues;
   const resolvedDanceUntilByAgentId =
     animationState?.danceUntilByAgentId ?? EMPTY_NUMBER_RECORD;
@@ -2839,7 +2946,7 @@ export function RetroOffice3D({
   );
 
   const [furniture, setFurnitureState] = useState<FurnitureItem[]>(() =>
-    buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+    courtyard ? loadCourtyardFurniture(storageNamespace) : buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
       (item) => !isRetiredPingPongLamp(item),
     ),
   );
@@ -2851,19 +2958,23 @@ export function RetroOffice3D({
     // Record queued edits synchronously so a settled save cannot switch the
     // renderer before React commits a newer furniture update.
     const next = typeof update === "function" ? update(furnitureRef.current) : update;
+    if (furnitureRef.current === next) return;
     furnitureRef.current = next;
     setFurnitureState(next);
-  }, []);
+    if (courtyard) saveFurniture(next, courtyardFurnitureNamespace(storageNamespace));
+  }, [courtyard, storageNamespace]);
   const defaultRemoteLayoutFurniture = useMemo(
     () =>
       remoteOfficeEnabled
         ? projectFurnitureIntoRemoteOfficeZone({
-            furniture: furniture.filter((item) => !isRetiredPingPongLamp(item)),
+            furniture: (courtyard
+              ? sharedFurniture ?? buildInitialFurnitureLayout(storageNamespace, layoutPreset)
+              : furniture).filter((item) => !isRetiredPingPongLamp(item)),
             sourceWidth: LOCAL_OFFICE_CANVAS_WIDTH,
             sourceHeight: LOCAL_OFFICE_CANVAS_HEIGHT,
           })
         : EMPTY_FURNITURE_ITEMS,
-    [furniture, remoteOfficeEnabled],
+    [courtyard, furniture, layoutPreset, remoteOfficeEnabled, sharedFurniture, storageNamespace],
   );
   const remoteLayoutFurniture = useMemo(
     () =>
@@ -2916,7 +3027,7 @@ export function RetroOffice3D({
   }, [isStreamOutput, setFurniture, sharedFurniture]);
   // Sits below every state it resets so the setters exist when it runs.
   useEffect(() => {
-    if (isStreamOutput) return;
+    if (isStreamOutput || courtyard) return;
     if (!onSaveSharedFurniture || hydratedFurnitureRevisionRef.current === null) {
       setFurniture(
         buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
@@ -2930,7 +3041,7 @@ export function RetroOffice3D({
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-  }, [isStreamOutput, layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
+  }, [courtyard, isStreamOutput, layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
   // New Idea 3: speech bubble agent IDs. Holds at most the one agent currently
   // granted the floor — see the speech-turn queue below.
   const [speechAgentIds, setSpeechAgentIds] = useState<Set<string>>(new Set());
@@ -3309,28 +3420,28 @@ export function RetroOffice3D({
   const [qaImmersiveReady, setQaImmersiveReady] = useState(false);
 
   useEffect(() => {
-    markAtmMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markAtmMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markPhoneBoothMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markPhoneBoothMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markSmsBoothMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markSmsBoothMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markServerRoomMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markServerRoomMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markGymRoomMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markGymRoomMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markQaLabMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markQaLabMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
     followAgentIdRef.current = followAgentId;
@@ -3363,11 +3474,19 @@ export function RetroOffice3D({
     () => getJanitorCleaningStops(furniture),
     [furniture],
   );
-  const gymWorkoutLocations = useMemo(
-    () => getGymWorkoutLocations(furniture),
-    [furniture],
-  );
-  const qaLabStations = useMemo(() => getQaLabStations(furniture), [furniture]);
+  const courtyardGrid = useMemo(() => courtyard ? buildCourtyardNavGrid(furniture) : null, [courtyard, furniture]);
+  const gymWorkoutLocations = useMemo(() => {
+    const locations = getGymWorkoutLocations(furniture);
+    return courtyardGrid
+      ? locations.map((location) => ({ ...location, ...getCourtyardApproach(courtyardGrid, location) }))
+      : locations;
+  }, [courtyardGrid, furniture]);
+  const qaLabStations = useMemo(() => {
+    const stations = getQaLabStations(furniture);
+    return courtyardGrid
+      ? stations.map((station) => ({ ...station, ...getCourtyardApproach(courtyardGrid, station) }))
+      : stations;
+  }, [courtyardGrid, furniture]);
   const meetingSeatLocations = useMemo(
     () => getMeetingSeatLocations(furniture),
     [furniture],
@@ -3405,12 +3524,17 @@ export function RetroOffice3D({
     const spawnedActors = unseenCues.flatMap((cue) =>
       buildJanitorActorsForCue(cue, janitorCleaningStops),
     );
+    if (courtyardGrid) {
+      for (const actor of spawnedActors) {
+        actor.janitorRoute = actor.janitorRoute.map((point) => getCourtyardApproach(courtyardGrid, point));
+      }
+    }
     if (spawnedActors.length === 0) return;
     setJanitorActors((previous) => {
       const now = Date.now();
       return [...pruneExpiredJanitorActors(previous, now), ...spawnedActors];
     });
-  }, [janitorCleaningStops, resolvedCleaningCues]);
+  }, [courtyardGrid, janitorCleaningStops, resolvedCleaningCues]);
 
   const sceneAgents = useMemo<SceneActor[]>(
     () => [...agents, ...janitorActors],
@@ -3423,6 +3547,7 @@ export function RetroOffice3D({
     tick,
     deskByAgentRef,
     planPath,
+    serverTarget,
   } = useAgentTick(
     sceneAgents,
     deskLocations,
@@ -3442,6 +3567,7 @@ export function RetroOffice3D({
     standupMeeting,
     conversationGroups,
     conversationExpiryRef,
+    courtyard,
   );
   useEffect(() => {
     const syncRenderAgentUi = () => {
@@ -3813,7 +3939,7 @@ export function RetroOffice3D({
   }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, setFurniture, sharedFurniture, sharedFurnitureHydrated, sharedFurnitureRevision, storageNamespace]);
 
   useEffect(() => {
-    if (readOnly) return;
+    if (readOnly || courtyard) return;
     if (onSaveSharedFurniture) {
       if (!sharedFurnitureHydrated) return;
       return scheduleSharedFurnitureAutosave(() => {
@@ -3825,7 +3951,7 @@ export function RetroOffice3D({
     }
     const timer = window.setTimeout(() => saveFurniture(furnitureRef.current, storageNamespace), 300);
     return () => window.clearTimeout(timer);
-  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+  }, [courtyard, furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
 
   const switchingRendererRef = useRef(false);
   const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
@@ -3855,6 +3981,29 @@ export function RetroOffice3D({
     return () => { renderModeRequestRef.current = null; };
   }, [changeOfficeRenderMode, renderModeRequestRef]);
 
+  const changeOfficeLayout = useCallback((layout: OfficeLayout) => {
+    if (!onOfficeLayoutChange || layout === officeLayout || switchingRendererRef.current ||
+      furnitureWritesClosedRef.current || layoutSaveErrorRef.current) return;
+    if (!sharedFurnitureHydrated) {
+      if (!courtyard && !onSaveSharedFurniture) saveFurniture(furnitureRef.current, storageNamespace);
+      onOfficeLayoutChange(layout);
+      return;
+    }
+    switchingRendererRef.current = true;
+    void finishSharedFurnitureSwitch({
+      readDraft: () => furnitureRef.current,
+      readSaved: () => lastFurnitureSavedRef.current,
+      readPending: () => layoutWriteRef.current,
+      save: saveFurnitureToWorkspace,
+      switchRenderer: () => {
+        furnitureWritesClosedRef.current = true;
+        onOfficeLayoutChange(layout);
+      },
+    }).finally(() => {
+      switchingRendererRef.current = false;
+    });
+  }, [courtyard, officeLayout, onOfficeLayoutChange, onSaveSharedFurniture, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+
   const restoreSharedLayout = () => {
     if (sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
     const saved = sharedFurniture ?? buildInitialFurnitureLayout(storageNamespace, layoutPreset);
@@ -3870,7 +4019,7 @@ export function RetroOffice3D({
   };
 
   useEffect(() => {
-    if (readOnly || onSaveSharedFurniture || storageNamespace !== "default") return;
+    if (readOnly || courtyard || onSaveSharedFurniture || storageNamespace !== "default") return;
     const gatewayUrl = atmAnalytics?.gatewayUrl?.trim() ?? "";
     if (!gatewayUrl) return;
     const timeoutId = window.setTimeout(() => {
@@ -3895,7 +4044,7 @@ export function RetroOffice3D({
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [atmAnalytics?.gatewayUrl, furniture, onSaveSharedFurniture, readOnly, storageNamespace]);
+  }, [atmAnalytics?.gatewayUrl, courtyard, furniture, onSaveSharedFurniture, readOnly, storageNamespace]);
 
   useEffect(() => {
     if (followAgentId && monitorAgentId) {
@@ -4349,11 +4498,12 @@ export function RetroOffice3D({
         setGithubCommandArrived(false);
       } else {
         const agent = agentLookup.get(githubReviewAgentId);
+        const target = serverTarget();
         const arrived = Boolean(
           agent &&
           Math.hypot(
-            agent.x - SERVER_ROOM_TARGET.x,
-            agent.y - SERVER_ROOM_TARGET.y,
+            agent.x - target.x,
+            agent.y - target.y,
           ) < 16,
         );
         setGithubCommandArrived((current) =>
@@ -4469,6 +4619,7 @@ export function RetroOffice3D({
     smsBoothAgentId,
     standupActive,
     standupMeeting,
+    serverTarget,
   ]);
 
   useEffect(() => {
@@ -5511,22 +5662,32 @@ export function RetroOffice3D({
     }
     const { cx, cy } = worldToCanvas(ghostPos[0], ghostPos[2]);
     const start = wallDrawStart ?? { x: cx, y: cy };
-    return createWallItem(start, { x: cx, y: cy }, "__wall_ghost__");
-  }, [drag, ghostPos, wallDrawStart, worldToCanvas]);
+    const wall = createWallItem(start, { x: cx, y: cy }, "__wall_ghost__");
+    return courtyard && !canPlaceInCourtyard(wall) ? null : wall;
+  }, [courtyard, drag, ghostPos, wallDrawStart, worldToCanvas]);
 
   const handleFloorMove = useCallback(
     (wx: number, wz: number) => {
-      if (drag.kind === "placing") setGhostPos([wx, 0, wz]);
-      if (drag.kind === "moving") {
-        const { cx, cy } = worldToCanvas(wx, wz);
-        setFurniture((prev) =>
-          prev.map((item) =>
-            item._uid === drag.uid ? { ...item, x: cx, y: cy } : item,
-          ),
-        );
+      if (drag.kind !== "placing" && drag.kind !== "moving") return;
+      const { cx, cy } = worldToCanvas(wx, wz);
+      if (drag.kind === "placing") {
+        const preview = {
+          _uid: "__placement_ghost__",
+          type: drag.itemType,
+          x: cx,
+          y: cy,
+          ...PALETTE.find(({ type }) => type === drag.itemType)?.defaults,
+        };
+        setGhostPos(!courtyard || canPlaceInCourtyard(preview) ? [wx, 0, wz] : null);
+      } else {
+        const item = furnitureRef.current.find(({ _uid }) => _uid === drag.uid);
+        if (!item || (item.x === cx && item.y === cy)) return;
+        const moved = { ...item, x: cx, y: cy };
+        if (courtyard && !canPlaceInCourtyard(moved)) return;
+        setFurniture((prev) => prev.map((entry) => entry._uid === drag.uid ? moved : entry));
       }
     },
-    [drag, setFurniture, worldToCanvas],
+    [courtyard, drag, setFurniture, worldToCanvas],
   );
 
   const handleFloorClick = useCallback(
@@ -5535,6 +5696,7 @@ export function RetroOffice3D({
         const { cx, cy } = worldToCanvas(wx, wz);
         if (drag.itemType === "wall") {
           if (!wallDrawStart) {
+            if (courtyard && !canPlaceInCourtyard(createWallItem({ x: cx, y: cy }, { x: cx, y: cy }, "__wall_ghost__"))) return;
             setWallDrawStart({ x: cx, y: cy });
             setGhostPos([wx, 0, wz]);
             return;
@@ -5544,6 +5706,7 @@ export function RetroOffice3D({
             { x: cx, y: cy },
             nextUid(),
           );
+          if (courtyard && !canPlaceInCourtyard(newWall)) return;
           setFurniture((prev) => [...prev, newWall]);
           setSelectedUid(newWall._uid);
           setDrawerOpen(false);
@@ -5562,6 +5725,7 @@ export function RetroOffice3D({
           ...palEntry?.defaults,
           ...(isCouch ? { vertical: true, w: 40, h: 80 } : {}),
         };
+        if (courtyard && !canPlaceInCourtyard(newItem)) return;
         if (drag.itemType === "desk_cubicle") {
           newItem.id = `desk_${furniture.filter((i) => i.type === "desk_cubicle").length}`;
         }
@@ -5574,7 +5738,7 @@ export function RetroOffice3D({
       }
       if (drag.kind === "moving") setDrag({ kind: "idle" });
     },
-    [drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
+    [courtyard, drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
   );
 
   const startPlacing = useCallback((type: string) => {
@@ -5594,11 +5758,13 @@ export function RetroOffice3D({
   const updateSelectedItem = useCallback(
     (updater: (item: FurnitureItem) => FurnitureItem) => {
       if (!selectedUid) return;
-      setFurniture((prev) =>
-        prev.map((item) => (item._uid === selectedUid ? updater(item) : item)),
-      );
+      const item = furnitureRef.current.find(({ _uid }) => _uid === selectedUid);
+      if (!item) return;
+      const updated = updater(item);
+      if (courtyard && !canPlaceInCourtyard(updated)) return;
+      setFurniture((prev) => prev.map((entry) => entry._uid === selectedUid ? updated : entry));
     },
-    [selectedUid, setFurniture],
+    [courtyard, selectedUid, setFurniture],
   );
 
   const moveSelectedItem = useCallback(
@@ -5644,7 +5810,7 @@ export function RetroOffice3D({
     const deskUids = furniture.filter((item) => item.type === "desk_cubicle").map((item) => item._uid);
     if (onSaveSharedFurniture) deskUids.forEach((uid) => pendingDeskResets.current.add(uid));
     else onDeskAssignmentsReset?.(deskUids);
-    setFurniture(materializeDefaults(layoutPreset));
+    setFurniture(courtyard ? createCourtyardFurniture() : materializeDefaults(layoutPreset));
     setSelectedUid(null);
     setDrag({ kind: "idle" });
     setGhostPos(null);
@@ -5948,6 +6114,7 @@ export function RetroOffice3D({
             key={canvasResetKey}
             data-testid="office-3d-scene"
             data-office-theme={officeTheme}
+            data-office-layout={officeLayout}
             dpr={streamOutput?.dpr ?? [0.85, graphicsQualityConfig.maxDpr]}
             frameloop={streamOutput ? "never" : "always"}
             camera={{
@@ -6039,10 +6206,19 @@ export function RetroOffice3D({
             />
 
             {/* Floor + walls — always visible, no async loading. */}
-            <SceneFloorAndWalls forestLodge={forestLodge} showRemoteOffice={remoteOfficeEnabled} />
+            {(!courtyard || remoteOfficeEnabled) && (
+              <SceneFloorAndWalls
+                forestLodge={forestLodge}
+                showRemoteOffice={remoteOfficeEnabled}
+                showLocalOffice={!courtyard}
+              />
+            )}
+            {courtyard && <CourtyardScene forestLodge={forestLodge} />}
 
             {/* Wall pictures — procedural, no async loading. */}
-            <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} />
+            {(!courtyard || remoteOfficeEnabled) && (
+              <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} showLocalOffice={!courtyard} />
+            )}
 
             {/* Furniture models — each loads its GLB asynchronously. */}
             <Suspense fallback={null}>
@@ -7919,6 +8095,9 @@ export function RetroOffice3D({
                 onGraphicsQualityChange={setGraphicsQuality}
                 renderMode={renderMode}
                 onRenderModeChange={onRenderModeChange && changeOfficeRenderMode}
+                officeLayout={officeLayout}
+                onOfficeLayoutChange={onOfficeLayoutChange && changeOfficeLayout}
+                officeLayoutChangeDisabled={Boolean(layoutSaveError || layoutSaving)}
                 gatewayStatus={gatewayStatus}
                 gatewayUrl={gatewayUrl}
                 gatewayToken={gatewayToken}

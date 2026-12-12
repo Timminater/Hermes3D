@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { OFFICE_THEME_OPTIONS, useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
+import { OFFICE_LAYOUT_OPTIONS, type OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
 import { OfficeAudioSettings, type OfficeAudioSettingsProps } from "./OfficeAudioSettings";
 import { DEFAULT_OFFICE_TITLE, type StudioGatewayAdapterType } from "@/lib/studio/settings";
 import {
@@ -47,6 +48,9 @@ type SettingsPanelProps = {
   onGraphicsQualityChange?: (quality: GraphicsQuality) => void;
   renderMode?: OfficeRenderMode;
   onRenderModeChange?: (mode: OfficeRenderMode) => void;
+  officeLayout?: OfficeLayout;
+  onOfficeLayoutChange?: (layout: OfficeLayout) => void;
+  officeLayoutChangeDisabled?: boolean;
 };
 
 export function SettingsPanel({
@@ -83,6 +87,9 @@ export function SettingsPanel({
   onGraphicsQualityChange,
   renderMode,
   onRenderModeChange,
+  officeLayout,
+  onOfficeLayoutChange,
+  officeLayoutChangeDisabled,
 }: SettingsPanelProps) {
   const [officeTheme, setOfficeTheme] = useOfficeTheme();
   const normalizedGatewayUrl = gatewayUrl?.trim() ?? "";
@@ -477,6 +484,24 @@ export function SettingsPanel({
             })}
           </div>
         </div>
+      ) : null}
+      {officeLayout && onOfficeLayoutChange ? (
+        <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
+          3D office layout
+          <select
+            className="rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100 disabled:opacity-50"
+            value={officeLayout}
+            disabled={officeLayoutChangeDisabled}
+            onChange={(event) => {
+              const option = OFFICE_LAYOUT_OPTIONS.find(({ id }) => id === event.target.value);
+              if (option) onOfficeLayoutChange(option.id);
+            }}
+          >
+            {OFFICE_LAYOUT_OPTIONS.map(({ id, label }) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
       ) : null}
       <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
         3D office theme
