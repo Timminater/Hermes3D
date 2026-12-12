@@ -1,6 +1,13 @@
 const http = require("node:http");
 const https = require("node:https");
 const next = require("next");
+const { AsyncLocalStorage } = require("node:async_hooks");
+const { requestLanguage } = require("./language");
+
+// The Next renderer bundles client components separately. Share a read-only
+// accessor, never a process-wide language value, across those module graphs.
+const languages = new AsyncLocalStorage();
+globalThis[Symbol.for("hermes3d.requestLanguage")] = () => languages.getStore();
 const { loadEnvConfig } = require("@next/env");
 
 const { loadBuildId } = require("./build-identity");
@@ -130,7 +137,8 @@ async function main() {
     applySecurityHeaders(req, res, { dev });
     if (!allowHttpOrigin(req, res)) return;
     if (accessGate.handleHttp(req, res)) return;
-    void requestHandler(req, res);
+    const language = requestLanguage(req.headers.cookie, req.headers["accept-language"]);
+    languages.run(language, () => { void requestHandler(req, res); });
   };
   const servers = hostnames.map(() => {
     const server = useHttps ? https.createServer(httpsCert, handleRequest) : http.createServer(handleRequest);

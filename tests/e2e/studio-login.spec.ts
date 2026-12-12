@@ -24,6 +24,13 @@ test("signs into Studio using the native browser form", async ({ page }) => {
     await page.goto(origin + "/office");
     await expect(page).toHaveURL(origin + "/studio-login?next=%2Foffice");
 
+    await page.getByRole("button", { name: "Nederlands" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "nl");
+    await page.getByLabel("Toegangstoken voor Studio").fill("onjuist");
+    await page.getByRole("button", { name: "Inloggen" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Ongeldig toegangstoken voor Studio.");
+    await page.getByRole("button", { name: "English" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.getByLabel("Studio access token").fill("wrong");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("alert")).toHaveText("Invalid Studio access token.");

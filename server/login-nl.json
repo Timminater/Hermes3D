@@ -1,0 +1,10 @@
+{
+  "Sign in": "Inloggen",
+  "Sign in to Hermes3D": "Inloggen bij Hermes3D",
+  "Studio access token": "Toegangstoken voor Studio",
+  "Enter your Studio access token.": "Vul je toegangstoken voor Studio in.",
+  "Invalid Studio access token.": "Ongeldig toegangstoken voor Studio.",
+  "Too many failed Studio access attempts. Try again shortly.": "Te veel mislukte inlogpogingen. Probeer het over een paar minuten opnieuw.",
+  "Too many failed Studio access attempts.": "Te veel mislukte inlogpogingen.",
+  "Studio sign-in required.": "Log in bij Studio om door te gaan."
+}

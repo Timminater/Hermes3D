@@ -54,6 +54,29 @@ describe("Studio sign-in", () => {
     expect((await respond(gate, makeRequest("/api/studio"))).status).toBe(0);
   });
 
+  it("localizes the native login, errors and language change without issuing an auth cookie", async () => {
+    const gate = createAccessGate({ token: TOKEN });
+    const first = await respond(gate, makeRequest("/studio-login", "GET", { "accept-language": "nl-NL,en;q=0.7" }));
+    expect(first.body).toContain('<html lang="nl">');
+    expect(first.body).toContain("Inloggen bij Hermes3D");
+    const wrong = await login(gate, "wrong", "/office", { cookie: "hermes3d-language=nl" });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toContain("Ongeldig toegangstoken voor Studio.");
+    const select = await respond(gate, Object.assign(
+      Readable.from(["language=nl&next=%2Foffice"]),
+      makeRequest("/studio-login", "POST", { "content-type": "application/x-www-form-urlencoded" }),
+    ));
+    expect(select.status).toBe(303);
+    expect(select.headers.location).toBe("/studio-login?next=%2Foffice");
+    expect(select.headers["set-cookie"]).toMatch(/^hermes3d-language=nl;/);
+    expect(gate.allowUpgrade(makeRequest("/api/gateway/ws", "GET", { cookie: cookieValue(select.headers["set-cookie"]) }))).toBe(false);
+    const english = await respond(gate, makeRequest("/studio-login", "GET", {
+      cookie: "hermes3d-language=en", "accept-language": "nl-NL",
+    }));
+    expect(english.body).toContain("Sign in to Hermes3D");
+    expect(english.headers["content-language"]).toBe("en");
+  });
+
   it("does not count missing cookies from HTTP or WebSocket requests", async () => {
     const gate = createAccessGate({ token: TOKEN });
     for (let count = 0; count < 25; count += 1) {

@@ -1,6 +1,9 @@
 const crypto = require("node:crypto");
 const { hasSameOrigin, isHttpsRequest, resolveClientIp } = require("./request-security");
 
+const { requestLanguage, languageCookie } = require("./language");
+const dutch = require("./login-nl.json");
+
 const LOGIN_PATH = "/studio-login";
 const SESSION_SECONDS = 12 * 60 * 60;
 const WINDOW_MS = 60_000;
@@ -33,25 +36,34 @@ const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
 
-const renderLogin = (next, message = "") => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Hermes3D</title>
+const renderLogin = (language, next, message = "") => {
+  const text = (value) => escapeHtml(language === "nl" && Object.hasOwn(dutch, value) ? dutch[value] : value);
+  const target = language === "nl" ? "en" : "nl";
+  return `<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${text("Sign in")} · Hermes3D</title>
 <style>
 :root{color-scheme:dark;font:16px system-ui;background:#11131a;color:#f4f4f5}
 body{margin:0;min-height:100vh;display:grid;place-items:center}
-form{box-sizing:border-box;width:min(24rem,calc(100% - 2rem));display:grid;gap:12px;padding:24px;border:1px solid #474b58;border-radius:12px;background:#1c1e28}
+main{width:min(24rem,calc(100% - 2rem))}form{box-sizing:border-box;width:100%;display:grid;gap:12px;padding:24px;border:1px solid #474b58;border-radius:12px;background:#1c1e28}
 h1,p{margin:0}h1{font-size:1.35rem;margin-bottom:8px}p{color:#ffabb2}
 input,button{box-sizing:border-box;min-width:0;padding:12px;font:inherit;border:1px solid #707789;border-radius:6px}
 input{background:#11131a;color:inherit}button{background:#a9bbff;color:#151c3d;cursor:pointer}
-</style></head><body>
+form+form{padding:10px 0;background:none;border:none}form+form button{background:transparent;color:#a9bbff;border:none;text-decoration:underline}
+</style></head><body><main>
 <form method="post" action="${LOGIN_PATH}">
-<h1>Sign in to Hermes3D</h1>
-${message ? `<p role="alert">${escapeHtml(message)}</p>` : ""}
-<label for="token">Studio access token</label>
+<h1>${text("Sign in to Hermes3D")}</h1>
+${message ? `<p role="alert">${text(message)}</p>` : ""}
+<label for="token">${text("Studio access token")}</label>
 <input id="token" name="token" type="password" autocomplete="current-password" required>
 <input type="hidden" name="next" value="${escapeHtml(next)}">
-<button type="submit">Sign in</button>
-</form></body></html>`;
+<button type="submit">${text("Sign in")}</button>
+</form>
+<form method="post" action="${LOGIN_PATH}">
+<input type="hidden" name="next" value="${escapeHtml(next)}">
+<button type="submit" name="language" value="${target}" lang="${target}">${target === "en" ? "English" : "Nederlands"}</button>
+</form></main></body></html>`;
+};
 
 const readForm = async (req) => {
   const contentType = req.headers?.["content-type"]?.split(";")[0].trim().toLowerCase();
@@ -104,10 +116,12 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
     return remaining(ip) || recordFailure(ip) ? 429 : 401;
   };
 
-  const sendLogin = (res, status, next, message) => {
+  const sendLogin = (req, res, status, next, message) => {
+    const language = requestLanguage(req.headers.cookie, req.headers["accept-language"]);
+    res.setHeader("Content-Language", language);
     res.statusCode = status;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.end(renderLogin(next, message));
+    res.end(renderLogin(language, next, message));
   };
 
   const postLogin = async (req, res) => {
@@ -120,9 +134,17 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
       return;
     }
     const next = safeDestination(form?.get("next"));
+    const language = form?.get("language");
+    if (!form?.has("token") && (language === "en" || language === "nl")) {
+      res.statusCode = 303;
+      res.setHeader("Set-Cookie", languageCookie(language, isHttpsRequest(req)));
+      res.setHeader("Location", LOGIN_PATH + "?next=" + encodeURIComponent(next));
+      res.end();
+      return;
+    }
     const supplied = form?.get("token");
     if (!supplied) {
-      sendLogin(res, 400, next, "Enter your Studio access token.");
+      sendLogin(req, res, 400, next, "Enter your Studio access token.");
       return;
     }
     const ip = resolveClientIp(req);
@@ -130,11 +152,11 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
     const retryMs = remaining(ip) || (!valid ? recordFailure(ip) : 0);
     if (retryMs) {
       res.setHeader("Retry-After", String(Math.ceil(retryMs / 1000)));
-      sendLogin(res, 429, next, "Too many failed Studio access attempts. Try again shortly.");
+      sendLogin(req, res, 429, next, "Too many failed Studio access attempts. Try again shortly.");
       return;
     }
     if (!valid) {
-      sendLogin(res, 401, next, "Invalid Studio access token.");
+      sendLogin(req, res, 401, next, "Invalid Studio access token.");
       return;
     }
     attempts.delete(ip);
@@ -161,7 +183,7 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
       res.setHeader("Referrer-Policy", "same-origin");
       if (req.method === "GET") {
         const next = new URL(req.url, "http://studio.invalid").searchParams.get("next");
-        sendLogin(res, 200, safeDestination(next));
+        sendLogin(req, res, 200, safeDestination(next));
       } else if (req.method === "POST" && hasSameOrigin(req)) {
         void postLogin(req, res);
       } else {
@@ -191,7 +213,7 @@ function createAccessGate({ token: configuredToken, cookieName = "studio_access"
       res.setHeader("Location", LOGIN_PATH + "?next=" + encodeURIComponent(pathname));
       res.end();
     } else {
-      sendLogin(res, status, pathname, status === 429 ? "Too many failed Studio access attempts." : "Studio sign-in required.");
+      sendLogin(req, res, status, pathname, status === 429 ? "Too many failed Studio access attempts." : "Studio sign-in required.");
     }
     return true;
   };
