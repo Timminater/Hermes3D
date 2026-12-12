@@ -51,6 +51,7 @@ import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
 import { DecisionsPanel } from "@/features/office/components/panels/DecisionsPanel";
 import { useOfficeProfileVisibility } from "@/features/office/hooks/useOfficeProfileVisibility";
+import { ProfileHealthPanel } from "@/features/office/components/panels/ProfileHealthPanel";
 import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
 import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
@@ -4959,6 +4960,18 @@ export function OfficeScreen({
                   hiddenProfileIds={hiddenProfileIds}
                   onResolve={officeApprovals.resolve}
                   onProfileVisibilityChange={setProfileVisible}
+                />
+              ),
+            },
+            health: {
+              label: "Health",
+              content: (
+                <ProfileHealthPanel
+                  client={client}
+                  status={status}
+                  gatewayUrl={gatewayUrl}
+                  gatewayFileReads={advertisedMethods?.includes("agents.files.get") ?? false}
+                  agents={state.agents}
                 />
               ),
             },

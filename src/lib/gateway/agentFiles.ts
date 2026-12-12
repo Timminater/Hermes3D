@@ -18,6 +18,7 @@ export const readGatewayAgentFile = async (params: {
   client: GatewayClient;
   agentId: string;
   name: AgentFileName;
+  requireConfirmedFile?: boolean;
 }): Promise<{ exists: boolean; content: string; path: string | null; workspace: string | null }> => {
   const agentId = resolveAgentId(params.agentId);
   const response = await params.client.call<AgentsFilesGetResponse>("agents.files.get", {
@@ -29,6 +30,15 @@ export const readGatewayAgentFile = async (params: {
   if (params.client.getLastHello?.()?.adapterType === "hermes-agent" &&
       (typeof fileRecord?.missing !== "boolean" || typeof fileRecord.content !== "string")) {
     throw new Error("Hermes returned an invalid profile file.");
+  }
+  if (params.requireConfirmedFile) {
+    const confirmedMissing = fileRecord?.missing === true;
+    const confirmedPresent = (fileRecord?.missing === false || fileRecord?.missing === undefined) &&
+      typeof fileRecord?.content === "string";
+    if ((!confirmedMissing && !confirmedPresent) ||
+        (fileRecord?.name !== undefined && fileRecord.name !== params.name)) {
+      throw new Error("The gateway returned an invalid profile file.");
+    }
   }
   const missing = fileRecord?.missing === true;
   const content =
