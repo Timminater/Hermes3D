@@ -13,7 +13,7 @@ export const GRAPHICS_QUALITY_OPTIONS: Array<{
   {
     id: "low",
     label: "Low",
-    description: "Fastest. No post-processing, small shadow maps.",
+    description: "Fastest. No post-processing or dynamic shadows.",
   },
   {
     id: "balanced",
@@ -28,6 +28,7 @@ export const GRAPHICS_QUALITY_OPTIONS: Array<{
 ];
 
 export type GraphicsQualityConfig = {
+  shadows: boolean;
   /** Shadow map resolution for the key light. */
   shadowMapSize: number;
   /** Upper bound for the adaptive device pixel ratio controller. */
@@ -48,8 +49,9 @@ export type GraphicsQualityConfig = {
 
 const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
   low: {
-    shadowMapSize: 1024,
-    maxDpr: 1.25,
+    shadows: false,
+    shadowMapSize: 512,
+    maxDpr: 1,
     postProcessing: false,
     ambientOcclusion: false,
     aoQuality: "performance",
@@ -58,6 +60,7 @@ const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
     followDepthOfField: false,
   },
   balanced: {
+    shadows: true,
     shadowMapSize: 2048,
     maxDpr: 1.5,
     postProcessing: true,
@@ -68,6 +71,7 @@ const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
     followDepthOfField: false,
   },
   ultra: {
+    shadows: true,
     shadowMapSize: 4096,
     maxDpr: 2,
     postProcessing: true,
@@ -156,8 +160,17 @@ export const detectSoftwareWebGL = (): boolean => {
  * The quality the office should boot with: the user's stored choice, or a
  * hardware-appropriate default.
  */
+export const resolveAutomaticGraphicsQuality = (
+  softwareRenderer: boolean,
+  narrowTouchScreen: boolean,
+): GraphicsQuality => softwareRenderer || narrowTouchScreen ? "low" : "balanced";
+
 export const resolveInitialGraphicsQuality = (): GraphicsQuality =>
-  loadStoredGraphicsQuality() ?? (detectSoftwareWebGL() ? "low" : "balanced");
+  loadStoredGraphicsQuality() ?? resolveAutomaticGraphicsQuality(
+    detectSoftwareWebGL(),
+    typeof window !== "undefined" &&
+      (window.matchMedia?.("(pointer: coarse) and (max-width: 768px)").matches ?? false),
+  );
 
 export const saveGraphicsQuality = (quality: GraphicsQuality) => {
   if (typeof window === "undefined") return;

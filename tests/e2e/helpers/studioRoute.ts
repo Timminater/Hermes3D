@@ -1,9 +1,11 @@
 import type { Page, Route, Request } from "@playwright/test";
+import { normalizeStudioSettings, sanitizeStudioSettings, type StudioGatewayAdapterType } from "@/lib/studio/settings";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
 
 export type StudioSettingsFixture = {
   version: 1;
-  gateway: { url: string; token: string } | null;
+  gateway: { url: string; token: string; adapterType?: StudioGatewayAdapterType } | null;
+  voiceReplies?: Record<string, { enabled?: boolean; voiceId?: string | null; speed?: number }>;
   focused: Record<string, { mode: "focused"; filter: string; selectedAgentId: string | null }>;
   avatars: Record<string, Record<string, AgentAvatarProfile>>;
   taskBoard?: Record<
@@ -29,6 +31,7 @@ const createStudioRoute = (initial: StudioSettingsFixture = DEFAULT_SETTINGS) =>
     gateway: initial.gateway ?? null,
     focused: { ...(initial.focused ?? {}) },
     avatars: { ...(initial.avatars ?? {}) },
+    voiceReplies: { ...(initial.voiceReplies ?? {}) },
     taskBoard: { ...(initial.taskBoard ?? {}) },
   };
 
@@ -37,7 +40,7 @@ const createStudioRoute = (initial: StudioSettingsFixture = DEFAULT_SETTINGS) =>
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ settings }),
+        body: JSON.stringify({ settings: sanitizeStudioSettings(normalizeStudioSettings(settings)) }),
       });
       return;
     }
@@ -50,7 +53,15 @@ const createStudioRoute = (initial: StudioSettingsFixture = DEFAULT_SETTINGS) =>
     const next = { ...settings };
 
     if ("gateway" in patch) {
-      next.gateway = (patch.gateway as StudioSettingsFixture["gateway"]) ?? null;
+      const gatewayPatch = patch.gateway as Partial<NonNullable<StudioSettingsFixture["gateway"]>> | null;
+      next.gateway = gatewayPatch ? { url: "", token: "", ...next.gateway, ...gatewayPatch } : null;
+    }
+
+    if (patch.voiceReplies && typeof patch.voiceReplies === "object") {
+      next.voiceReplies = { ...next.voiceReplies };
+      for (const [gatewayKey, voice] of Object.entries(patch.voiceReplies as NonNullable<StudioSettingsFixture["voiceReplies"]>)) {
+        next.voiceReplies[gatewayKey] = { ...next.voiceReplies[gatewayKey], ...voice };
+      }
     }
 
     if (patch.focused && typeof patch.focused === "object") {
@@ -136,7 +147,7 @@ const createStudioRoute = (initial: StudioSettingsFixture = DEFAULT_SETTINGS) =>
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ settings }),
+      body: JSON.stringify({ settings: sanitizeStudioSettings(normalizeStudioSettings(settings)) }),
     });
   };
 };

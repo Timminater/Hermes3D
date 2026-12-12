@@ -1,3 +1,4 @@
+import { callNativeMutation } from "@/lib/gateway/nativeOperations";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import { GatewayResponseError } from "@/lib/gateway/errors";
 import type { TaskBoardCard, TaskBoardStatus } from "@/features/office/tasks/types";
@@ -23,7 +24,48 @@ export type GatewayTaskRecord = {
 
 export type GatewayTasksListResult = {
   tasks: GatewayTaskRecord[];
+  board?: string;
 };
+
+type GatewayTaskHistory<T> = {
+  total: number;
+  items: T[];
+};
+
+export type GatewayKanbanTaskDetail = {
+  id: string;
+  taskId: string;
+  board: string;
+  status: string;
+  currentRunId: string | null;
+  blockKind: string | null;
+  summary: string | null;
+  result: string | null;
+  events: GatewayTaskHistory<{
+    id: string;
+    kind: string | null;
+    occurredAt: string | null;
+    runId: string | null;
+  }>;
+  comments: GatewayTaskHistory<{
+    id: string;
+    author: string | null;
+    body: string | null;
+    occurredAt: string | null;
+  }>;
+  runs: GatewayTaskHistory<{
+    id: string;
+    profile: string | null;
+    status: string | null;
+    outcome: string | null;
+    startedAt: string | null;
+    endedAt: string | null;
+    summary: string | null;
+    error: string | null;
+  }> | null;
+};
+
+export type LoadKanbanTaskDetail = (id: string) => Promise<GatewayKanbanTaskDetail>;
 
 export type GatewayTaskCreateInput = {
   title: string;
@@ -86,22 +128,35 @@ export const isUnsupportedTaskGatewayError = (error: unknown): boolean => {
 
 export const listGatewayTasks = async (
   client: GatewayClient,
-  params: { includeArchived?: boolean } = {}
+  params: { includeArchived?: boolean; refreshBoard?: boolean } = {}
 ): Promise<GatewayTasksListResult> => {
   return client.call<GatewayTasksListResult>("tasks.list", {
     includeArchived: params.includeArchived ?? true,
+    ...(params.refreshBoard ? { refreshBoard: true } : {}),
   });
+};
+
+export const getGatewayKanbanTaskDetail = async (
+  client: GatewayClient,
+  id: string,
+): Promise<GatewayKanbanTaskDetail> => {
+  if (!isKanbanManagedTaskId(id)) throw new Error("A native Kanban task ID is required.");
+  const result = await client.call<GatewayKanbanTaskDetail>("tasks.detail", { id });
+  if (result?.id !== id) throw new Error("Hermes did not confirm the requested task.");
+  return result;
 };
 
 export const createGatewayTask = async (
   client: GatewayClient,
-  input: GatewayTaskCreateInput
+  input: GatewayTaskCreateInput,
+  board?: string,
+  idempotencyKey?: string,
 ): Promise<GatewayTaskRecord> => {
   const title = trimOrUndefined(input.title);
   if (!title) throw new Error("Task title is required.");
-  return client.call<GatewayTaskRecord>("tasks.create", {
+  const params = {
     title,
-    ...(trimOrUndefined(input.description) ? { description: trimOrUndefined(input.description) } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.status ? { status: input.status } : {}),
     ...(input.assignedAgentId !== undefined ? { assignedAgentId: input.assignedAgentId } : {}),
     ...(input.playbookJobId !== undefined ? { playbookJobId: input.playbookJobId } : {}),
@@ -113,7 +168,13 @@ export const createGatewayTask = async (
     ...(input.notes ? { notes: input.notes } : {}),
     ...(input.source ? { source: input.source } : {}),
     ...(input.sourceEventId !== undefined ? { sourceEventId: input.sourceEventId } : {}),
-  });
+  };
+  if (idempotencyKey) {
+    if (!board) throw new Error("An explicit Hermes Kanban board is required.");
+    return client.call<GatewayTaskRecord>("tasks.create", { ...params, board, idempotencyKey });
+  }
+  return board ? callNativeMutation<GatewayTaskRecord>(client, "tasks.create", params, board) :
+    client.call<GatewayTaskRecord>("tasks.create", params);
 };
 
 export const updateGatewayTask = async (
@@ -123,11 +184,12 @@ export const updateGatewayTask = async (
 ): Promise<GatewayTaskRecord> => {
   const taskId = trimOrUndefined(id);
   if (!taskId) throw new Error("Task id is required.");
+  if (patch.title !== undefined && !patch.title.trim()) throw new Error("Task title is required.");
   return client.call<GatewayTaskRecord>("tasks.update", {
     id: taskId,
-    ...(patch.title !== undefined ? { title: trimOrUndefined(patch.title) ?? "" } : {}),
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.description !== undefined
-      ? { description: trimOrUndefined(patch.description) ?? "" }
+      ? { description: patch.description }
       : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(patch.assignedAgentId !== undefined ? { assignedAgentId: patch.assignedAgentId } : {}),

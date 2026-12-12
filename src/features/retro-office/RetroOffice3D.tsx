@@ -1,5 +1,11 @@
 "use client";
 
+import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
+import { StreamSceneController } from "@/features/retro-office/systems/StreamSceneController";
+import { SpeakerCameraController } from "@/features/retro-office/systems/SpeakerCameraController";
+import { useStreamingSpeakerId } from "@/features/retro-office/systems/useStreamingSpeakerId";
+import { readSpeakerCameraPreference, writeSpeakerCameraPreference } from "@/features/retro-office/core/speakerCamera";
+import { OfficeRenderBenchmarkProbe } from "@/features/retro-office/systems/OfficeRenderBenchmarkProbe";
 import {
   Pencil,
   Check,
@@ -16,10 +22,15 @@ import {
 } from "lucide-react";
 import {
   type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
   memo,
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,6 +38,33 @@ import {
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
+import {
+  buildCourtyardNavGrid,
+  canPlaceInCourtyard,
+  COURTYARD_GYM_FALLBACK,
+  COURTYARD_QA_FALLBACK,
+  COURTYARD_ROAM_POINTS,
+  COURTYARD_SPAWN_POINTS,
+  createCourtyardFurniture,
+  getCourtyardApproach,
+  getCourtyardServerTarget,
+  type OfficeLayout,
+} from "@/features/retro-office/core/courtyardLayout";
+import {
+  courtyardFurnitureNamespace,
+  loadCourtyardDeskAssignments,
+  loadCourtyardFurniture,
+  loadOfficeLayout,
+  saveCourtyardDeskAssignments,
+  saveOfficeLayout,
+} from "@/features/retro-office/core/courtyardPersistence";
+import { CourtyardScene } from "@/features/retro-office/scene/CourtyardScene";
+import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
+import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
+import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
+import { finishSharedFurnitureSwitch, saveSharedFurniture, scheduleSharedFurnitureAutosave } from "@/features/retro-office/core/sharedFurnitureSave";
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -52,13 +90,16 @@ import type { OfficeDeskMonitor } from "@/lib/office/deskMonitor";
 import type { OfficeAnimationState } from "@/lib/office/eventTriggers";
 import type { StandupMeeting } from "@/lib/office/standup/types";
 import type { SkillStatusEntry } from "@/lib/skills/types";
-import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
+import { DEFAULT_OFFICE_TITLE, type StudioGatewayAdapterType } from "@/lib/studio/settings";
 import type {
   TaskBoardCard,
   TaskBoardStatus,
+  TaskBoardWriteCapabilities,
+  UpdateTaskBoardCard,
 } from "@/features/office/tasks/types";
 import { extractSpeechImage } from "@/lib/text/speech-image";
 import { MonitorImmersiveContent as MonitorImmersiveOverlay } from "@/features/retro-office/overlays/MonitorImmersiveContent";
+import type { LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
 import {
   BUMP_RECOVERY_MS,
   CANVAS_H,
@@ -157,6 +198,9 @@ import {
   type SpeechTurn,
 } from "@/features/retro-office/core/speechTurns";
 import { ConversationChatterAudio } from "@/features/retro-office/systems/conversationChatterAudio";
+import { createOfficeRoomSound, spatialRoomSound, type SoundRoom } from "@/features/retro-office/systems/roomSound";
+import { resolveStationFurniture, type OfficeRoomAudioPreference, type OfficeStation, type OfficeStationRequest } from "@/lib/office/stations";
+import { StationSimulationPrompt } from "@/features/retro-office/overlays/StationSimulationPrompt";
 import {
   loadFurniture,
   markAtmMigrationApplied,
@@ -227,7 +271,7 @@ import {
   WallPictures as SceneWallPictures,
 } from "@/features/retro-office/scene/environment";
 import {
-  CAMERA_PRESETS as CAMERA_PRESET_MAP,
+  resolveOfficeCameraPreset,
   CameraAnimator as CameraPresetAnimator,
   computeOverviewCameraPosition,
   FollowCamController as FollowCamSystem,
@@ -908,6 +952,7 @@ function useAgentTick(
   standupMeeting: StandupMeeting | null = null,
   conversationGroups: ConversationGroup[] = [],
   conversationExpiryRef: React.RefObject<Map<string, number>> | null = null,
+  courtyard = false,
 ) {
   const renderAgentsRef = useRef<RenderAgent[]>([]);
   const renderAgentLookupRef = useRef<Map<string, RenderAgent>>(new Map());
@@ -925,11 +970,28 @@ function useAgentTick(
   const getNavGrid = useCallback((): NavGrid => {
     const furniture = furnitureRef.current ?? [];
     if (navGridRef.current === null || gridSourceRef.current !== furniture) {
-      navGridRef.current = buildNavGrid(furniture);
+      navGridRef.current = courtyard ? buildCourtyardNavGrid(furniture) : buildNavGrid(furniture);
       gridSourceRef.current = furniture;
     }
     return navGridRef.current;
-  }, [furnitureRef]);
+  }, [courtyard, furnitureRef]);
+
+  const serverTarget = useCallback(() => courtyard
+    ? getCourtyardServerTarget(furnitureRef.current, getNavGrid())
+    : SERVER_ROOM_TARGET, [courtyard, furnitureRef, getNavGrid]);
+  const serverRoute = useCallback((x: number, y: number) => {
+    if (!courtyard) return resolveServerRoomRoute(x, y);
+    const target = serverTarget();
+    return { stage: "terminal" as const, targetX: target.x, targetY: target.y, facing: target.facing };
+  }, [courtyard, serverTarget]);
+  const gymDefault = courtyard ? COURTYARD_GYM_FALLBACK : GYM_DEFAULT_TARGET;
+  const qaDefault = courtyard ? COURTYARD_QA_FALLBACK : QA_LAB_DEFAULT_TARGET;
+  const gymRouteFor = useCallback((x: number, y: number, target: typeof gymDefault) => courtyard
+    ? { stage: "workout" as const, targetX: target.x, targetY: target.y, facing: target.facing }
+    : resolveGymRoute(x, y, target), [courtyard]);
+  const qaRouteFor = useCallback((x: number, y: number, target: typeof qaDefault) => courtyard
+    ? { stage: "station" as const, targetX: target.x, targetY: target.y, facing: target.facing }
+    : resolveQaLabRoute(x, y, target), [courtyard]);
 
   const planPath = useCallback(
     (fx: number, fy: number, tx: number, ty: number) =>
@@ -942,19 +1004,26 @@ function useAgentTick(
         Math.floor(Math.random() * REMOTE_ROAM_POINTS.length)
       ];
     }
-    return ROAM_POINTS[Math.floor(Math.random() * ROAM_POINTS.length)];
-  }, []);
+    const points = courtyard
+      ? COURTYARD_ROAM_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7))
+      : ROAM_POINTS;
+    return points[Math.floor(Math.random() * points.length)] ?? COURTYARD_SPAWN_POINTS[0];
+  }, [courtyard, getNavGrid]);
   const pickSpawnPoint = useCallback((agentId: string) => {
     if (isRemoteOfficeAgentId(agentId)) {
       return REMOTE_ROAM_POINTS[
         Math.floor(Math.random() * REMOTE_ROAM_POINTS.length)
       ];
     }
+    if (courtyard) {
+      const points = COURTYARD_SPAWN_POINTS.filter(({ x, y }) => isNavAreaFree(getNavGrid(), x, y, 7));
+      return points[Math.floor(Math.random() * points.length)] ?? pickRoamPoint(agentId);
+    }
     return {
       x: Math.random() * 800 + 100,
       y: Math.random() * 500 + 100,
     };
-  }, []);
+  }, [courtyard, getNavGrid, pickRoamPoint]);
 
   const standupActive =
     standupMeeting?.phase === "gathering" ||
@@ -991,10 +1060,10 @@ function useAgentTick(
       const targetIndex = participantOrder.indexOf(agentId);
       const seats = [...meetingSeatLocations, ...MEETING_OVERFLOW_LOCATIONS];
       const fallbackSeat = seats[0] ?? { x: 145, y: 118, facing: Math.PI };
-      if (targetIndex < 0) return fallbackSeat;
-      return seats[targetIndex] ?? fallbackSeat;
+      const seat = seats[targetIndex] ?? fallbackSeat;
+      return courtyard ? getCourtyardApproach(getNavGrid(), seat) : seat;
     },
-    [meetingSeatLocations, standupMeeting?.participantOrder],
+    [courtyard, getNavGrid, meetingSeatLocations, standupMeeting?.participantOrder],
   );
 
   useEffect(() => {
@@ -1162,9 +1231,9 @@ function useAgentTick(
       if (!deskPos) {
         stickyUntilRef.current.delete(agent.id);
       }
-      const gymWorkoutPos = gymWorkoutLocations[gymIdx] ?? GYM_DEFAULT_TARGET;
+      const gymWorkoutPos = gymWorkoutLocations[gymIdx] ?? gymDefault;
       const qaStationPos = qaLabStations[qaIdx] ?? {
-        ...QA_LAB_DEFAULT_TARGET,
+        ...qaDefault,
         stationType: "console" as const,
       };
       const explicitMeetingHold =
@@ -1322,7 +1391,7 @@ function useAgentTick(
           // "walking" here would flap agents whose slot is briefly unreachable.
           if (arrivedAtCircle) ns.facing = conversationSlot.facing;
         } else if (explicitGymHold) {
-          const gymRoute = resolveGymRoute(
+          const gymRoute = gymRouteFor(
             existing.x,
             existing.y,
             gymWorkoutPos,
@@ -1369,7 +1438,7 @@ function useAgentTick(
               : "walking";
           ns.facing = gymRoute.facing;
         } else if (explicitQaHold) {
-          const qaLabRoute = resolveQaLabRoute(
+          const qaLabRoute = qaRouteFor(
             existing.x,
             existing.y,
             qaStationPos,
@@ -1414,7 +1483,7 @@ function useAgentTick(
               : "walking";
           ns.facing = qaLabRoute.facing;
         } else if (explicitGithubHold) {
-          const serverRoomRoute = resolveServerRoomRoute(
+          const serverRoomRoute = serverRoute(
             existing.x,
             existing.y,
           );
@@ -1623,7 +1692,7 @@ function useAgentTick(
         }
         if (effectiveStatus !== existing.status) {
           if (effectiveStatus === "working") {
-            const serverRoomRoute = resolveServerRoomRoute(
+            const serverRoomRoute = serverRoute(
               existing.x,
               existing.y,
             );
@@ -1637,12 +1706,12 @@ function useAgentTick(
               existing.x,
               existing.y,
             );
-            const gymRoute = resolveGymRoute(
+            const gymRoute = gymRouteFor(
               existing.x,
               existing.y,
               gymWorkoutPos,
             );
-            const qaLabRoute = resolveQaLabRoute(
+            const qaLabRoute = qaRouteFor(
               existing.x,
               existing.y,
               qaStationPos,
@@ -1784,11 +1853,11 @@ function useAgentTick(
       } else {
         // New agent — spawn at a random position and plan path to first target.
         const { x: sx, y: sy } = pickSpawnPoint(agent.id);
-        const serverRoomRoute = resolveServerRoomRoute(sx, sy);
+        const serverRoomRoute = serverRoute(sx, sy);
         const smsBoothRoute = resolveSmsBoothRoute(smsBoothItem, sx, sy);
         const phoneBoothRoute = resolvePhoneBoothRoute(phoneBoothItem, sx, sy);
-        const gymRoute = resolveGymRoute(sx, sy, gymWorkoutPos);
-        const qaLabRoute = resolveQaLabRoute(sx, sy, qaStationPos);
+        const gymRoute = gymRouteFor(sx, sy, gymWorkoutPos);
+        const qaLabRoute = qaRouteFor(sx, sy, qaStationPos);
         const initialTarget =
           effectiveStatus === "working"
             ? explicitMeetingHold && meetingTarget
@@ -1917,12 +1986,16 @@ function useAgentTick(
     deskLocations,
     furnitureRef,
     getNavGrid,
+    gymDefault,
+    gymRouteFor,
     gymHoldByAgentId,
     gymWorkoutLocations,
     smsBoothHoldByAgentId,
     phoneBoothHoldByAgentId,
+    qaDefault,
     qaHoldByAgentId,
     qaLabStations,
+    qaRouteFor,
     githubReviewByAgentId,
     meetingParticipants,
     meetingSeatLocations,
@@ -1930,6 +2003,7 @@ function useAgentTick(
     pickSpawnPoint,
     planPath,
     resolveMeetingTarget,
+    serverRoute,
     standupActive,
     standupMeeting,
   ]);
@@ -2261,7 +2335,7 @@ function useAgentTick(
               agent.interactionTarget === "server_room" &&
               agent.serverRoomStage !== "terminal"
             ) {
-              const nextServerRoomRoute = resolveServerRoomRoute(nx, ny);
+              const nextServerRoomRoute = serverRoute(nx, ny);
               return {
                 ...agent,
                 x: nx,
@@ -2287,8 +2361,8 @@ function useAgentTick(
             ) {
               const gymIdx = gymByAgentRef.current.get(agent.id) ?? 0;
               const workoutTarget =
-                gymWorkoutLocations[gymIdx] ?? GYM_DEFAULT_TARGET;
-              const nextGymRoute = resolveGymRoute(nx, ny, workoutTarget);
+                gymWorkoutLocations[gymIdx] ?? gymDefault;
+              const nextGymRoute = gymRouteFor(nx, ny, workoutTarget);
               return {
                 ...agent,
                 x: nx,
@@ -2314,10 +2388,10 @@ function useAgentTick(
             ) {
               const qaIdx = qaByAgentRef.current.get(agent.id) ?? 0;
               const qaTarget = qaLabStations[qaIdx] ?? {
-                ...QA_LAB_DEFAULT_TARGET,
+                ...qaDefault,
                 stationType: "console" as const,
               };
-              const nextQaLabRoute = resolveQaLabRoute(nx, ny, qaTarget);
+              const nextQaLabRoute = qaRouteFor(nx, ny, qaTarget);
               return {
                 ...agent,
                 x: nx,
@@ -2355,7 +2429,7 @@ function useAgentTick(
             } else if (agent.interactionTarget === "phone_booth") {
               nf = agent.facing;
             } else if (agent.interactionTarget === "server_room") {
-              nf = SERVER_ROOM_TARGET.facing;
+              nf = serverTarget().facing;
             } else if (agent.interactionTarget === "gym") {
               nf = agent.facing;
             } else if (agent.interactionTarget === "qa_lab") {
@@ -2493,6 +2567,7 @@ function useAgentTick(
     tick,
     deskByAgentRef,
     planPath,
+    serverTarget,
   };
 }
 
@@ -2524,8 +2599,10 @@ const getAgentInitials = (name: string | null | undefined): string => {
 const buildInitialFurnitureLayout = (
   storageNamespace: string,
   layoutPreset: OfficeLayoutPreset,
-): FurnitureItem[] =>
-  ensureOfficeKanbanBoard(
+): FurnitureItem[] => {
+  const storedFurniture = loadFurniture(storageNamespace);
+  if (storedFurniture?.length === 0) return storedFurniture;
+  return ensureOfficeKanbanBoard(
     ensureOfficeJukebox(
       ensureOfficeQaLab(
         ensureOfficeGymRoom(
@@ -2534,7 +2611,7 @@ const buildInitialFurnitureLayout = (
               ensureOfficeSmsBooth(
                 ensureOfficeAtm(
                   ensureOfficePingPongTable(
-                    loadFurniture(storageNamespace) ?? materializeDefaults(layoutPreset),
+                    storedFurniture ?? materializeDefaults(layoutPreset),
                   ),
                 ),
               ),
@@ -2544,14 +2621,83 @@ const buildInitialFurnitureLayout = (
       ),
     ),
   );
+};
 
-export function RetroOffice3D({
+function OfficeCanvas({ children, ...props }: ComponentProps<typeof Canvas>) {
+  // Fiber forwards unresolved scene assets to the page unless the scene owns
+  // a Suspense boundary. The canvas and office controls stay mounted here.
+  return (
+    <Canvas {...props}>
+      <Suspense fallback={null}>{children}</Suspense>
+    </Canvas>
+  );
+}
+
+type RetroOffice3DProps = Omit<ComponentProps<typeof RetroOfficeScene>, "officeLayout" | "onOfficeLayoutChange">;
+
+export function RetroOffice3D(props: RetroOffice3DProps) {
+  const allowsLayoutChange = !props.readOnly && !props.streamOutput && props.layoutPreset !== "lobby";
+  const [officeLayout, setOfficeLayout] = useState<OfficeLayout>(loadOfficeLayout);
+  const changeLayout = useCallback((layout: OfficeLayout) => {
+    saveOfficeLayout(layout);
+    setOfficeLayout(layout);
+  }, []);
+
+  if (allowsLayoutChange && officeLayout === "courtyard") {
+    return <CourtyardOffice {...props} key={props.storageNamespace} onOfficeLayoutChange={changeLayout} />;
+  }
+  return <RetroOfficeScene {...props} onOfficeLayoutChange={allowsLayoutChange ? changeLayout : undefined} />;
+}
+
+function CourtyardOffice(props: RetroOffice3DProps & { onOfficeLayoutChange: (layout: OfficeLayout) => void }) {
+  const namespace = props.storageNamespace ?? "default";
+  const [assignments, setAssignments] = useState(() => loadCourtyardDeskAssignments(namespace));
+  const assignmentsRef = useRef(assignments);
+  const updateAssignments = useCallback((next: Record<string, string>) => {
+    assignmentsRef.current = next;
+    setAssignments(next);
+    saveCourtyardDeskAssignments(namespace, next);
+  }, [namespace]);
+  const assignDesk = useCallback((deskUid: string, agentId: string | null) => {
+    const next = Object.fromEntries(Object.entries(assignmentsRef.current).filter(
+      ([uid, id]) => uid !== deskUid && id !== agentId,
+    ));
+    if (agentId) next[deskUid] = agentId;
+    updateAssignments(next);
+  }, [updateAssignments]);
+  const resetDesks = useCallback((deskUids: string[]) => {
+    const next = { ...assignmentsRef.current };
+    for (const deskUid of deskUids) delete next[deskUid];
+    updateAssignments(next);
+  }, [updateAssignments]);
+
+  return (
+    <RetroOfficeScene
+      {...props}
+      officeLayout="courtyard"
+      onSaveSharedFurniture={undefined}
+      deskAssignmentByDeskUid={assignments}
+      onDeskAssignmentChange={assignDesk}
+      onDeskAssignmentsReset={resetDesks}
+    />
+  );
+}
+
+function RetroOfficeScene({
+  officeLayout = "standard",
+  onOfficeLayoutChange,
   agents,
   officeCenterSignal = 0,
   animationState = null,
   readOnly = false,
+  streamOutput,
+  streamSpeakerId = null,
   storageNamespace = "default",
   layoutPreset = "office",
+  sharedFurniture,
+  sharedFurnitureRevision,
+  sharedFurnitureLoadFailed = false,
+  onSaveSharedFurniture,
   deskAssignmentByDeskUid = EMPTY_STRING_RECORD,
   cleaningCues = EMPTY_CLEANING_CUES,
   deskHoldByAgentId = EMPTY_BOOLEAN_RECORD,
@@ -2564,13 +2710,20 @@ export function RetroOffice3D({
   qaHoldByAgentId = EMPTY_BOOLEAN_RECORD,
   qaTestingAgentId = null,
   standupMeeting = null,
+  standupHandoff,
   standupAutoOpenBoard = true,
   monitorAgentId = null,
   monitorByAgentId = EMPTY_MONITOR_MAP,
+  loadKanbanRunMonitor,
   githubSkill = null,
+  activeProject = null,
+  projectReady = true,
   taskManagerEnabled = false,
+  stationRequest,
+  onStationRequestResult,
+  roomAudioPreference,
   soundhermesEnabled = false,
-  officeTitle = "Luke Headquarters",
+  officeTitle = DEFAULT_OFFICE_TITLE,
   officeTitleLoaded = false,
   remoteOfficeEnabled = false,
   remoteOfficeSourceKind = "presence_endpoint",
@@ -2580,10 +2733,7 @@ export function RetroOffice3D({
   remoteOfficeStatusText = "Remote office disabled.",
   remoteLayoutSnapshot = null,
   remoteOfficeTokenConfigured = false,
-  voiceRepliesEnabled = false,
-  voiceRepliesVoiceId = null,
-  voiceRepliesSpeed = 1,
-  voiceRepliesLoaded = false,
+  audioSettings,
   onOfficeTitleChange,
   onRemoteOfficeEnabledChange,
   onRemoteOfficeSourceKindChange,
@@ -2591,10 +2741,6 @@ export function RetroOffice3D({
   onRemoteOfficePresenceUrlChange,
   onRemoteOfficeGatewayUrlChange,
   onRemoteOfficeTokenChange,
-  onVoiceRepliesToggle,
-  onVoiceRepliesVoiceChange,
-  onVoiceRepliesSpeedChange,
-  onVoiceRepliesPreview,
   onGatewayDisconnect,
   onGatewayConnect,
   onGatewayUrlChange,
@@ -2603,6 +2749,7 @@ export function RetroOffice3D({
   onOpenOnboarding,
   renderMode = "3d",
   onRenderModeChange,
+  renderModeRequestRef,
   atmAnalytics = null,
   feedEvents = EMPTY_FEED_EVENTS,
   gatewayStatus = "disconnected",
@@ -2622,6 +2769,7 @@ export function RetroOffice3D({
   onAgentDelete,
   onDeskAssignmentChange,
   onDeskAssignmentsReset,
+  onStandardDeskInventoryChange,
   onGithubReviewDismiss,
   onPhoneCallComplete,
   onPhoneCallSpeak,
@@ -2645,6 +2793,7 @@ export function RetroOffice3D({
   taskBoardCronError = null,
   taskBoardCaptureDebug,
   onTaskBoardCreateCard,
+  taskBoardWriteCapabilities,
   onTaskBoardMoveCard,
   onTaskBoardSelectCard,
   onTaskBoardUpdateCard,
@@ -2666,8 +2815,14 @@ export function RetroOffice3D({
     | "jukeboxHoldByAgentId"
   > | null;
   readOnly?: boolean;
+  streamOutput?: StreamOutputConfig;
+  streamSpeakerId?: string | null;
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
+  sharedFurniture?: FurnitureItem[] | null;
+  sharedFurnitureRevision?: number;
+  sharedFurnitureLoadFailed?: boolean;
+  onSaveSharedFurniture?: (items: FurnitureItem[], expectedRevision: number) => Promise<number>;
   deskAssignmentByDeskUid?: Record<string, string>;
   cleaningCues?: OfficeCleaningCue[];
   deskHoldByAgentId?: Record<string, boolean>;
@@ -2680,11 +2835,18 @@ export function RetroOffice3D({
   qaHoldByAgentId?: Record<string, boolean>;
   qaTestingAgentId?: string | null;
   standupMeeting?: StandupMeeting | null;
+  standupHandoff?: ReactNode;
   standupAutoOpenBoard?: boolean;
   monitorAgentId?: string | null;
   monitorByAgentId?: OfficeDeskMonitorMap;
+  loadKanbanRunMonitor?: LoadKanbanRunMonitor | null;
   githubSkill?: SkillStatusEntry | null;
+  activeProject?: string | null;
+  projectReady?: boolean;
   taskManagerEnabled?: boolean;
+  stationRequest?: OfficeStationRequest | null;
+  onStationRequestResult?: (request: OfficeStationRequest, error: string | null) => void;
+  roomAudioPreference?: OfficeRoomAudioPreference;
   soundhermesEnabled?: boolean;
   officeTitle?: string;
   officeTitleLoaded?: boolean;
@@ -2696,10 +2858,7 @@ export function RetroOffice3D({
   remoteOfficeStatusText?: string;
   remoteLayoutSnapshot?: OfficeLayoutSnapshot | null;
   remoteOfficeTokenConfigured?: boolean;
-  voiceRepliesEnabled?: boolean;
-  voiceRepliesVoiceId?: string | null;
-  voiceRepliesSpeed?: number;
-  voiceRepliesLoaded?: boolean;
+  audioSettings?: OfficeAudioSettingsProps;
   onOfficeTitleChange?: (title: string) => void;
   onRemoteOfficeEnabledChange?: (enabled: boolean) => void;
   onRemoteOfficeSourceKindChange?: (
@@ -2709,10 +2868,6 @@ export function RetroOffice3D({
   onRemoteOfficePresenceUrlChange?: (url: string) => void;
   onRemoteOfficeGatewayUrlChange?: (url: string) => void;
   onRemoteOfficeTokenChange?: (token: string) => void;
-  onVoiceRepliesToggle?: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange?: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange?: (speed: number) => void;
-  onVoiceRepliesPreview?: (voiceId: string | null, voiceName: string) => void;
   onGatewayDisconnect?: () => void;
   onGatewayConnect?: () => void;
   onGatewayUrlChange?: (value: string) => void;
@@ -2721,6 +2876,7 @@ export function RetroOffice3D({
   onOpenOnboarding?: () => void;
   renderMode?: OfficeRenderMode;
   onRenderModeChange?: (mode: OfficeRenderMode) => void;
+  renderModeRequestRef?: RefObject<((mode: OfficeRenderMode) => void) | null>;
   atmAnalytics?: OfficeUsageAnalyticsParams | null;
   feedEvents?: FeedEvent[];
   gatewayStatus?: string;
@@ -2740,6 +2896,7 @@ export function RetroOffice3D({
   onAgentDelete?: (agentId: string) => void;
   onDeskAssignmentChange?: (deskUid: string, agentId: string | null) => void;
   onDeskAssignmentsReset?: (deskUids: string[]) => void;
+  onStandardDeskInventoryChange?: (desks: readonly FurnitureItem[] | null) => void;
   onGithubReviewDismiss?: () => void;
   onPhoneCallComplete?: (agentId: string) => void;
   onPhoneCallSpeak?: (payload: {
@@ -2767,15 +2924,16 @@ export function RetroOffice3D({
     typeof KanbanImmersiveScreen
   >["taskCaptureDebug"];
   onTaskBoardCreateCard?: () => void;
+  taskBoardWriteCapabilities?: TaskBoardWriteCapabilities;
   onTaskBoardMoveCard?: (cardId: string, status: TaskBoardStatus) => void;
   onTaskBoardSelectCard?: (cardId: string | null) => void;
-  onTaskBoardUpdateCard?: (
-    cardId: string,
-    patch: Partial<TaskBoardCard>,
-  ) => void;
+  onTaskBoardUpdateCard?: UpdateTaskBoardCard;
   onTaskBoardDeleteCard?: (cardId: string) => void;
   onTaskBoardRefreshCronJobs?: () => void;
+  officeLayout?: OfficeLayout;
+  onOfficeLayoutChange?: (layout: OfficeLayout) => void;
 }) {
+  const courtyard = officeLayout === "courtyard";
   const resolvedCleaningCues = animationState?.cleaningCues ?? cleaningCues;
   const resolvedDanceUntilByAgentId =
     animationState?.danceUntilByAgentId ?? EMPTY_NUMBER_RECORD;
@@ -2809,21 +2967,36 @@ export function RetroOffice3D({
     Boolean,
   );
 
-  const [furniture, setFurniture] = useState<FurnitureItem[]>(() =>
-    buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+  const [furniture, setFurnitureState] = useState<FurnitureItem[]>(() =>
+    courtyard ? loadCourtyardFurniture(storageNamespace) : buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
       (item) => !isRetiredPingPongLamp(item),
     ),
   );
+  const furnitureRef = useRef(furniture);
+  const hydratedFurnitureRevisionRef = useRef<number | null>(null);
+  const furnitureWritesClosedRef = useRef(false);
+  const setFurniture = useCallback((update: SetStateAction<FurnitureItem[]>) => {
+    if (furnitureWritesClosedRef.current) return;
+    // Record queued edits synchronously so a settled save cannot switch the
+    // renderer before React commits a newer furniture update.
+    const next = typeof update === "function" ? update(furnitureRef.current) : update;
+    if (furnitureRef.current === next) return;
+    furnitureRef.current = next;
+    setFurnitureState(next);
+    if (courtyard) saveFurniture(next, courtyardFurnitureNamespace(storageNamespace));
+  }, [courtyard, storageNamespace]);
   const defaultRemoteLayoutFurniture = useMemo(
     () =>
       remoteOfficeEnabled
         ? projectFurnitureIntoRemoteOfficeZone({
-            furniture: furniture.filter((item) => !isRetiredPingPongLamp(item)),
+            furniture: (courtyard
+              ? sharedFurniture ?? buildInitialFurnitureLayout(storageNamespace, layoutPreset)
+              : furniture).filter((item) => !isRetiredPingPongLamp(item)),
             sourceWidth: LOCAL_OFFICE_CANVAS_WIDTH,
             sourceHeight: LOCAL_OFFICE_CANVAS_HEIGHT,
           })
         : EMPTY_FURNITURE_ITEMS,
-    [furniture, remoteOfficeEnabled],
+    [courtyard, furniture, layoutPreset, remoteOfficeEnabled, sharedFurniture, storageNamespace],
   );
   const remoteLayoutFurniture = useMemo(
     () =>
@@ -2869,20 +3042,32 @@ export function RetroOffice3D({
   } | null>(null);
   const [deskActionUid, setDeskActionUid] = useState<string | null>(null);
   const [deskAssignPickerOpen, setDeskAssignPickerOpen] = useState(false);
+  const isStreamOutput = Boolean(streamOutput);
+  const benchmarkEnabled = useMemo(() =>
+    !readOnly && !isStreamOutput && typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("benchmark") === "1",
+  [isStreamOutput, readOnly]);
+  useEffect(() => {
+    if (!isStreamOutput || sharedFurniture == null) return;
+    setFurniture(sharedFurniture);
+  }, [isStreamOutput, setFurniture, sharedFurniture]);
   // Sits below every state it resets so the setters exist when it runs.
   useEffect(() => {
-    setFurniture(
-      buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
-        (item) => !isRetiredPingPongLamp(item),
-      ),
-    );
+    if (isStreamOutput || courtyard) return;
+    if (!onSaveSharedFurniture || hydratedFurnitureRevisionRef.current === null) {
+      setFurniture(
+        buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+          (item) => !isRetiredPingPongLamp(item),
+        ),
+      );
+    }
     setSelectedUid(null);
     setDeskActionUid(null);
     setDeskAssignPickerOpen(false);
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-  }, [layoutPreset, storageNamespace]);
+  }, [courtyard, isStreamOutput, layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
   // New Idea 3: speech bubble agent IDs. Holds at most the one agent currently
   // granted the floor — see the speech-turn queue below.
   const [speechAgentIds, setSpeechAgentIds] = useState<Set<string>>(new Set());
@@ -2941,19 +3126,7 @@ export function RetroOffice3D({
         .sort(),
     [streamingTextByAgentId],
   );
-  const [heldStreamingSpeakerId, setHeldStreamingSpeakerId] = useState<
-    string | null
-  >(null);
-  const streamingSpeakerId =
-    heldStreamingSpeakerId !== null &&
-    streamingAgentIds.includes(heldStreamingSpeakerId)
-      ? heldStreamingSpeakerId
-      : (streamingAgentIds[0] ?? null);
-  // Render-time adjustment, per the "storing information from previous
-  // renders" pattern; React re-renders immediately with the held value.
-  if (streamingSpeakerId !== heldStreamingSpeakerId) {
-    setHeldStreamingSpeakerId(streamingSpeakerId);
-  }
+  const streamingSpeakerId = useStreamingSpeakerId(streamingAgentIds);
   const activeSpeechAgentId =
     streamingSpeakerId ?? [...speechAgentIds][0] ?? null;
   const standupSpeechTextByAgentId = useMemo(() => {
@@ -3099,14 +3272,16 @@ export function RetroOffice3D({
   // before audio can start, so unlock on the first pointer interaction.
   const chatterAudioRef = useRef<ConversationChatterAudio | null>(null);
   useEffect(() => {
+    if (streamOutput) return;
     if (!chatterAudioRef.current) {
       chatterAudioRef.current = new ConversationChatterAudio();
     }
     chatterAudioRef.current.setActiveConversationCount(
       conversationGroups.length,
     );
-  }, [conversationGroups]);
+  }, [conversationGroups, streamOutput]);
   useEffect(() => {
+    if (streamOutput) return;
     const unlock = () => chatterAudioRef.current?.unlock();
     window.addEventListener("pointerdown", unlock);
     return () => {
@@ -3114,7 +3289,7 @@ export function RetroOffice3D({
       chatterAudioRef.current?.dispose();
       chatterAudioRef.current = null;
     };
-  }, []);
+  }, [streamOutput]);
   // New Idea 2: camera preset target ref (shared into Canvas).
   const cameraPresetRef = useRef<{
     pos: [number, number, number];
@@ -3138,16 +3313,7 @@ export function RetroOffice3D({
     () => ({ pos: CAM_POS, target: cameraTarget, zoom: cameraZoom }),
     [CAM_POS, cameraTarget, cameraZoom]
   );
-  const canvasResetKey = useMemo(
-    () =>
-      [
-        remoteOfficeEnabled ? "remote" : "local",
-        gatewayStatus ?? "unknown",
-        String(agents.length),
-        String(officeCenterSignal),
-      ].join(":"),
-    [agents.length, gatewayStatus, officeCenterSignal, remoteOfficeEnabled],
-  );
+  const canvasResetKey = `${remoteOfficeEnabled ? "remote" : "local"}:${officeCenterSignal}`;
   // New Idea 7: heatmap mode.
   const [heatmapMode, setHeatmapMode] = useState(false);
   const [trailMode, setTrailMode] = useState(false);
@@ -3161,12 +3327,31 @@ export function RetroOffice3D({
   // E3 Idea 3: spotlight.
   const [spotlightAgentId, setSpotlightAgentId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [officeTheme] = useOfficeTheme();
+  const forestLodge = officeTheme === "forest-lodge";
+  const [reducedMotion, setReducedMotion] = useOfficeReducedMotion();
+  const [speakerCamera, setSpeakerCameraState] = useState(readSpeakerCameraPreference);
+  const setSpeakerCamera = useCallback((enabled: boolean) => {
+    setSpeakerCameraState(enabled);
+    writeSpeakerCameraPreference(enabled);
+  }, []);
+  const cameraManualRevisionRef = useRef(0);
+  const orbitGestureActiveRef = useRef(false);
+  const claimCamera = useCallback(() => { cameraManualRevisionRef.current += 1; }, []);
+  const startOrbitGesture = useCallback(() => {
+    orbitGestureActiveRef.current = true;
+    claimCamera();
+  }, [claimCamera]);
+  const endOrbitGesture = useCallback(() => { orbitGestureActiveRef.current = false; }, []);
   const [graphicsQuality, setGraphicsQualityState] = useState<GraphicsQuality>(() =>
     resolveInitialGraphicsQuality(),
   );
   const graphicsQualityConfig = useMemo(
-    () => getGraphicsQualityConfig(graphicsQuality),
-    [graphicsQuality],
+    () => {
+      const config = getGraphicsQualityConfig(graphicsQuality);
+      return streamOutput?.shadows === false ? { ...config, shadows: false } : config;
+    },
+    [graphicsQuality, streamOutput?.shadows],
   );
   const setGraphicsQuality = useCallback((quality: GraphicsQuality) => {
     setGraphicsQualityState(quality);
@@ -3230,9 +3415,16 @@ export function RetroOffice3D({
   const [manualSmsBoothOpen, setManualSmsBoothOpen] = useState(false);
   const [manualTextMessageScenario, setManualTextMessageScenario] =
     useState<MockTextMessageScenario | null>(null);
+  const [stationVisit, setStationVisit] = useState<{ station: OfficeStation; started: boolean } | null>(null);
+  const [roomSound] = useState(createOfficeRoomSound);
   const activePhoneCallFlowKeyRef = useRef<string | null>(null);
   const activeTextMessageFlowKeyRef = useRef<string | null>(null);
   const boothAudioCtxRef = useRef<AudioContext | null>(null);
+  const boothEffectsGainRef = useRef<GainNode | null>(null);
+  const boothEffectsAllowed = useRef(false);
+  const boothSpeechEnabled = Boolean(audioSettings?.loaded && audioSettings.preference.boothSpeechEnabled);
+  const boothEffectsEnabled = Boolean(audioSettings?.loaded && audioSettings.preference.boothEffectsEnabled);
+  const boothVoiceProvider = audioSettings?.preference.provider;
   const effectivePhoneBoothAgentIdRef = useRef<string | null>(null);
   const effectivePhoneCallScenarioRef = useRef<MockPhoneCallScenario | null>(
     null,
@@ -3257,28 +3449,28 @@ export function RetroOffice3D({
   const [qaImmersiveReady, setQaImmersiveReady] = useState(false);
 
   useEffect(() => {
-    markAtmMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markAtmMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markPhoneBoothMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markPhoneBoothMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markSmsBoothMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markSmsBoothMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markServerRoomMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markServerRoomMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markGymRoomMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markGymRoomMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
-    markQaLabMigrationApplied(storageNamespace);
-  }, [storageNamespace]);
+    if (!courtyard) markQaLabMigrationApplied(storageNamespace);
+  }, [courtyard, storageNamespace]);
 
   useEffect(() => {
     followAgentIdRef.current = followAgentId;
@@ -3311,22 +3503,24 @@ export function RetroOffice3D({
     () => getJanitorCleaningStops(furniture),
     [furniture],
   );
-  const gymWorkoutLocations = useMemo(
-    () => getGymWorkoutLocations(furniture),
-    [furniture],
-  );
-  const qaLabStations = useMemo(() => getQaLabStations(furniture), [furniture]);
+  const courtyardGrid = useMemo(() => courtyard ? buildCourtyardNavGrid(furniture) : null, [courtyard, furniture]);
+  const gymWorkoutLocations = useMemo(() => {
+    const locations = getGymWorkoutLocations(furniture);
+    return courtyardGrid
+      ? locations.map((location) => ({ ...location, ...getCourtyardApproach(courtyardGrid, location) }))
+      : locations;
+  }, [courtyardGrid, furniture]);
+  const qaLabStations = useMemo(() => {
+    const stations = getQaLabStations(furniture);
+    return courtyardGrid
+      ? stations.map((station) => ({ ...station, ...getCourtyardApproach(courtyardGrid, station) }))
+      : stations;
+  }, [courtyardGrid, furniture]);
   const meetingSeatLocations = useMemo(
     () => getMeetingSeatLocations(furniture),
     [furniture],
   );
 
-  // Keep a stable ref to furniture so the tick callback can read it without
-  // being recreated every time furniture changes.
-  const furnitureRef = useRef<FurnitureItem[]>(furniture);
-  useEffect(() => {
-    furnitureRef.current = furniture;
-  }, [furniture]);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -3359,12 +3553,17 @@ export function RetroOffice3D({
     const spawnedActors = unseenCues.flatMap((cue) =>
       buildJanitorActorsForCue(cue, janitorCleaningStops),
     );
+    if (courtyardGrid) {
+      for (const actor of spawnedActors) {
+        actor.janitorRoute = actor.janitorRoute.map((point) => getCourtyardApproach(courtyardGrid, point));
+      }
+    }
     if (spawnedActors.length === 0) return;
     setJanitorActors((previous) => {
       const now = Date.now();
       return [...pruneExpiredJanitorActors(previous, now), ...spawnedActors];
     });
-  }, [janitorCleaningStops, resolvedCleaningCues]);
+  }, [courtyardGrid, janitorCleaningStops, resolvedCleaningCues]);
 
   const sceneAgents = useMemo<SceneActor[]>(
     () => [...agents, ...janitorActors],
@@ -3377,6 +3576,7 @@ export function RetroOffice3D({
     tick,
     deskByAgentRef,
     planPath,
+    serverTarget,
   } = useAgentTick(
     sceneAgents,
     deskLocations,
@@ -3396,6 +3596,7 @@ export function RetroOffice3D({
     standupMeeting,
     conversationGroups,
     conversationExpiryRef,
+    courtyard,
   );
   useEffect(() => {
     const syncRenderAgentUi = () => {
@@ -3483,12 +3684,13 @@ export function RetroOffice3D({
     (agentId: string) => {
       const agent = renderAgentLookupRef.current.get(agentId);
       if (!agent || !orbitRef.current) return;
+      claimCamera();
       const [wx, , wz] = toWorld(agent.x, agent.y);
       orbitRef.current.target.set(wx, 0, wz);
       orbitRef.current.update();
       onAgentChatSelect?.(agentId);
     },
-    [onAgentChatSelect, renderAgentLookupRef],
+    [claimCamera, onAgentChatSelect, renderAgentLookupRef],
   );
   const handleAgentContextMenu = useCallback(
     (agentId: string, x: number, y: number) => {
@@ -3594,6 +3796,13 @@ export function RetroOffice3D({
     smsBoothViewActive &&
     smsBoothImmersiveReady,
   );
+  const phoneSimulationPending = stationVisit?.station === "phone" && !stationVisit.started && !phoneBoothAgentId;
+  const smsSimulationPending = stationVisit?.station === "sms" && !stationVisit.started && !smsBoothAgentId;
+  const phoneFlowActive = phoneBoothImmersive && !phoneSimulationPending;
+  const smsFlowActive = smsBoothImmersive && !smsSimulationPending;
+  const startStationSimulation = useCallback(() => {
+    setStationVisit((current) => current ? { ...current, started: true } : null);
+  }, []);
   const meetingTable = useMemo(
     () =>
       furniture.find(
@@ -3642,6 +3851,41 @@ export function RetroOffice3D({
     ) && qaImmersiveReady;
   const standupImmersive = Boolean(standupBoardOpen && standupMeeting);
   const kanbanImmersive = Boolean(activeKanbanBoard);
+  const soundRoom: SoundRoom | null = phoneBoothViewActive ? "phone" : smsBoothViewActive ? "sms"
+    : activeGithubTerminalUid || (githubReviewAgentId && githubCommandArrived) ? "github"
+    : activeQaTerminalUid || (qaTestingAgentId && qaCommandArrived) ? "qa"
+    : kanbanImmersive ? "kanban" : standupImmersive ? "standup" : null;
+  const soundAnchor = soundRoom === "phone" ? activePhoneBooth : soundRoom === "sms" ? activeSmsBooth
+    : soundRoom === "github" ? activeGithubTerminal : soundRoom === "qa" ? activeQaTerminal
+    : soundRoom === "kanban" ? activeKanbanBoard : soundRoom === "standup" ? meetingTable : null;
+  const roomSoundEnabled = !isStreamOutput && (roomAudioPreference?.enabled ?? false);
+  const roomSoundVolume = roomAudioPreference?.volume ?? 0;
+  useLayoutEffect(() => {
+    roomSound.configure({ enabled: roomSoundEnabled, volume: roomSoundVolume });
+  }, [roomSound, roomSoundEnabled, roomSoundVolume]);
+  useEffect(() => {
+    if (!roomSoundEnabled || roomSoundVolume === 0) return;
+    window.addEventListener("pointerdown", roomSound.unlock, true);
+    window.addEventListener("keydown", roomSound.unlock, true);
+    const handleVisibility = () => { if (document.hidden) roomSound.stop(); };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("pointerdown", roomSound.unlock, true);
+      window.removeEventListener("keydown", roomSound.unlock, true);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [roomSound, roomSoundEnabled, roomSoundVolume]);
+  useEffect(() => () => roomSound.close(), [roomSound]);
+  useEffect(() => {
+    const controls = orbitRef.current;
+    if (isStreamOutput || !soundRoom || !soundAnchor || document.hidden) return;
+    const preset = cameraPresetRef.current ?? overviewPreset;
+    const camera = controls?.object.position ?? { x: preset.pos[0], z: preset.pos[2] };
+    const focus = controls?.target ?? { x: preset.target[0], z: preset.target[2] };
+    const [x, , z] = toWorld(soundAnchor.x, soundAnchor.y);
+    void roomSound.enter(soundRoom, spatialRoomSound({ x, z }, camera, focus)).catch(() => undefined);
+    return roomSound.stop;
+  }, [isStreamOutput, overviewPreset, roomSound, soundRoom, soundAnchor, storageNamespace]);
   const immersiveOverlayActive =
     monitorImmersive ||
     atmImmersive ||
@@ -3651,6 +3895,15 @@ export function RetroOffice3D({
     qaImmersive ||
     standupImmersive ||
     kanbanImmersive;
+  const manualCameraInUse = !isStreamOutput && Boolean(
+    followAgentId || editMode || monitorAgentId || activeAtmUid || activeKanbanUid ||
+    immersiveOverlayActive || phoneBoothViewActive || smsBoothViewActive ||
+    activeGithubTerminalUid || activeQaTerminalUid ||
+    (githubReviewAgentId && githubCommandArrived) || (qaTestingAgentId && qaCommandArrived),
+  );
+  const sceneSpeakerId = standupMeeting?.phase === "in_progress"
+    ? standupMeeting.currentSpeakerAgentId
+    : activeSpeechAgentId;
   const compactRosterAgents = useMemo(
     () => agents.slice(0, COMPACT_AGENT_BADGE_LIMIT),
     [agents],
@@ -3705,17 +3958,156 @@ export function RetroOffice3D({
     [agents, selectedDeskActionAssignedAgentId],
   );
 
+  const lastFurnitureSavedRef = useRef<FurnitureItem[] | null>(null);
+  const layoutWriteRef = useRef<Promise<boolean> | null>(null);
+  const pendingDeskResets = useRef(new Set<string>());
+  const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
+  const [layoutSaving, setLayoutSaving] = useState(false);
+  const layoutSaveErrorRef = useRef<string | null>(null);
+  const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      saveFurniture(furniture, storageNamespace);
-    }, 300);
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [furniture, storageNamespace]);
+    if (!onStandardDeskInventoryChange) return;
+    const ready = !courtyard && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
+      lastFurnitureSavedRef.current === furniture;
+    onStandardDeskInventoryChange(ready ? deskItems : null);
+    return () => onStandardDeskInventoryChange(null);
+  }, [courtyard, deskItems, editMode, furniture, layoutSaveError, layoutSaving, onStandardDeskInventoryChange, readOnly, sharedFurnitureHydrated]);
+  const reportLayoutSaveError = useCallback((error: string | null) => {
+    layoutSaveErrorRef.current = error;
+    setLayoutSaveError(error);
+  }, []);
+  const saveFurnitureToWorkspace = useCallback((items: FurnitureItem[], retry = false) => {
+    const baseRevision = retry ? sharedFurnitureRevision : hydratedFurnitureRevisionRef.current;
+    if (!onSaveSharedFurniture || baseRevision == null || items !== furnitureRef.current) return Promise.resolve(false);
+    if (layoutWriteRef.current) return layoutWriteRef.current;
+    setLayoutSaving(true);
+    reportLayoutSaveError(null);
+    const write = saveSharedFurniture(onSaveSharedFurniture, items, baseRevision, pendingDeskResets.current, onDeskAssignmentsReset)
+      .then(({ revision, clearedDeskUids }) => {
+        hydratedFurnitureRevisionRef.current = revision;
+        lastFurnitureSavedRef.current = items;
+        for (const deskUid of clearedDeskUids) pendingDeskResets.current.delete(deskUid);
+        return true;
+      }).catch((error: unknown) => {
+        reportLayoutSaveError(error instanceof Error ? error.message : "Could not save office layout.");
+        return false;
+      }).finally(() => {
+        layoutWriteRef.current = null;
+        setLayoutSaving(false);
+      });
+    layoutWriteRef.current = write;
+    return write;
+  }, [onDeskAssignmentsReset, onSaveSharedFurniture, reportLayoutSaveError, sharedFurnitureRevision]);
 
   useEffect(() => {
-    if (readOnly || storageNamespace !== "default") return;
+    if (readOnly || !onSaveSharedFurniture || sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
+    if (sharedFurnitureHydrated) {
+      if (layoutSaving || layoutSaveError || lastFurnitureSavedRef.current !== furnitureRef.current ||
+        hydratedFurnitureRevisionRef.current === sharedFurnitureRevision) return;
+      // A server update can hydrate a clean scene. A dirty draft keeps the
+      // revision it was based on and explicitly conflicts if that changed.
+      if (sharedFurniture !== null) {
+        hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
+        lastFurnitureSavedRef.current = sharedFurniture;
+        setFurniture(sharedFurniture);
+      }
+      return;
+    }
+    hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
+    // The browser's old layout only seeds an installation that has no saved layout.
+    if (sharedFurniture === null) {
+      const latest = furnitureRef.current;
+      lastFurnitureSavedRef.current = latest;
+      if (loadFurniture(storageNamespace) !== null) void saveFurnitureToWorkspace(latest);
+    } else {
+      lastFurnitureSavedRef.current = sharedFurniture;
+      setFurniture(sharedFurniture);
+    }
+    setSharedFurnitureHydrated(true);
+  }, [furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, setFurniture, sharedFurniture, sharedFurnitureHydrated, sharedFurnitureRevision, storageNamespace]);
+
+  useEffect(() => {
+    if (readOnly || courtyard) return;
+    if (onSaveSharedFurniture) {
+      if (!sharedFurnitureHydrated) return;
+      return scheduleSharedFurnitureAutosave(() => {
+        const latest = furnitureRef.current;
+        if (furnitureWritesClosedRef.current || layoutWriteRef.current || layoutSaveErrorRef.current ||
+          lastFurnitureSavedRef.current === latest) return null;
+        return latest;
+      }, saveFurnitureToWorkspace);
+    }
+    const timer = window.setTimeout(() => saveFurniture(furnitureRef.current, storageNamespace), 300);
+    return () => window.clearTimeout(timer);
+  }, [courtyard, furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+
+  const switchingRendererRef = useRef(false);
+  const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
+    if (!onRenderModeChange || switchingRendererRef.current || furnitureWritesClosedRef.current) return;
+    if (mode !== "2d" || !sharedFurnitureHydrated) {
+      onRenderModeChange(mode);
+      return;
+    }
+    if (layoutSaveErrorRef.current) return;
+    switchingRendererRef.current = true;
+    void finishSharedFurnitureSwitch({
+      readDraft: () => furnitureRef.current,
+      readSaved: () => lastFurnitureSavedRef.current,
+      readPending: () => layoutWriteRef.current,
+      save: saveFurnitureToWorkspace,
+      switchRenderer: () => {
+        furnitureWritesClosedRef.current = true;
+        onRenderModeChange(mode);
+      },
+    }).finally(() => {
+      switchingRendererRef.current = false;
+    });
+  }, [onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+  useEffect(() => {
+    if (!renderModeRequestRef) return;
+    renderModeRequestRef.current = changeOfficeRenderMode;
+    return () => { renderModeRequestRef.current = null; };
+  }, [changeOfficeRenderMode, renderModeRequestRef]);
+
+  const changeOfficeLayout = useCallback((layout: OfficeLayout) => {
+    if (!onOfficeLayoutChange || layout === officeLayout || switchingRendererRef.current ||
+      furnitureWritesClosedRef.current || layoutSaveErrorRef.current) return;
+    if (!sharedFurnitureHydrated) {
+      if (!courtyard && !onSaveSharedFurniture) saveFurniture(furnitureRef.current, storageNamespace);
+      onOfficeLayoutChange(layout);
+      return;
+    }
+    switchingRendererRef.current = true;
+    void finishSharedFurnitureSwitch({
+      readDraft: () => furnitureRef.current,
+      readSaved: () => lastFurnitureSavedRef.current,
+      readPending: () => layoutWriteRef.current,
+      save: saveFurnitureToWorkspace,
+      switchRenderer: () => {
+        furnitureWritesClosedRef.current = true;
+        onOfficeLayoutChange(layout);
+      },
+    }).finally(() => {
+      switchingRendererRef.current = false;
+    });
+  }, [courtyard, officeLayout, onOfficeLayoutChange, onSaveSharedFurniture, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+
+  const restoreSharedLayout = () => {
+    if (sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;
+    const saved = sharedFurniture ?? buildInitialFurnitureLayout(storageNamespace, layoutPreset);
+    hydratedFurnitureRevisionRef.current = sharedFurnitureRevision;
+    lastFurnitureSavedRef.current = saved;
+    pendingDeskResets.current.clear();
+    setFurniture(saved);
+    setSelectedUid(null);
+    setDrag({ kind: "idle" });
+    setGhostPos(null);
+    setWallDrawStart(null);
+    reportLayoutSaveError(null);
+  };
+
+  useEffect(() => {
+    if (readOnly || courtyard || onSaveSharedFurniture || storageNamespace !== "default") return;
     const gatewayUrl = atmAnalytics?.gatewayUrl?.trim() ?? "";
     if (!gatewayUrl) return;
     const timeoutId = window.setTimeout(() => {
@@ -3740,7 +4132,7 @@ export function RetroOffice3D({
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [atmAnalytics?.gatewayUrl, furniture, readOnly, storageNamespace]);
+  }, [atmAnalytics?.gatewayUrl, courtyard, furniture, onSaveSharedFurniture, readOnly, storageNamespace]);
 
   useEffect(() => {
     if (followAgentId && monitorAgentId) {
@@ -3898,18 +4290,41 @@ export function RetroOffice3D({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ((window as any).webkitAudioContext as typeof AudioContext | undefined);
     if (!AudioContextCtor) return null;
-    if (!boothAudioCtxRef.current) {
-      boothAudioCtxRef.current = new AudioContextCtor();
+    try {
+      boothAudioCtxRef.current ??= new AudioContextCtor();
+      const audioContext = boothAudioCtxRef.current;
+      if (audioContext.state === "suspended") await audioContext.resume();
+      return audioContext.state === "closed" ? null : audioContext;
+    } catch {
+      return null;
     }
-    if (boothAudioCtxRef.current.state === "suspended") {
-      await boothAudioCtxRef.current.resume();
-    }
-    return boothAudioCtxRef.current;
   }, []);
 
-  const playPhoneKeyTone = useCallback(async () => {
+  useLayoutEffect(() => {
+    boothEffectsAllowed.current = boothEffectsEnabled;
+    return () => {
+      boothEffectsAllowed.current = false;
+      boothEffectsGainRef.current?.disconnect();
+      boothEffectsGainRef.current = null;
+    };
+  }, [boothEffectsEnabled]);
+
+  const getBoothEffectsOutput = useCallback(async () => {
+    if (!boothEffectsAllowed.current) return null;
     const audioContext = await getBoothAudioContext();
-    if (!audioContext) return;
+    if (!audioContext || !boothEffectsAllowed.current) return null;
+    if (!boothEffectsGainRef.current) {
+      const output = audioContext.createGain();
+      output.connect(audioContext.destination);
+      boothEffectsGainRef.current = output;
+    }
+    return { audioContext, destination: boothEffectsGainRef.current };
+  }, [getBoothAudioContext]);
+
+  const playPhoneKeyTone = useCallback(async () => {
+    const output = await getBoothEffectsOutput();
+    if (!output) return;
+    const { audioContext, destination } = output;
     const now = audioContext.currentTime;
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
@@ -3919,10 +4334,10 @@ export function RetroOffice3D({
     gainNode.gain.exponentialRampToValueAtTime(0.028, now + 0.006);
     gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
     oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
+    gainNode.connect(destination);
     oscillator.start(now);
     oscillator.stop(now + 0.09);
-  }, [getBoothAudioContext]);
+  }, [getBoothEffectsOutput]);
 
   const playTextKeyTone = useCallback(
     async (options?: {
@@ -3930,8 +4345,9 @@ export function RetroOffice3D({
       durationMs?: number;
       gain?: number;
     }) => {
-      const audioContext = await getBoothAudioContext();
-      if (!audioContext) return;
+      const output = await getBoothEffectsOutput();
+      if (!output) return;
+      const { audioContext, destination } = output;
       const now = audioContext.currentTime;
       const oscillator = audioContext.createOscillator();
       const gainNode = audioContext.createGain();
@@ -3944,20 +4360,21 @@ export function RetroOffice3D({
       gainNode.gain.exponentialRampToValueAtTime(peakGain, now + 0.004);
       gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
+      gainNode.connect(destination);
       oscillator.start(now);
       oscillator.stop(now + duration + 0.01);
     },
-    [getBoothAudioContext],
+    [getBoothEffectsOutput],
   );
 
   const playPhoneRingTone = useCallback(async () => {
-    const audioContext = await getBoothAudioContext();
-    if (!audioContext) return 1400;
+    const output = await getBoothEffectsOutput();
+    if (!output) return 1400;
+    const { audioContext, destination } = output;
     const now = audioContext.currentTime;
     const gainNode = audioContext.createGain();
     gainNode.gain.setValueAtTime(0.0001, now);
-    gainNode.connect(audioContext.destination);
+    gainNode.connect(destination);
 
     const oscillatorA = audioContext.createOscillator();
     oscillatorA.type = "sine";
@@ -3982,41 +4399,41 @@ export function RetroOffice3D({
     oscillatorA.stop(now + 1.38);
     oscillatorB.stop(now + 1.38);
     return 1400;
-  }, [getBoothAudioContext]);
+  }, [getBoothEffectsOutput]);
 
-  const playBoothVoice = useCallback(
-    async (text: string): Promise<void> => {
-      try {
-        const response = await fetch("/api/office/voice/reply", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            voiceId: voiceRepliesVoiceId ?? undefined,
-            speed: voiceRepliesSpeed ?? 1,
-          }),
-        });
-        if (!response.ok) return;
-        const blob = await response.blob();
-        const audioContext = await getBoothAudioContext();
-        if (!audioContext) return;
-        if (audioContext.state === "suspended") {
-          await audioContext.resume();
-        }
-        const arrayBuffer = await blob.arrayBuffer();
-        const decoded = await audioContext.decodeAudioData(
-          arrayBuffer.slice(0),
-        );
-        const source = audioContext.createBufferSource();
-        source.buffer = decoded;
-        source.connect(audioContext.destination);
-        source.start();
-      } catch (error) {
-        console.warn("Booth voice playback failed.", error);
-      }
-    },
-    [getBoothAudioContext, voiceRepliesSpeed, voiceRepliesVoiceId],
-  );
+  const [boothVoice] = useState(createBoothVoicePlayback);
+  const playBoothVoice = useEffectEvent((scenario: MockPhoneCallScenario) => {
+    if (stationVisit?.station === "phone" && !phoneBoothAgentId) return;
+    if (!scenario.spokenText || !audioSettings || !boothSpeechEnabled || !audioSettings.isSpeechAllowed("booth")) return;
+    void boothVoice.play({
+      enabled: boothSpeechEnabled,
+      request: {
+        text: scenario.spokenText,
+        provider: audioSettings.preference.provider,
+        voiceId: audioSettings.voiceId,
+        speed: audioSettings.preference.speed,
+      },
+      getAudioContext: getBoothAudioContext,
+    });
+  });
+  useLayoutEffect(() => () => boothVoice.stop(), [boothVoice, boothSpeechEnabled, boothVoiceProvider]);
+
+  useEffect(() => {
+    if (!boothEffectsEnabled && (!boothSpeechEnabled || boothVoiceProvider === "local")) return;
+    const unlockBoothAudio = () => { void getBoothAudioContext(); };
+    window.addEventListener("pointerdown", unlockBoothAudio, true);
+    window.addEventListener("keydown", unlockBoothAudio, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlockBoothAudio, true);
+      window.removeEventListener("keydown", unlockBoothAudio, true);
+    };
+  }, [boothEffectsEnabled, boothSpeechEnabled, boothVoiceProvider, getBoothAudioContext]);
+
+  useEffect(() => () => {
+    const audioContext = boothAudioCtxRef.current;
+    boothAudioCtxRef.current = null;
+    if (audioContext && audioContext.state !== "closed") void audioContext.close().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (followAgentId && (activeGithubTerminalUid || githubReviewAgentId)) {
@@ -4170,11 +4587,12 @@ export function RetroOffice3D({
         setGithubCommandArrived(false);
       } else {
         const agent = agentLookup.get(githubReviewAgentId);
+        const target = serverTarget();
         const arrived = Boolean(
           agent &&
           Math.hypot(
-            agent.x - SERVER_ROOM_TARGET.x,
-            agent.y - SERVER_ROOM_TARGET.y,
+            agent.x - target.x,
+            agent.y - target.y,
           ) < 16,
         );
         setGithubCommandArrived((current) =>
@@ -4290,6 +4708,7 @@ export function RetroOffice3D({
     smsBoothAgentId,
     standupActive,
     standupMeeting,
+    serverTarget,
   ]);
 
   useEffect(() => {
@@ -4311,7 +4730,7 @@ export function RetroOffice3D({
   }, [effectiveTextMessageScenario, smsBoothViewActive]);
 
   useEffect(() => {
-    if (!smsBoothImmersive || !activeTextMessageFlowKey) {
+    if (!smsFlowActive || !activeTextMessageFlowKey) {
       activeTextMessageFlowKeyRef.current = null;
       const timer = window.setTimeout(() => {
         setTextMessageStep("selecting_contact");
@@ -4478,7 +4897,7 @@ export function RetroOffice3D({
     activeTextMessageFlowKey,
     closeManualSmsBoothView,
     playTextKeyTone,
-    smsBoothImmersive,
+    smsFlowActive,
   ]);
 
   useEffect(() => {
@@ -4532,7 +4951,7 @@ export function RetroOffice3D({
   }, [effectivePhoneCallScenario, phoneBoothViewActive]);
 
   useEffect(() => {
-    if (!phoneBoothImmersive || !activePhoneCallFlowKey) {
+    if (!phoneFlowActive || !activePhoneCallFlowKey) {
       activePhoneCallFlowKeyRef.current = null;
       const timer = window.setTimeout(() => {
         setPhoneCallStep("dialing");
@@ -4579,10 +4998,8 @@ export function RetroOffice3D({
             stageTimer = window.setTimeout(() => {
               if (cancelled) return;
               setPhoneCallStep("speaking");
-              if (scenario.spokenText?.trim()) {
-                void playBoothVoice(scenario.spokenText);
-              }
-              onPhoneCallSpeakRef.current?.({
+              playBoothVoice(scenario);
+              if (phoneBoothAgentIdRef.current) onPhoneCallSpeakRef.current?.({
                 agentId: boothAgentId,
                 requestKey: `${boothAgentId}:${scenario.dialNumber}:${scenario.spokenText ?? ""}`,
                 scenario,
@@ -4614,6 +5031,7 @@ export function RetroOffice3D({
     return () => {
       window.clearTimeout(initTimer);
       cancelled = true;
+      boothVoice.stop();
       if (digitTimer !== null) {
         window.clearInterval(digitTimer);
       }
@@ -4623,9 +5041,9 @@ export function RetroOffice3D({
     };
   }, [
     activePhoneCallFlowKey,
+    boothVoice,
     closeManualPhoneBoothView,
-    phoneBoothImmersive,
-    playBoothVoice,
+    phoneFlowActive,
     playPhoneKeyTone,
     playPhoneRingTone,
   ]);
@@ -5011,10 +5429,11 @@ export function RetroOffice3D({
 
   // E3 Idea 2: click a desk to send its assigned agent to walk and sit there.
   const handleDeskClick = useCallback(
-    (uid: string) => {
+    (uid: string, shortcut?: OfficeStation) => {
       if (editMode) return;
       const item = furniture.find((f) => f._uid === uid);
       if (!item) return;
+      setStationVisit(shortcut ? { station: shortcut, started: false } : null);
       if (item.type !== "desk_cubicle") {
         setDeskActionUid(null);
         setDeskAssignPickerOpen(false);
@@ -5147,16 +5566,11 @@ export function RetroOffice3D({
         onMonitorSelect?.(null);
         setPhoneBoothCommandArrived(true);
         setPhoneBoothDoorOpen(true);
-        setManualPhoneCallScenario(
-          buildMockPhoneCallScenario({
-            callee: "my contact",
-            message: "This is a demo call from the Hermes phone booth.",
-            voiceAvailable:
-              voiceRepliesLoaded &&
-              Boolean(voiceRepliesVoiceId) &&
-              voiceRepliesEnabled,
-          }),
-        );
+        const scenario = buildMockPhoneCallScenario({
+          callee: shortcut ? "sample contact" : "my contact",
+          message: "This is a demo call from the Hermes phone booth.",
+        });
+        setManualPhoneCallScenario(shortcut ? { ...scenario, dialNumber: "202-555-0142" } : scenario);
         setManualPhoneBoothOpen(true);
         return;
       }
@@ -5236,11 +5650,39 @@ export function RetroOffice3D({
       planPath,
       renderAgentsRef,
       serverTerminal,
-      voiceRepliesEnabled,
-      voiceRepliesLoaded,
-      voiceRepliesVoiceId,
     ],
   );
+
+  useEffect(() => {
+    if (!stationRequest || streamOutput) return;
+    const layout = onSaveSharedFurniture && !sharedFurnitureHydrated
+      ? sharedFurnitureLoadFailed ? "unavailable" : "loading"
+      : "ready";
+    const target = resolveStationFurniture(stationRequest.station, furniture, layout);
+    if (target.kind === "pending") return;
+
+    const timer = window.setTimeout(() => {
+      if (target.kind === "error") {
+        onStationRequestResult?.(stationRequest, target.message);
+        return;
+      }
+      if (editMode) {
+        onStationRequestResult?.(stationRequest, "Finish editing the office layout before opening a workstation.");
+        return;
+      }
+      if ((stationRequest.station === "phone" && phoneBoothAgentId) ||
+          (stationRequest.station === "sms" && smsBoothAgentId)) {
+        onStationRequestResult?.(stationRequest, "An agent is already using this booth.");
+        return;
+      }
+      handleDeskClick(target.uid, stationRequest.station);
+      onStationRequestResult?.(stationRequest, null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    editMode, furniture, handleDeskClick, onSaveSharedFurniture, onStationRequestResult,
+    phoneBoothAgentId, sharedFurnitureHydrated, sharedFurnitureLoadFailed, smsBoothAgentId, stationRequest, streamOutput,
+  ]);
 
   const sendAssignedAgentToDesk = useCallback(
     (deskItem: FurnitureItem) => {
@@ -5340,22 +5782,32 @@ export function RetroOffice3D({
     }
     const { cx, cy } = worldToCanvas(ghostPos[0], ghostPos[2]);
     const start = wallDrawStart ?? { x: cx, y: cy };
-    return createWallItem(start, { x: cx, y: cy }, "__wall_ghost__");
-  }, [drag, ghostPos, wallDrawStart, worldToCanvas]);
+    const wall = createWallItem(start, { x: cx, y: cy }, "__wall_ghost__");
+    return courtyard && !canPlaceInCourtyard(wall) ? null : wall;
+  }, [courtyard, drag, ghostPos, wallDrawStart, worldToCanvas]);
 
   const handleFloorMove = useCallback(
     (wx: number, wz: number) => {
-      if (drag.kind === "placing") setGhostPos([wx, 0, wz]);
-      if (drag.kind === "moving") {
-        const { cx, cy } = worldToCanvas(wx, wz);
-        setFurniture((prev) =>
-          prev.map((item) =>
-            item._uid === drag.uid ? { ...item, x: cx, y: cy } : item,
-          ),
-        );
+      if (drag.kind !== "placing" && drag.kind !== "moving") return;
+      const { cx, cy } = worldToCanvas(wx, wz);
+      if (drag.kind === "placing") {
+        const preview = {
+          _uid: "__placement_ghost__",
+          type: drag.itemType,
+          x: cx,
+          y: cy,
+          ...PALETTE.find(({ type }) => type === drag.itemType)?.defaults,
+        };
+        setGhostPos(!courtyard || canPlaceInCourtyard(preview) ? [wx, 0, wz] : null);
+      } else {
+        const item = furnitureRef.current.find(({ _uid }) => _uid === drag.uid);
+        if (!item || (item.x === cx && item.y === cy)) return;
+        const moved = { ...item, x: cx, y: cy };
+        if (courtyard && !canPlaceInCourtyard(moved)) return;
+        setFurniture((prev) => prev.map((entry) => entry._uid === drag.uid ? moved : entry));
       }
     },
-    [drag, worldToCanvas],
+    [courtyard, drag, setFurniture, worldToCanvas],
   );
 
   const handleFloorClick = useCallback(
@@ -5364,6 +5816,7 @@ export function RetroOffice3D({
         const { cx, cy } = worldToCanvas(wx, wz);
         if (drag.itemType === "wall") {
           if (!wallDrawStart) {
+            if (courtyard && !canPlaceInCourtyard(createWallItem({ x: cx, y: cy }, { x: cx, y: cy }, "__wall_ghost__"))) return;
             setWallDrawStart({ x: cx, y: cy });
             setGhostPos([wx, 0, wz]);
             return;
@@ -5373,6 +5826,7 @@ export function RetroOffice3D({
             { x: cx, y: cy },
             nextUid(),
           );
+          if (courtyard && !canPlaceInCourtyard(newWall)) return;
           setFurniture((prev) => [...prev, newWall]);
           setSelectedUid(newWall._uid);
           setDrawerOpen(false);
@@ -5391,6 +5845,7 @@ export function RetroOffice3D({
           ...palEntry?.defaults,
           ...(isCouch ? { vertical: true, w: 40, h: 80 } : {}),
         };
+        if (courtyard && !canPlaceInCourtyard(newItem)) return;
         if (drag.itemType === "desk_cubicle") {
           newItem.id = `desk_${furniture.filter((i) => i.type === "desk_cubicle").length}`;
         }
@@ -5403,7 +5858,7 @@ export function RetroOffice3D({
       }
       if (drag.kind === "moving") setDrag({ kind: "idle" });
     },
-    [drag, furniture, wallDrawStart, worldToCanvas],
+    [courtyard, drag, furniture, setFurniture, wallDrawStart, worldToCanvas],
   );
 
   const startPlacing = useCallback((type: string) => {
@@ -5423,11 +5878,13 @@ export function RetroOffice3D({
   const updateSelectedItem = useCallback(
     (updater: (item: FurnitureItem) => FurnitureItem) => {
       if (!selectedUid) return;
-      setFurniture((prev) =>
-        prev.map((item) => (item._uid === selectedUid ? updater(item) : item)),
-      );
+      const item = furnitureRef.current.find(({ _uid }) => _uid === selectedUid);
+      if (!item) return;
+      const updated = updater(item);
+      if (courtyard && !canPlaceInCourtyard(updated)) return;
+      setFurniture((prev) => prev.map((entry) => entry._uid === selectedUid ? updated : entry));
     },
-    [selectedUid],
+    [courtyard, selectedUid, setFurniture],
   );
 
   const moveSelectedItem = useCallback(
@@ -5460,21 +5917,20 @@ export function RetroOffice3D({
     const selectedDeskUid =
       selectedItem?.type === "desk_cubicle" ? selectedItem._uid : null;
     if (selectedDeskUid) {
-      onDeskAssignmentChange?.(selectedDeskUid, null);
+      if (onSaveSharedFurniture) pendingDeskResets.current.add(selectedDeskUid);
+      else onDeskAssignmentChange?.(selectedDeskUid, null);
     }
     setFurniture((prev) => prev.filter((i) => i._uid !== selectedUid));
     setSelectedUid(null);
     setDrawerOpen(true);
-  }, [onDeskAssignmentChange, selectedItem, selectedUid]);
+  }, [onDeskAssignmentChange, onSaveSharedFurniture, selectedItem, selectedUid, setFurniture]);
 
   const handleReset = () => {
     if (!window.confirm("Reset the office to the default layout?")) return;
-    onDeskAssignmentsReset?.(
-      furniture
-        .filter((item) => item.type === "desk_cubicle")
-        .map((item) => item._uid),
-    );
-    setFurniture(materializeDefaults(layoutPreset));
+    const deskUids = furniture.filter((item) => item.type === "desk_cubicle").map((item) => item._uid);
+    if (onSaveSharedFurniture) deskUids.forEach((uid) => pendingDeskResets.current.add(uid));
+    else onDeskAssignmentsReset?.(deskUids);
+    setFurniture(courtyard ? createCourtyardFurniture() : materializeDefaults(layoutPreset));
     setSelectedUid(null);
     setDrag({ kind: "idle" });
     setGhostPos(null);
@@ -5500,7 +5956,9 @@ export function RetroOffice3D({
   };
 
   useEffect(() => {
+    if (streamOutput) return;
     const handler = (e: KeyboardEvent) => {
+      if (shouldIgnoreOfficeShortcut(e)) return;
       if (e.key === "Escape") {
         if (githubImmersive) {
           e.preventDefault();
@@ -5544,15 +6002,8 @@ export function RetroOffice3D({
         }
       }
       if ((e.key === "Delete" || e.key === "Backspace") && selectedUid) {
-        if (document.activeElement?.tagName === "INPUT") return;
         e.preventDefault();
         handleDelete();
-      }
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      ) {
-        return;
       }
       if (selectedUid) {
         if (e.key === "ArrowLeft") {
@@ -5600,31 +6051,34 @@ export function RetroOffice3D({
     qaImmersive,
     rotateSelectedItem,
     selectedUid,
+    streamOutput,
   ]);
 
   useEffect(() => {
+    if (streamOutput) return;
+    const release = () => {
+      setSpaceDown(false);
+      setSpaceDragging(false);
+    };
     const onDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      )
-        return;
+      if (e.code !== "Space" || shouldIgnoreOfficeShortcut(e) || e.altKey || e.ctrlKey || e.metaKey ||
+        e.composedPath().some((target) => target instanceof HTMLElement &&
+          target.matches("button, a[href], [role='button'], [role='tab'], [role='switch']"))) return;
       e.preventDefault();
       setSpaceDown(true);
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      setSpaceDown(false);
-      setSpaceDragging(false);
+      if (e.code === "Space") release();
     };
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", release);
     return () => {
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", release);
     };
-  }, []);
+  }, [streamOutput]);
 
   // New Idea 1: dismiss context menu on outside click.
   useEffect(() => {
@@ -5750,22 +6204,24 @@ export function RetroOffice3D({
   useEffect(() => {
     if (officeCenterSignal === lastOfficeCenterSignalRef.current) return;
     lastOfficeCenterSignalRef.current = officeCenterSignal;
+    claimCamera();
     cameraPresetRef.current = overviewPreset;
-  }, [officeCenterSignal, overviewPreset]);
+  }, [claimCamera, officeCenterSignal, overviewPreset]);
 
-  return (
-    <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
-      {/* 3D Canvas — fills everything. */}
+  const scene = (
       <div
         className="absolute inset-0"
         style={{
           cursor: spaceDown ? (spaceDragging ? "grabbing" : "grab") : undefined,
         }}
-        onMouseDown={() => {
+        onMouseDown={streamOutput ? undefined : () => {
           if (spaceDown) setSpaceDragging(true);
         }}
-        onMouseUp={() => setSpaceDragging(false)}
-        onDoubleClick={() => orbitRef.current?.reset()}
+        onMouseUp={streamOutput ? undefined : () => setSpaceDragging(false)}
+        onDoubleClick={streamOutput ? undefined : () => {
+          claimCamera();
+          orbitRef.current?.reset();
+        }}
       >
         {/*
           Key fixes vs previous version:
@@ -5776,18 +6232,22 @@ export function RetroOffice3D({
           4. Agent components read from `renderAgentsRef` via useFrame → pure Three.js mutations.
           5. Floor/walls render immediately (no Suspense). Only GLB models are suspended.
         */}
-        {!immersiveOverlayActive ? (
-          <SceneErrorBoundary>
-          <Canvas
+        {streamOutput || !immersiveOverlayActive ? (
+          <SceneErrorBoundary key={streamOutput ? canvasResetKey : undefined} quiet={Boolean(streamOutput)}>
+          <OfficeCanvas
             key={canvasResetKey}
-            dpr={[0.85, graphicsQualityConfig.maxDpr]}
+            data-testid="office-3d-scene"
+            data-office-theme={officeTheme}
+            data-office-layout={officeLayout}
+            dpr={streamOutput?.dpr ?? [0.85, graphicsQualityConfig.maxDpr]}
+            frameloop={streamOutput ? "never" : "always"}
             camera={{
               position: CAM_POS,
               fov: SCENE_CAMERA_FOV,
               near: 0.3,
               far: 320,
             }}
-            shadows={{ type: THREE.PCFShadowMap }}
+            shadows={graphicsQualityConfig.shadows ? { type: THREE.PCFShadowMap } : false}
             gl={{
               antialias: true,
               powerPreference: "high-performance",
@@ -5796,20 +6256,27 @@ export function RetroOffice3D({
             }}
             style={{ width: "100%", height: "100%" }}
             onCreated={handleCanvasCreated}
-            onPointerUp={() => {
+            onPointerUp={streamOutput ? undefined : () => {
               if (drag.kind === "moving") setDrag({ kind: "idle" });
             }}
           >
             {/* Ensure camera looks at the active office target after mount. */}
             <CameraRig target={cameraTarget} />
-            <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
+            {streamOutput ? (
+              <StreamSceneController config={streamOutput} target={cameraTarget} position={CAM_POS} />
+            ) : (
+              <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
+            )}
+            {benchmarkEnabled ? <OfficeRenderBenchmarkProbe preset={graphicsQuality} agentCount={agents.length} /> : null}
 
             {/* Orbit / pan / zoom controls — disabled while follow cam is active or while editing furniture. */}
-            <OrbitControls
+            {!streamOutput && <OrbitControls
               ref={orbitRef}
               target={cameraTarget}
               enabled={followAgentId === null && (!editMode || spaceDown)}
-              enableDamping
+              onStart={startOrbitGesture}
+              onEnd={endOrbitGesture}
+              enableDamping={!reducedMotion}
               dampingFactor={0.08}
               rotateSpeed={0.6}
               zoomSpeed={0.8}
@@ -5823,24 +6290,40 @@ export function RetroOffice3D({
                 MIDDLE: THREE.MOUSE.DOLLY,
                 RIGHT: THREE.MOUSE.PAN,
               }}
-            />
+            />}
 
             {/* Game loop — no React state, pure ref mutations. */}
             <SceneGameLoop tick={tick} />
 
             {/* New Idea 2: Camera preset animator. */}
-            <CameraPresetAnimator
+            {!streamOutput && <CameraPresetAnimator
               presetRef={cameraPresetRef}
               orbitRef={orbitRef}
-            />
+              reducedMotion={reducedMotion}
+            />}
 
             {/* Follow cam: third-person perspective camera trailing the selected agent. */}
-            <FollowCamSystem
+            {!streamOutput && <FollowCamSystem
               followRef={followAgentIdRef}
               agentsRef={renderAgentsRef}
               agentLookupRef={renderAgentLookupRef}
               focusPointRef={followFocusPointRef}
-            />
+            />}
+
+            {(!streamOutput || streamOutput.camera === "speaker") && (
+              <SpeakerCameraController
+                enabled={streamOutput ? true : speakerCamera && !readOnly}
+                speakerId={streamOutput ? streamSpeakerId : sceneSpeakerId}
+                blocked={manualCameraInUse}
+                reducedMotion={reducedMotion}
+                agentsRef={renderAgentLookupRef}
+                cameraTarget={cameraTarget}
+                manualRevisionRef={cameraManualRevisionRef}
+                manualGestureRef={orbitGestureActiveRef}
+                orbitRef={streamOutput ? undefined : orbitRef}
+                presetRef={streamOutput ? undefined : cameraPresetRef}
+              />
+            )}
 
             {/* E3 Idea 3: Spotlight effect on agent chip click. */}
             <SceneSpotlightEffect
@@ -5851,7 +6334,9 @@ export function RetroOffice3D({
 
             {/* Sky, image-based lighting, sun rig, fog and daylight drift. */}
             <SceneAtmosphere
+              forestLodge={forestLodge}
               config={graphicsQualityConfig}
+              reducedMotion={reducedMotion}
               remoteOfficeEnabled={remoteOfficeEnabled}
             />
 
@@ -5863,10 +6348,19 @@ export function RetroOffice3D({
             />
 
             {/* Floor + walls — always visible, no async loading. */}
-            <SceneFloorAndWalls showRemoteOffice={remoteOfficeEnabled} />
+            {(!courtyard || remoteOfficeEnabled) && (
+              <SceneFloorAndWalls
+                forestLodge={forestLodge}
+                showRemoteOffice={remoteOfficeEnabled}
+                showLocalOffice={!courtyard}
+              />
+            )}
+            {courtyard && <CourtyardScene forestLodge={forestLodge} />}
 
             {/* Wall pictures — procedural, no async loading. */}
-            <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} />
+            {(!courtyard || remoteOfficeEnabled) && (
+              <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} showLocalOffice={!courtyard} />
+            )}
 
             {/* Furniture models — each loads its GLB asynchronously. */}
             <Suspense fallback={null}>
@@ -6304,50 +6798,51 @@ export function RetroOffice3D({
             {sceneAgents.map((agent) => {
               const isJanitor = "role" in agent && agent.role === "janitor";
               return (
-                <AgentObjectModel
-                  key={agent.id}
-                  agentId={agent.id}
-                  name={agent.name}
-                  subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
-                  status={agent.status}
-                  color={agentColorMap.get(agent.id) ?? "#888"}
-                  appearance={
-                    "avatarProfile" in agent
-                      ? (agent.avatarProfile ?? null)
-                      : null
-                  }
-                  agentsRef={renderAgentsRef}
-                  agentLookupRef={renderAgentLookupRef}
-                  onHover={isJanitor ? undefined : handleAgentHover}
-                  onUnhover={isJanitor ? undefined : handleAgentUnhover}
-                  onClick={isJanitor ? undefined : handleAgentClick}
-                  onContextMenu={isJanitor ? undefined : handleAgentContextMenu}
-                  showSpeech={
-                    isJanitor
-                      ? false
-                      : standupMeeting?.phase === "in_progress"
-                        ? Boolean(standupSpeechTextByAgentId[agent.id])
-                        : agent.id === activeSpeechAgentId
-                  }
-                  speechText={
-                    isJanitor
-                      ? null
-                      : standupMeeting?.phase === "in_progress"
-                        ? (standupSpeechTextByAgentId[agent.id] ?? null)
-                        : (speechTextByAgentId[agent.id] ??
-                            streamingTextByAgentId[agent.id] ??
-                            null)
-                  }
-                  suppressSpeechBubble={
-                    suppressSceneSpeechBubbles &&
-                    standupMeeting?.currentSpeakerAgentId !== agent.id
-                  }
-                  huddleSeatIndex={
-                    renderAgentUiById[agent.id]?.conversationGroupId
-                      ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
-                      : null
-                  }
-                />
+                <Suspense key={agent.id} fallback={null}>
+                  <AgentObjectModel
+                    agentId={agent.id}
+                    name={agent.name}
+                    subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
+                    status={agent.status}
+                    color={agentColorMap.get(agent.id) ?? "#888"}
+                    appearance={
+                      "avatarProfile" in agent
+                        ? (agent.avatarProfile ?? null)
+                        : null
+                    }
+                    agentsRef={renderAgentsRef}
+                    agentLookupRef={renderAgentLookupRef}
+                    onHover={isJanitor || streamOutput ? undefined : handleAgentHover}
+                    onUnhover={isJanitor || streamOutput ? undefined : handleAgentUnhover}
+                    onClick={isJanitor || streamOutput ? undefined : handleAgentClick}
+                    onContextMenu={isJanitor || streamOutput ? undefined : handleAgentContextMenu}
+                    showSpeech={
+                      streamOutput || isJanitor
+                        ? false
+                        : standupMeeting?.phase === "in_progress"
+                          ? Boolean(standupSpeechTextByAgentId[agent.id])
+                          : agent.id === activeSpeechAgentId
+                    }
+                    speechText={
+                      streamOutput || isJanitor
+                        ? null
+                        : standupMeeting?.phase === "in_progress"
+                          ? (standupSpeechTextByAgentId[agent.id] ?? null)
+                          : (speechTextByAgentId[agent.id] ??
+                              streamingTextByAgentId[agent.id] ??
+                              null)
+                    }
+                    suppressSpeechBubble={
+                      Boolean(streamOutput) || (suppressSceneSpeechBubbles &&
+                      standupMeeting?.currentSpeakerAgentId !== agent.id)
+                    }
+                    huddleSeatIndex={
+                      renderAgentUiById[agent.id]?.conversationGroupId
+                        ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
+                        : null
+                    }
+                  />
+                </Suspense>
               );
             })}
 
@@ -6424,14 +6919,39 @@ export function RetroOffice3D({
               onMove={handleFloorMove}
               onClick={handleFloorClick}
             />
-          </Canvas>
+          </OfficeCanvas>
           </SceneErrorBoundary>
         ) : null}
       </div>
+  );
 
-      {/* New Idea 2: Camera preset buttons — top left. */}
+  if (streamOutput) {
+    return (
+      <div className="fixed inset-0 bg-black" data-stream-output="1" aria-label="Office camera">
+        {scene}
+        <style>{"html:has([data-stream-output]) nextjs-portal { display: none !important; }"}</style>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#1a1008] font-mono text-white max-lg:grid max-lg:grid-cols-[7.5rem_minmax(0,1fr)] max-lg:content-start max-lg:items-start max-lg:gap-2 max-lg:pt-3 max-lg:pr-10 max-lg:pl-3">
+      {layoutSaveError ? (
+        <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
+          {layoutSaveError}
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furnitureRef.current, true)}>
+            Save this layout again
+          </button>
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
+            Use saved layout
+          </button>
+        </div>
+      ) : null}
+      {scene}
+
+      {/* On compact screens the camera controls and toolbar share a row between the title and roster. */}
       {!readOnly && !immersiveOverlayActive ? (
-        <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-2">
+        <div className="z-20 col-start-1 row-start-2 flex flex-col items-start gap-2 lg:absolute lg:top-3 lg:left-3">
           <div className="flex items-center gap-1">
             {(
               [
@@ -6456,7 +6976,8 @@ export function RetroOffice3D({
                 key={key}
                 title={title}
                 onClick={() => {
-                  cameraPresetRef.current = CAMERA_PRESET_MAP[key];
+                  claimCamera();
+                  cameraPresetRef.current = resolveOfficeCameraPreset(key, officeLayout, overviewPreset);
                 }}
                 className="w-7 h-7 flex items-center justify-center rounded-md bg-[#1c1610]/80 text-amber-500/60 border border-amber-900/20 hover:bg-[#2a1e14] hover:text-amber-400 backdrop-blur-sm transition-colors"
               >
@@ -6502,13 +7023,13 @@ export function RetroOffice3D({
 
       {/* Title — top center overlay. */}
       {!immersiveOverlayActive ? (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none select-none z-10">
-          <div className="flex items-center gap-3">
-            <div className="h-px w-12 bg-gradient-to-r from-transparent to-amber-500/40" />
-            <span className="text-sm tracking-[0.3em] text-amber-300/80 font-bold uppercase">
+        <div className="pointer-events-none z-10 col-span-2 row-start-1 flex min-w-0 justify-center select-none lg:absolute lg:top-3 lg:left-1/2 lg:-translate-x-1/2">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="h-px w-12 shrink-0 bg-gradient-to-r from-transparent to-amber-500/40 max-lg:hidden" />
+            <span className="text-sm font-bold tracking-[0.3em] text-amber-300/80 uppercase max-lg:truncate">
               {officeTitle}
             </span>
-            <div className="h-px w-12 bg-gradient-to-l from-transparent to-amber-500/40" />
+            <div className="h-px w-12 shrink-0 bg-gradient-to-l from-transparent to-amber-500/40 max-lg:hidden" />
           </div>
         </div>
       ) : null}
@@ -6516,7 +7037,7 @@ export function RetroOffice3D({
       {/* Agent roster — compact top summary with overflow panel. */}
       {!readOnly && !immersiveOverlayActive ? (
         <div
-          className="absolute top-10 left-1/2 z-20 -translate-x-1/2"
+          className="relative z-20 col-span-2 row-start-3 justify-self-center lg:absolute lg:top-10 lg:left-1/2 lg:-translate-x-1/2"
           data-conversation-groups={conversationGroups
             .map((group) => group.id)
             .join("|")}
@@ -6604,7 +7125,7 @@ export function RetroOffice3D({
           </div>
 
           {agentRosterVisible ? (
-            <div className="absolute left-1/2 top-full mt-2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl border border-amber-900/25 bg-[#120e08]/96 p-3 shadow-2xl backdrop-blur-sm">
+            <div className="absolute left-1/2 top-full mt-2 w-[min(calc(100vw-4rem),560px)] -translate-x-1/2 rounded-2xl border border-amber-900/25 bg-[#120e08]/96 p-3 shadow-2xl backdrop-blur-sm lg:w-[min(92vw,560px)]">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-500/70">
@@ -6624,7 +7145,7 @@ export function RetroOffice3D({
                 </button>
               </div>
 
-              <div className="grid max-h-[min(60vh,420px)] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div className="grid max-h-[min(33dvh,420px)] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:max-h-[min(60vh,420px)]">
                 {agents.map((agent) => {
                   const status = agentStatusLookup[agent.id];
                   const isError = status?.isError ?? agent.status === "error";
@@ -6993,17 +7514,17 @@ export function RetroOffice3D({
           <div className="absolute inset-[5.7vh_5.7vw_8.7vh_5.7vw] rounded-[18px] border border-white/8 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.03)]" />
           <div className="pointer-events-auto absolute inset-[5.8vh_5.8vw_8.8vh_5.8vw] overflow-hidden rounded-[16px] bg-black">
             {activeMonitor ? (
-              <MonitorImmersiveOverlay monitor={activeMonitor} />
+              <MonitorImmersiveOverlay key={activeMonitor.agentId} monitor={activeMonitor} loadRunMonitor={loadKanbanRunMonitor} />
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-emerald-300/6" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-emerald-300/6" />
             <div
-              className="absolute inset-0 opacity-[0.08]"
+              className="pointer-events-none absolute inset-0 opacity-[0.08]"
               style={{
                 backgroundImage:
                   "repeating-linear-gradient(to bottom, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, transparent 2px, transparent 4px)",
               }}
             />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,rgba(0,0,0,0.22)_100%)]" />
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,rgba(0,0,0,0.22)_100%)]" />
           </div>
           <div className="absolute bottom-[3.1vh] left-1/2 h-[1.2vh] w-[12vw] -translate-x-1/2 rounded-full bg-[#0d0d0d] shadow-[0_0_0_1px_rgba(90,90,90,0.5)]" />
           <div className="absolute bottom-[1.1vh] left-1/2 h-[2vh] w-[20vw] -translate-x-1/2 rounded-[999px] bg-[#101010] shadow-[0_0_0_1px_rgba(82,82,82,0.5)]" />
@@ -7026,6 +7547,7 @@ export function RetroOffice3D({
       {standupImmersive && standupMeeting ? (
         <StandupImmersiveScreen
           meeting={standupMeeting}
+          handoff={standupHandoff}
           onClose={closeStandupBoard}
         />
       ) : null}
@@ -7033,6 +7555,7 @@ export function RetroOffice3D({
       {kanbanImmersive ? (
         <KanbanImmersiveScreen
           agents={taskBoardAgents}
+          project={activeProject}
           cardsByStatus={taskBoardCardsByStatus}
           selectedCard={taskBoardSelectedCard}
           activeRuns={taskBoardActiveRuns}
@@ -7041,6 +7564,7 @@ export function RetroOffice3D({
           cronError={taskBoardCronError}
           taskCaptureDebug={taskBoardCaptureDebug}
           onCreateCard={() => onTaskBoardCreateCard?.()}
+          writeCapabilities={taskBoardWriteCapabilities}
           onMoveCard={(cardId, status) => onTaskBoardMoveCard?.(cardId, status)}
           onSelectCard={(cardId) => onTaskBoardSelectCard?.(cardId)}
           onUpdateCard={(cardId, patch) =>
@@ -7063,6 +7587,8 @@ export function RetroOffice3D({
           <div className="absolute inset-[5.8vh_5.6vw_7.8vh_5.6vw] rounded-[26px] border border-cyan-300/12 bg-[#050d1d] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[6vh_5.8vw_8vh_5.8vw] overflow-hidden rounded-[24px] bg-[#040a15]">
             <GithubImmersiveScreen
+              project={activeProject}
+              projectReady={projectReady}
               agentName={
                 githubReviewAgentId
                   ? (agents.find((agent) => agent.id === githubReviewAgentId)
@@ -7071,6 +7597,7 @@ export function RetroOffice3D({
               }
               githubSkill={githubSkill}
               onOpenSetup={onOpenGithubSkillSetup}
+              loadOnOpen={stationVisit?.station !== "github"}
             />
           </div>
           <div className="absolute bottom-[2vh] left-1/2 h-[2vh] w-[22vw] -translate-x-1/2 rounded-[999px] bg-[#061120] shadow-[0_0_0_1px_rgba(34,211,238,0.2)]" />
@@ -7305,14 +7832,14 @@ export function RetroOffice3D({
           <div className="absolute inset-[7vh_8vw_10vh_8vw] rounded-[34px] border border-sky-300/18 bg-[#010617] shadow-[0_0_0_18px_rgba(1,6,23,0.96),0_0_0_22px_rgba(56,189,248,0.15),0_28px_100px_rgba(0,0,0,0.8)]" />
           <div className="absolute inset-[7.8vh_8.8vw_10.8vh_8.8vw] rounded-[24px] border border-sky-200/14 bg-[#020817] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[8vh_9vw_11vh_9vw] overflow-hidden rounded-[22px] bg-[#020617]">
-            <SmsBoothImmersiveScreen
+            {smsSimulationPending ? <StationSimulationPrompt kind="sms" onStart={startStationSimulation} /> : <SmsBoothImmersiveScreen
               scenario={effectiveTextMessageScenario}
               step={textMessageStep}
               typedMessage={typedMessageText}
               activeKey={activeTextKey}
               contacts={textContacts}
               activeContactIndex={activeTextContactIndex}
-            />
+            />}
           </div>
           <div className="absolute bottom-[4vh] left-1/2 h-[1.6vh] w-[16vw] -translate-x-1/2 rounded-full bg-[#07111f] shadow-[0_0_0_1px_rgba(56,189,248,0.22)]" />
           <div className="absolute bottom-[2vh] left-1/2 h-[2.2vh] w-[24vw] -translate-x-1/2 rounded-[999px] bg-[#07101c] shadow-[0_0_0_1px_rgba(56,189,248,0.18)]" />
@@ -7347,11 +7874,12 @@ export function RetroOffice3D({
           <div className="absolute inset-[7vh_8vw_10vh_8vw] rounded-[34px] border border-sky-300/18 bg-[#010617] shadow-[0_0_0_18px_rgba(1,6,23,0.96),0_0_0_22px_rgba(56,189,248,0.15),0_28px_100px_rgba(0,0,0,0.8)]" />
           <div className="absolute inset-[7.8vh_8.8vw_10.8vh_8.8vw] rounded-[24px] border border-sky-200/14 bg-[#020817] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[8vh_9vw_11vh_9vw] overflow-hidden rounded-[22px] bg-[#020617]">
-            <PhoneBoothImmersiveScreen
+            {phoneSimulationPending ? <StationSimulationPrompt kind="phone" onStart={startStationSimulation} /> : <PhoneBoothImmersiveScreen
               scenario={effectivePhoneCallScenario}
               step={phoneCallStep}
               typedDigits={dialedDigits}
-            />
+              speechEnabled={boothSpeechEnabled && !(stationVisit?.station === "phone" && !phoneBoothAgentId)}
+            />}
           </div>
           <div className="absolute bottom-[4vh] left-1/2 h-[1.6vh] w-[16vw] -translate-x-1/2 rounded-full bg-[#07111f] shadow-[0_0_0_1px_rgba(56,189,248,0.22)]" />
           <div className="absolute bottom-[2vh] left-1/2 h-[2.2vh] w-[24vw] -translate-x-1/2 rounded-[999px] bg-[#07101c] shadow-[0_0_0_1px_rgba(56,189,248,0.18)]" />
@@ -7568,7 +8096,7 @@ export function RetroOffice3D({
 
       {/* Toolbar — top right. */}
       {!readOnly && !immersiveOverlayActive ? (
-        <div className="absolute top-3 right-3 flex items-center gap-2 z-20">
+        <div className="z-20 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 lg:absolute lg:top-3 lg:right-3 lg:max-w-[calc(100%-1.5rem)]">
           {remoteOfficeEnabled &&
           (remoteOfficeSourceKind === "presence_endpoint"
             ? remoteOfficePresenceUrl.trim().length > 0
@@ -7576,9 +8104,9 @@ export function RetroOffice3D({
             <button
               onClick={() => setSettingsModalOpen(true)}
               title={remoteOfficeStatusText}
-              className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
+              className="flex h-7 max-w-full items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
             >
-              <span>{remoteOfficeLabel}</span>
+              <span className="truncate">{remoteOfficeLabel}</span>
             </button>
           ) : null}
           {onAddAgent ? (
@@ -7593,7 +8121,7 @@ export function RetroOffice3D({
           ) : null}
           {onRenderModeChange ? (
             <button
-              onClick={() => onRenderModeChange("2d")}
+              onClick={() => changeOfficeRenderMode("2d")}
               title="Switch to the 2D pixel office"
               className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
             >
@@ -7601,7 +8129,7 @@ export function RetroOffice3D({
             </button>
           ) : null}
           <div
-            className={`flex h-7 items-center rounded-md border px-2 text-[10px] font-mono uppercase tracking-[0.12em] ${
+            className={`flex h-7 items-center rounded-md border px-2 text-[10px] font-mono uppercase tracking-[0.12em] max-lg:order-last ${
               gatewayStatus === "connected"
                 ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-100"
                 : gatewayStatus === "connecting"
@@ -7631,6 +8159,7 @@ export function RetroOffice3D({
           <button
             onClick={toggleEdit}
             title={editMode ? "Done editing" : "Edit office"}
+            disabled={Boolean(onSaveSharedFurniture && !sharedFurnitureHydrated)}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${editMode ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             {editMode ? (
@@ -7641,7 +8170,8 @@ export function RetroOffice3D({
           </button>
           <button
             onClick={() => setSettingsModalOpen(true)}
-            title="Voice reply settings"
+            title="Studio settings"
+            aria-label="Studio settings"
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${settingsModalOpen ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <Settings2 size={12} />
@@ -7683,7 +8213,7 @@ export function RetroOffice3D({
       ) : null}
       {!readOnly && settingsModalOpen ? (
         <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">
@@ -7704,10 +8234,17 @@ export function RetroOffice3D({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <SettingsPanel
+                reducedMotion={reducedMotion}
+                onReducedMotionChange={setReducedMotion}
                 graphicsQuality={graphicsQuality}
                 onGraphicsQualityChange={setGraphicsQuality}
                 renderMode={renderMode}
-                onRenderModeChange={onRenderModeChange}
+                onRenderModeChange={onRenderModeChange && changeOfficeRenderMode}
+                officeLayout={officeLayout}
+                onOfficeLayoutChange={onOfficeLayoutChange && changeOfficeLayout}
+                officeLayoutChangeDisabled={Boolean(layoutSaveError || layoutSaving)}
+                speakerCamera={speakerCamera}
+                onSpeakerCameraChange={setSpeakerCamera}
                 gatewayStatus={gatewayStatus}
                 gatewayUrl={gatewayUrl}
                 gatewayToken={gatewayToken}
@@ -7756,22 +8293,7 @@ export function RetroOffice3D({
                 onRemoteOfficeTokenChange={(token) =>
                   onRemoteOfficeTokenChange?.(token)
                 }
-                voiceRepliesEnabled={voiceRepliesEnabled}
-                voiceRepliesVoiceId={voiceRepliesVoiceId}
-                voiceRepliesSpeed={voiceRepliesSpeed}
-                voiceRepliesLoaded={voiceRepliesLoaded}
-                onVoiceRepliesToggle={(enabled) =>
-                  onVoiceRepliesToggle?.(enabled)
-                }
-                onVoiceRepliesVoiceChange={(voiceId) =>
-                  onVoiceRepliesVoiceChange?.(voiceId)
-                }
-                onVoiceRepliesSpeedChange={(speed) =>
-                  onVoiceRepliesSpeedChange?.(speed)
-                }
-                onVoiceRepliesPreview={(voiceId, voiceName) =>
-                  onVoiceRepliesPreview?.(voiceId, voiceName)
-                }
+                audioSettings={audioSettings}
               />
             </div>
           </div>

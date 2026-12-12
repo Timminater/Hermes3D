@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +13,7 @@ import {
 import { useRouter } from "next/navigation";
 import { MessageSquare, ChevronDown, ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { RetroOffice3D } from "@/features/retro-office/RetroOffice3D";
+import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import { PixelOffice2D } from "@/features/pixel-office/PixelOffice2D";
 import {
@@ -18,7 +21,9 @@ import {
   saveOfficeRenderMode,
   type OfficeRenderMode,
 } from "@/features/office/renderMode";
-import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
+import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
+import { useSharedOfficePreferences } from "@/features/office/hooks/useSharedOfficePreferences";
+import type { FurnitureItem } from "@/features/retro-office/core/types";
 import { GatewayConnectScreen } from "@/features/agents/components/GatewayConnectScreen";
 import { useAgentStore, type AgentState } from "@/features/agents/state/store";
 import {
@@ -33,6 +38,7 @@ import {
   type StudioSettingsLoadOptions,
 } from "@/lib/studio/coordinator";
 import {
+  normalizeGatewayKey,
   resolveDeskAssignments,
   resolveOfficePreferencePublic,
 } from "@/lib/studio/settings";
@@ -45,6 +51,12 @@ import {
   executeStudioBootstrapLoadCommands,
 } from "@/features/agents/operations/studioBootstrapOperation";
 import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
+import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
+import { DecisionsPanel } from "@/features/office/components/panels/DecisionsPanel";
+import { useOfficeProfileVisibility } from "@/features/office/hooks/useOfficeProfileVisibility";
+import { ProfileHealthPanel } from "@/features/office/components/panels/ProfileHealthPanel";
+import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
+import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import {
   buildHistoryLines,
@@ -63,6 +75,7 @@ import {
 } from "@/lib/text/message-extract";
 import { resolveOfficeIntentSnapshot } from "@/lib/office/deskDirectives";
 import { AgentChatPanel } from "@/features/agents/components/AgentChatPanel";
+import { useMobileChatMode, useMobileChatViewport } from "@/hooks/useMobileChatViewport";
 import {
   RemoteAgentChatPanel,
   type RemoteAgentChatMessage,
@@ -113,7 +126,6 @@ import {
   logTranscriptDebugMetric,
 } from "@/features/agents/state/transcript";
 import {
-  buildGatewayModelChoices,
   type GatewayModelChoice,
 } from "@/lib/gateway/models";
 import type { GatewayModelPolicySnapshot } from "@/lib/gateway/models";
@@ -127,11 +139,22 @@ import {
   type PersonalityBuilderDraft,
 } from "@/lib/agents/personalityBuilder";
 import { writeGatewayAgentFiles } from "@/lib/gateway/agentFiles";
+import { writeNativeWizardIdentity, type CreatedNativeProfile } from "@/features/agents/operations/nativeProfileWizard";
 import { randomUUID } from "@/lib/uuid";
 import {
   HQSidebar,
   type HQSidebarTab,
 } from "@/features/office/components/HQSidebar";
+import { TeamRunPanel } from "@/features/office/components/TeamRunPanel";
+import { HrOffice } from "@/features/office/hr/HrOffice";
+import { HrPanel } from "@/features/office/hr/HrPanel";
+import { HR_MANAGER_ID } from "@/features/office/hr/hrOrganization";
+import { useHr } from "@/features/office/hr/useHr";
+import { useHrOrganization } from "@/features/office/hr/useHrOrganization";
+import { OrganizationPanel } from "@/features/office/organization/OrganizationPanel";
+import { getDepartmentAgentIds } from "@/features/office/organization/organizationState";
+import { useOfficeOrganization } from "@/features/office/organization/useOfficeOrganization";
+import type { DeskPlacement, OfficeDesk } from "@/features/office/organization/deskAllocation";
 import { CompanyBuilderModal } from "@/features/company-builder/components/CompanyBuilderModal";
 import {
   buildGenerateCompanyPlanPrompt,
@@ -150,12 +173,19 @@ import type {
   CompanyBuilderPlan,
 } from "@/features/company-builder/types";
 import { AnalyticsPanel } from "@/features/office/components/panels/AnalyticsPanel";
+import { StationsPanel } from "@/features/office/components/panels/StationsPanel";
+import { useOfficeRoomAudio } from "@/features/office/hooks/useOfficeRoomAudio";
+import type { OfficeStation, OfficeStationRequest } from "@/lib/office/stations";
 import { HistoryPanel } from "@/features/office/components/panels/HistoryPanel";
 import { InboxPanel } from "@/features/office/components/panels/InboxPanel";
+import { KanbanImmersiveScreen } from "@/features/office/screens/KanbanImmersiveScreen";
 import { KanbanDisabledPanel } from "@/features/office/components/panels/KanbanDisabledPanel";
 import { PlaybooksPanel } from "@/features/office/components/panels/PlaybooksPanel";
 import { SkillsMarketplaceModal } from "@/features/office/components/panels/SkillsMarketplaceModal";
 import { TaskBoardPanel } from "@/features/office/components/panels/TaskBoardPanel";
+import { ProjectsPanel } from "@/features/office/components/panels/ProjectsPanel";
+import { useOfficeProject } from "@/features/office/hooks/useOfficeProject";
+import { StandupHandoffPanel } from "@/features/office/components/panels/StandupHandoffPanel";
 import { JukeboxPanel } from "@/features/spotify-jukebox/components/JukeboxPanel";
 import { JukeboxDisabledPanel } from "@/features/spotify-jukebox/components/JukeboxDisabledPanel";
 import { executeBrowserJukeboxCommand } from "@/features/spotify-jukebox/agentBridge";
@@ -168,6 +198,7 @@ import { useRemoteOfficePresence } from "@/features/office/hooks/useRemoteOffice
 import { useRemoteOfficeLayout } from "@/features/office/hooks/useRemoteOfficeLayout";
 import { useOfficeSkillsMarketplace } from "@/features/office/hooks/useOfficeSkillsMarketplace";
 import { useOfficeStandupController } from "@/features/office/hooks/useOfficeStandupController";
+import { useLiveSubagentCounts } from "@/features/office/hooks/useLiveSubagentCounts";
 import { useRunLog } from "@/features/office/hooks/useRunLog";
 import { useTaskBoardController } from "@/features/office/tasks/useTaskBoardController";
 import {
@@ -182,11 +213,14 @@ import {
   useVoiceRecorder,
   type VoiceSendPayload,
 } from "@/hooks/useVoiceRecorder";
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { useVoiceReplyPlayback } from "@/hooks/useVoiceReplyPlayback";
 import {
   buildOfficeAnimationState,
   clearOfficeAnimationTriggerHold,
   createOfficeAnimationTriggerState,
+  createReplaySafeUpdater,
+  dropExpiredUntilEntries,
   reconcileOfficeAnimationTriggerState,
   reduceOfficeAnimationTriggerEvent,
   type OfficePhoneCallRequest,
@@ -200,31 +234,11 @@ import {
   buildOfficeDeskMonitor,
   type OfficeDeskMonitor,
 } from "@/lib/office/deskMonitor";
+import { getKanbanRunMonitor, type LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
 import { deriveSkillReadinessState } from "@/lib/skills/presentation";
 import type { StandupAgentSnapshot } from "@/lib/office/standup/types";
 import type { SkillStatusEntry } from "@/lib/skills/types";
 
-const stringToColor = (str: string) => {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const c = (hash & 0x00ffffff).toString(16).toUpperCase();
-  return "#" + "00000".substring(0, 6 - c.length) + c;
-};
-
-const ITEMS = [
-  "globe",
-  "books",
-  "coffee",
-  "palette",
-  "camera",
-  "waveform",
-  "shield",
-  "fire",
-  "plant",
-  "laptop",
-];
 const GYM_WORKOUT_LATCH_MS = 60_000;
 const MAIN_AGENT_ID = "main";
 const DEMO_MAIN_SESSION_KEY = buildAgentMainSessionKey(MAIN_AGENT_ID, "main");
@@ -260,8 +274,6 @@ const createDemoMainAgentSeed = (): {
 const MAX_HERMES_LOG_ENTRIES = 200;
 const MAX_HERMES_AGENT_OUTPUT_LINES = 12;
 const OFFICE_DANCE_MS = 60_000;
-const GATEWAY_LOADING_OVERLAY_DELAY_MS = 1_200;
-const GATEWAY_CONNECT_OVERLAY_DELAY_MS = 1_500;
 
 const getLatestUserRequestForAgent = (
   agent: AgentState,
@@ -545,55 +557,6 @@ const resolveLatestUserTextFromPreview = (
   return null;
 };
 
-const getDeterministicItem = (id: string) => {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = id.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return ITEMS[Math.abs(hash) % ITEMS.length];
-};
-
-const mapAgentToOffice = (agent: AgentState): OfficeAgent => {
-  if (agent.status === "error") {
-    return {
-      id: agent.agentId,
-      name: agent.name || "Unknown",
-      subtitle: agent.role ?? null,
-      status: "error",
-      color: stringToColor(agent.agentId),
-      item: getDeterministicItem(agent.agentId),
-      avatarProfile: agent.avatarProfile ?? null,
-    };
-  }
-  const isWorking = agent.status === "running" || Boolean(agent.runId);
-  return {
-    id: agent.agentId,
-    name: agent.name || "Unknown",
-    subtitle: agent.role ?? null,
-    status: isWorking ? "working" : "idle",
-    color: stringToColor(agent.agentId),
-    item: getDeterministicItem(agent.agentId),
-    avatarProfile: agent.avatarProfile ?? null,
-  };
-};
-
-const mapRemotePresenceAgentToOffice = (agent: {
-  agentId: string;
-  name: string;
-  state: "idle" | "working" | "meeting" | "error";
-}): OfficeAgent => {
-  const stableId = `remote:${agent.agentId}`;
-  const isWorking = agent.state === "working" || agent.state === "meeting";
-  return {
-    id: stableId,
-    name: agent.name || "Unknown",
-    status: agent.state === "error" ? "error" : isWorking ? "working" : "idle",
-    color: stringToColor(stableId),
-    item: getDeterministicItem(stableId),
-    avatarProfile: null,
-  };
-};
-
 type ChatHistoryResult = {
   messages?: Array<Record<string, unknown>>;
 };
@@ -670,6 +633,7 @@ type ChatRosterEntry = {
   name: string;
   kind: "local" | "remote";
   isRunning: boolean;
+  liveSubagentCount?: number;
 };
 
 const EMPTY_REMOTE_CHAT_SESSION: RemoteChatSessionState = {
@@ -922,7 +886,6 @@ export function OfficeScreen({
     provider,
     status,
     connectPromptReady,
-    shouldPromptForConnect,
     gatewayUrl,
     token,
     selectedAdapterType,
@@ -940,17 +903,44 @@ export function OfficeScreen({
     useRuntimeConnection(settingsCoordinator);
   const runtimeSupportsSkills = supportsCapability("skills");
   const runtimeSupportsApprovals = supportsCapability("approvals");
+  const { hiddenProfileIds, setProfileVisible } = useOfficeProfileVisibility(gatewayUrl);
+  const hr = useHr({ client, status, gatewayUrl });
+  const hrEmployees = hr.snapshot?.employees ?? null;
+  const dismissedHrAgentIds = hr.snapshot?.dismissedAgentIds;
+  const unavailableHrAgentIds = useMemo(() => new Set([
+    ...(hrEmployees?.filter((employee) => employee.status !== "active").map(({ agentId }) => agentId) ?? []),
+    ...(dismissedHrAgentIds ?? []),
+  ]), [dismissedHrAgentIds, hrEmployees]);
+  const hrRosterSignature = useMemo(() => hrEmployees ? JSON.stringify(hrEmployees.map(({ agentId, status }) =>
+    [agentId, status]).sort(([a], [b]) => a.localeCompare(b))) : null, [hrEmployees]);
+  const hiddenSceneProfileIds = useMemo(() => unavailableHrAgentIds.size > 0
+    ? new Set([...hiddenProfileIds, ...unavailableHrAgentIds]) : hiddenProfileIds,
+  [hiddenProfileIds, unavailableHrAgentIds]);
+  const officeOrganization = useOfficeOrganization(gatewayUrl, status === "connected", settingsCoordinator);
+  const [teamDepartment, setTeamDepartment] = useState<{ key: string; id: string } | null>(null);
+  const [standardDeskInventory, setStandardDeskInventory] = useState<readonly OfficeDesk[] | null>(null);
+  const departmentId = teamDepartment && teamDepartment.key === officeOrganization.key &&
+    officeOrganization.organization.departments.some(({ id }) => id === teamDepartment.id) ? teamDepartment.id : "";
+  const departmentTeamIds = useMemo(() => departmentId
+    ? getDepartmentAgentIds(officeOrganization.organization, departmentId) : undefined,
+    [departmentId, officeOrganization.organization]);
   const runtimeSupportsCron = supportsCapability("cron");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsRunLifecycle = supportsCapability("runtime-agent-events");
+  const monitorHello = status === "connected" ? client.getLastHello() : null;
+  const loadKanbanRunMonitor = useCallback<LoadKanbanRunMonitor>((agentId, selection) => {
+    if (!monitorHello?.features?.methods?.includes("tasks.runMonitor") || isRemoteOfficeAgentId(agentId)) {
+      return Promise.reject(new Error("Native Kanban monitoring is unavailable."));
+    }
+    return getKanbanRunMonitor(client, agentId, selection);
+  }, [client, monitorHello]);
   const { state, dispatch, hydrateAgents, setError, setLoading } =
     useAgentStore();
+  const officeRoster = useMemo(() => unavailableHrAgentIds.size > 0
+    ? state.agents.filter(({ agentId }) => !unavailableHrAgentIds.has(agentId)) : state.agents,
+  [state.agents, unavailableHrAgentIds]);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
-  const [didAttemptGatewayConnect, setDidAttemptGatewayConnect] = useState(false);
-  const [showDelayedGatewayLoadingOverlay, setShowDelayedGatewayLoadingOverlay] =
-    useState(false);
-  const [showDelayedGatewayConnectOverlay, setShowDelayedGatewayConnectOverlay] =
-    useState(false);
+  const [connectionPanelOpen, setConnectionPanelOpen] = useState(false);
   const [clockTick, setClockTick] = useState(0);
   const [debugRows, setDebugRows] = useState<OfficeDebugRow[]>([]);
   const [feedEvents, setFeedEvents] = useState<OfficeFeedEvent[]>([]);
@@ -1017,6 +1007,9 @@ export function OfficeScreen({
   const historyInFlightRef = useRef<Set<string>>(new Set());
   const lastTransportHistoryRefreshKeyRef = useRef<Record<string, string>>({});
   const [chatOpen, setChatOpen] = useState(false);
+  const mobileChat = useMobileChatMode();
+  const mobileChatOpen = mobileChat && chatOpen && !debugEnabled;
+  const chatViewportRef = useMobileChatViewport(mobileChatOpen);
   const [chatRosterCollapsed, setChatRosterCollapsed] = useState(false);
   const [selectedChatAgentId, setSelectedChatAgentId] = useState<string | null>(
     null,
@@ -1064,20 +1057,46 @@ export function OfficeScreen({
   const [deskAssignmentByDeskUid, setDeskAssignmentByDeskUid] = useState<
     Record<string, string>
   >({});
+  const [deskAssignmentsLoadedKey, setDeskAssignmentsLoadedKey] = useState<string | null>(null);
+  const activeOrganizationKey = useRef<string | null>(null);
+  useLayoutEffect(() => { activeOrganizationKey.current = officeOrganization.key; }, [officeOrganization.key]);
   // The office has a single floor — Hermes.
   const activeFloorId = DEFAULT_ACTIVE_FLOOR_ID;
-  const [gatewayModels, setGatewayModels] = useState<GatewayModelChoice[]>([]);
+  const [gatewayModelCatalog, setGatewayModelCatalog] = useState<{
+    agentId: string | null;
+    models: GatewayModelChoice[];
+  }>({ agentId: null, models: [] });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [stationRequest, setStationRequest] = useState<OfficeStationRequest | null>(null);
+  const [stationError, setStationError] = useState<string | null>(null);
+  const roomAudio = useOfficeRoomAudio();
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   // Office renderer preference (3D immersive vs. 2D pixel). Resolved after
   // mount so SSR markup stays deterministic.
-  const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode>("3d");
+  const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode | null>(null);
+  const request3dRenderMode = useRef<((mode: OfficeRenderMode) => void) | null>(null);
   useEffect(() => {
     setOfficeRenderMode(resolveInitialOfficeRenderMode());
   }, []);
+  const [pixelKanbanOpen, setPixelKanbanOpen] = useState(false);
+  const closePixelKanban = useCallback(() => setPixelKanbanOpen(false), []);
   const handleOfficeRenderModeChange = useCallback((mode: OfficeRenderMode) => {
     saveOfficeRenderMode(mode);
+    if (mode === "3d") closePixelKanban();
     setOfficeRenderMode(mode);
+  }, [closePixelKanban]);
+  const openOfficeStation = useCallback((station: OfficeStation) => {
+    setStationError(null);
+    setStationRequest({ station });
+    setSidebarOpen(false);
+    if (officeRenderMode !== "3d") handleOfficeRenderModeChange("3d");
+  }, [handleOfficeRenderModeChange, officeRenderMode]);
+  const settleOfficeStation = useCallback((request: OfficeStationRequest, error: string | null) => {
+    setStationRequest((current) => current === request ? null : current);
+    if (error) {
+      setStationError(error);
+      setSidebarOpen(true);
+    }
   }, []);
   const [kanbanInstallPromptOpen, setKanbanInstallPromptOpen] = useState(false);
   const [kanbanInstallProgress, setKanbanInstallProgress] = useState<{
@@ -1107,10 +1126,79 @@ export function OfficeScreen({
   >(new Map());
   const handledJukeboxRequestKeyByAgentIdRef = useRef<Record<string, string>>({});
   const router = useRouter();
-  const { showOnboarding, completeOnboarding, resetOnboarding } =
-    useOnboardingState();
+  const { showOnboarding: showLegacyOnboarding } = useOnboardingState();
+  const { preferences: workspacePreferences, loadError: workspaceLoadError, reload: reloadWorkspacePreferences, save: saveWorkspacePreferences } =
+    useSharedOfficePreferences();
+  const [workspaceSaveError, setWorkspaceSaveError] = useState<string | null>(null);
+  const [didDismissOnboarding, setDidDismissOnboarding] = useState(false);
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+  const [onboardingSaveError, setOnboardingSaveError] = useState<string | null>(null);
+  const onboardingSaveInFlight = useRef(false);
+  const legacyOnboardingMigrated = useRef(false);
+  const showOnboarding = !didDismissOnboarding &&
+    (workspacePreferences?.onboardingCompleted === null || !workspacePreferences
+      ? showLegacyOnboarding
+      : !workspacePreferences.onboardingCompleted);
+  useEffect(() => {
+    if (workspacePreferences?.onboardingCompleted !== null || showLegacyOnboarding || legacyOnboardingMigrated.current) return;
+    legacyOnboardingMigrated.current = true;
+    void saveWorkspacePreferences({ onboardingCompleted: true }).catch((error: unknown) => {
+      setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+    });
+  }, [saveWorkspacePreferences, showLegacyOnboarding, workspacePreferences]);
+  const saveWorkspaceFurniture = useCallback(async (furniture: FurnitureItem[], expectedRevision: number) => {
+    const saved = await saveWorkspacePreferences({ furniture }, expectedRevision);
+    return saved.furnitureRevision;
+  }, [saveWorkspacePreferences]);
   const [forceShowOnboarding, setForceShowOnboarding] = useState(false);
   const activeFloor = getOfficeFloor();
+  const visibleLocalDeskAgentIds = useMemo(() => new Set(officeRoster.flatMap((agent) =>
+    hiddenProfileIds.has(agent.agentId) ? [] : [agent.agentId])), [hiddenProfileIds, officeRoster]);
+  const loadedDeskAssignments = deskAssignmentsLoadedKey && deskAssignmentsLoadedKey === officeOrganization.key
+    ? deskAssignmentByDeskUid : null;
+  const availableDeskInventory = officeRenderMode === "3d" && loadedDeskAssignments
+    ? standardDeskInventory : null;
+  const saveDeskAllocation = useCallback(async (placements: DeskPlacement[], organizationRevision: number, releases: Record<string, string> = {}) => {
+    const key = officeOrganization.key;
+    if (!key || activeOrganizationKey.current !== key || !loadedDeskAssignments || organizationRevision !== officeOrganization.organization.revision ||
+      placements.some(({ deskUid, agentId }) => !visibleLocalDeskAgentIds.has(agentId) ||
+        !availableDeskInventory?.some((desk) => desk._uid === deskUid))) {
+      throw new Error("The office changed. Preview the assignments again.");
+    }
+    const assignments = Object.fromEntries(placements.map(({ deskUid, agentId }) => [deskUid, agentId]));
+    await settingsCoordinator.applyPatchNow({ deskAllocations: { [key]: { organizationRevision, assignments, releases } } });
+    const settings = await settingsCoordinator.loadSettings();
+    if (!settings) throw new Error("Studio could not confirm the desk assignments.");
+    const saved = resolveDeskAssignments(settings, key);
+    const confirmed = Object.entries(assignments).every(([deskUid, agentId]) => saved[deskUid] === agentId) &&
+      Object.entries(releases).every(([deskUid, agentId]) => saved[deskUid] !== agentId);
+    if (activeOrganizationKey.current !== key) return;
+    setDeskAssignmentByDeskUid((previous) => {
+      if (previous === deskAssignmentByDeskUid) return saved;
+      if (!confirmed) return previous;
+      const current = Object.fromEntries(Object.entries(previous).filter(([deskUid, agentId]) => releases[deskUid] !== agentId));
+      const occupied = new Set(Object.values(current));
+      const additions = Object.entries(assignments).filter(([deskUid, agentId]) =>
+        !Object.hasOwn(current, deskUid) && !occupied.has(agentId));
+      return { ...current, ...Object.fromEntries(additions) };
+    });
+    if (!confirmed) throw new Error("The organization or an assignment changed. Preview the desks again.");
+  }, [availableDeskInventory, deskAssignmentByDeskUid, loadedDeskAssignments, officeOrganization.key, officeOrganization.organization.revision,
+    settingsCoordinator, visibleLocalDeskAgentIds]);
+  const organizationReady = Boolean(officeOrganization.key && !officeOrganization.loading && !officeOrganization.error);
+  const hrOrganization = useHrOrganization({
+    scope: organizationReady && !hr.error ? hr.scope : null,
+    isCurrent: hr.isCurrent,
+    employees: hrEmployees,
+    dismissedAgentIds: dismissedHrAgentIds,
+    organization: officeOrganization.organization,
+    reloadOrganization: officeOrganization.reload,
+    saveOrganization: officeOrganization.save,
+    desks: availableDeskInventory,
+    deskAgentIds: visibleLocalDeskAgentIds,
+    assignments: loadedDeskAssignments,
+    saveDesks: saveDeskAllocation,
+  });
 
   useEffect(() => {
     initJukeboxStore();
@@ -1119,13 +1207,15 @@ export function OfficeScreen({
     const handlePlaybackStarted = () => {
       const now = Date.now();
       const until = now + OFFICE_DANCE_MS;
-      setDanceUntilByAgentId((previous) => {
-        const next: Record<string, number> = {};
-        for (const agent of state.agents) {
-          next[agent.agentId] = until;
-        }
-        return { ...previous, ...next };
-      });
+      setDanceUntilByAgentId(
+        createReplaySafeUpdater((previous) => {
+          const next: Record<string, number> = {};
+          for (const agent of state.agents) {
+            next[agent.agentId] = until;
+          }
+          return { ...previous, ...next };
+        }),
+      );
     };
     window.addEventListener(
       SOUNDHERMES_PLAYBACK_STARTED_EVENT_NAME,
@@ -1140,10 +1230,9 @@ export function OfficeScreen({
   }, [state.agents]);
   useEffect(() => {
     const now = Date.now();
-    setDanceUntilByAgentId((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(([, until]) => until > now),
-      ),
+    // Replay-safe and the same object when nothing expired (see eventTriggers).
+    setDanceUntilByAgentId(
+      createReplaySafeUpdater((previous) => dropExpiredUntilEntries(previous, now)),
     );
   }, [state.agents]);
   useEffect(() => {
@@ -1195,43 +1284,63 @@ export function OfficeScreen({
     enabled: remoteOfficeEnabled,
     presenceUrl: remoteOfficePresenceUrl,
   });
-  const {
-    loaded: voiceRepliesLoaded,
-    preference: voiceRepliesPreference,
-    enabled: voiceRepliesEnabled,
-    voiceId: voiceRepliesVoiceId,
-    speed: voiceRepliesSpeed,
-    setEnabled: setVoiceRepliesEnabled,
-    setVoiceId: setVoiceRepliesVoiceId,
-    setSpeed: setVoiceRepliesSpeed,
-  } = useStudioVoiceRepliesPreference({
-    gatewayUrl,
-    settingsCoordinator,
-  });
+  const voice = useStudioVoiceRepliesPreference({ gatewayUrl, settingsCoordinator });
   const {
     enqueue: enqueueVoiceReply,
     preview: previewVoiceReply,
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
-    enabled: voiceRepliesEnabled,
-    provider: voiceRepliesPreference.provider,
-    voiceId: voiceRepliesPreference.voiceId,
-    speed: voiceRepliesPreference.speed,
+    enabled: voice.loaded && voice.preference.enabled,
+    isSpeechAllowed: voice.isSpeechAllowed,
+    previewEnabled: voice.loaded && (voice.preference.enabled || voice.preference.boothSpeechEnabled),
+    provider: voice.preference.provider,
+    voiceId: voice.voiceId,
+    speed: voice.preference.speed,
   });
-  const showOnboardingWizard = showOnboarding || forceShowOnboarding;
-  const handleOpenOnboarding = useCallback(() => {
-    resetOnboarding();
-    setCompanyCreatedSignal(0);
-    setCreatedCompanyName(null);
-    setForceShowOnboarding(true);
-  }, [resetOnboarding]);
-  const handleCompleteOnboarding = useCallback(() => {
-    completeOnboarding();
+  const audioSettings: OfficeAudioSettingsProps = {
+    loaded: voice.loaded,
+    preference: voice.preference,
+    saveError: voice.error,
+    isSpeechAllowed: voice.isSpeechAllowed,
+    voiceId: voice.voiceId,
+    onChange: voice.patchPreference,
+    onVoiceChange: voice.setVoiceId,
+    onPreview: previewVoiceReply,
+    onStopPlayback: stopVoiceReplyPlayback,
+  };
+  const showOnboardingWizard = forceShowOnboarding || (showOnboarding && companyCreatedSignal > 0);
+  const handleCloseOnboarding = useCallback(() => {
+    setOnboardingSaveError(null);
     setCompanyCreatedSignal(0);
     setCreatedCompanyName(null);
     setForceShowOnboarding(false);
-    setOfficeCameraCenterSignal((current) => current + 1);
-  }, [completeOnboarding]);
+  }, []);
+  const handleOpenOnboarding = useCallback(() => {
+    setOnboardingSaveError(null);
+    setCompanyCreatedSignal(0);
+    setCreatedCompanyName(null);
+    setForceShowOnboarding(true);
+  }, []);
+  const handleCompleteOnboarding = useCallback(async () => {
+    if (onboardingSaveInFlight.current) return;
+    onboardingSaveInFlight.current = true;
+    setForceShowOnboarding(true);
+    setOnboardingSaving(true);
+    setOnboardingSaveError(null);
+    try {
+      const saved = await saveWorkspacePreferences({ onboardingCompleted: true });
+      if (saved.onboardingCompleted !== true) throw new Error("The shared office did not confirm setup completion.");
+      setDidDismissOnboarding(true);
+      setWorkspaceSaveError(null);
+      handleCloseOnboarding();
+      setOfficeCameraCenterSignal((current) => current + 1);
+    } catch (error) {
+      setOnboardingSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+    } finally {
+      onboardingSaveInFlight.current = false;
+      setOnboardingSaving(false);
+    }
+  }, [handleCloseOnboarding, saveWorkspacePreferences]);
 
   const handleAvatarProfileSave = useCallback(
     (agentId: string, profile: AgentAvatarProfile) => {
@@ -1376,18 +1485,6 @@ export function OfficeScreen({
     };
   }, []);
 
-  useEffect(() => {
-    if (status === "connecting") {
-      setDidAttemptGatewayConnect(true);
-    }
-  }, [status]);
-
-  useEffect(() => {
-    if (gatewayError) {
-      setDidAttemptGatewayConnect(true);
-    }
-  }, [gatewayError]);
-
   const loadStudioSettings = useCallback(
     (options?: StudioSettingsLoadOptions) => settingsCoordinator.loadSettings(options),
     [settingsCoordinator],
@@ -1395,21 +1492,22 @@ export function OfficeScreen({
 
   useEffect(() => {
     let cancelled = false;
-    const key = gatewayUrl.trim();
+    const key = normalizeGatewayKey(gatewayUrl);
     if (!key) {
       setDeskAssignmentByDeskUid({});
+      setDeskAssignmentsLoadedKey(null);
       return;
     }
     void (async () => {
       try {
         const settings = await loadStudioSettings();
         if (cancelled) return;
-        setDeskAssignmentByDeskUid(
-          settings ? resolveDeskAssignments(settings, key) : {},
-        );
+        setDeskAssignmentByDeskUid(settings ? resolveDeskAssignments(settings, key) : {});
+        setDeskAssignmentsLoadedKey(settings ? key : null);
       } catch {
         if (cancelled) return;
         setDeskAssignmentByDeskUid({});
+        setDeskAssignmentsLoadedKey(null);
       }
     })();
     return () => {
@@ -1486,6 +1584,10 @@ export function OfficeScreen({
     }
     lastLoadAgentsStartedAtRef.current = now;
     const connectionEpochAtStart = connectionEpochRef.current;
+    const connectedUrl = client.getConnectedGatewayUrl?.();
+    const hello = connectedUrl ? client.getLastHello() : null;
+    const isCurrentConnection = () => connectionEpochAtStart === connectionEpochRef.current &&
+      (!connectedUrl || (client.getConnectedGatewayUrl() === connectedUrl && client.getLastHello() === hello));
     const task = (async () => {
       if (!options?.silent) {
         setLoading(true);
@@ -1505,7 +1607,7 @@ export function OfficeScreen({
           hasCurrentSelection: false,
           logError: console.error,
         });
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         executeStudioBootstrapLoadCommands({
@@ -1519,7 +1621,7 @@ export function OfficeScreen({
           },
           setError,
         });
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         const refreshedAgents = stateRef.current.agents;
@@ -1527,7 +1629,7 @@ export function OfficeScreen({
         const inferredByAgentId = new Map<string, boolean>();
         await Promise.all(
           refreshedAgents.map(async (agent) => {
-          if (connectionEpochAtStart !== connectionEpochRef.current) {
+          if (!isCurrentConnection()) {
             return;
           }
           try {
@@ -1535,7 +1637,7 @@ export function OfficeScreen({
               client: provider,
               agentId: agent.agentId,
             });
-            if (connectionEpochAtStart !== connectionEpochRef.current) {
+            if (!isCurrentConnection()) {
               return;
             }
             const inferredRunning = inference.inferredRunning;
@@ -1546,21 +1648,14 @@ export function OfficeScreen({
                 [agent.agentId]: inference.latestSessionUpdatedAtMs,
               }));
             }
-            const nextStatus: AgentState["status"] = inferredRunning
-              ? "running"
-              : "idle";
-            if (agent.status !== nextStatus) {
-              dispatch({
-                type: "updateAgent",
-                agentId: agent.agentId,
-                patch: {
-                  status: nextStatus,
-                  runId: inferredRunning
-                    ? (agent.runId ?? `inferred-${agent.agentId}`)
-                    : null,
-                },
-              });
-            }
+            dispatch({
+              type: "inferAgentRunning",
+              agentId: agent.agentId,
+              sessionKey: agent.sessionKey,
+              sessionEpoch: agent.sessionEpoch,
+              inferredRunning,
+              at: Date.now(),
+            });
             if (debugEnabled) {
               debugCollector.push({
                 agentId: agent.agentId,
@@ -1587,7 +1682,7 @@ export function OfficeScreen({
           }
           }),
         );
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         if (debugEnabled) {
@@ -1597,13 +1692,16 @@ export function OfficeScreen({
         lastGatewayActivityAtRef.current = Date.now();
         setAgentsLoaded(true);
       } finally {
-        if (!options?.silent) {
+        if (!options?.silent && isCurrentConnection()) {
           setLoading(false);
         }
-        loadAgentsInFlightRef.current = null;
       }
     })();
     loadAgentsInFlightRef.current = task;
+    const clearTask = () => {
+      if (loadAgentsInFlightRef.current === task) loadAgentsInFlightRef.current = null;
+    };
+    void task.then(clearTask, clearTask);
     return task;
   }, [
     client,
@@ -1612,10 +1710,29 @@ export function OfficeScreen({
     gatewayUrl,
     hydrateAgents,
     loadStudioSettings,
+    provider,
     setError,
     setLoading,
     status,
   ]);
+
+  const lastHrRosterRequest = useRef<{ scope: object; signature: string } | null>(null);
+  const { scope: hrScope, isCurrent: isHrCurrent } = hr;
+  useEffect(() => {
+    if (!hrScope || !hrRosterSignature || (lastHrRosterRequest.current?.scope === hrScope &&
+      lastHrRosterRequest.current.signature === hrRosterSignature)) return;
+    let active = true;
+    const refresh = async () => {
+      await loadAgentsInFlightRef.current;
+      if (!active || !isHrCurrent()) return;
+      lastHrRosterRequest.current = { scope: hrScope, signature: hrRosterSignature };
+      await loadAgents({ silent: true });
+    };
+    void refresh().catch((error: unknown) => {
+      if (active && isHrCurrent() && !isGatewayDisconnectLikeError(error)) console.warn("Could not refresh the HR roster.", error);
+    });
+    return () => { active = false; };
+  }, [hrRosterSignature, hrScope, isHrCurrent, loadAgents]);
 
   const handleCloseCreateAgentWizard = useCallback(
     (createdAgentId: string | null) => {
@@ -1816,6 +1933,14 @@ export function OfficeScreen({
         throw new Error(message);
       }
       const existingAgentIds = stateRef.current.agents.map((entry) => entry.agentId);
+      const hello = client.getLastHello();
+      const standalone = hello?.adapterType === "hermes";
+      const primaryAgentId = standalone ? resolveAgentsListFromHelloSnapshot(hello.snapshot)?.defaultId : undefined;
+      if (standalone && existingAgentIds.length > 0 && !primaryAgentId) {
+        const message = "The standalone gateway did not identify its primary agent.";
+        setCompanyBuilderError(message);
+        throw new Error(message);
+      }
       const shouldSkipWorkspaceCleanupError = (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         return (
@@ -1841,6 +1966,7 @@ export function OfficeScreen({
           input: params.input,
           plan: params.plan,
           existingAgentIds,
+          primaryAgentId,
           deleteExistingAgent: async (agentId) => {
             try {
               await deleteAgentViaStudio({
@@ -1860,6 +1986,7 @@ export function OfficeScreen({
             }
           },
           clearReusedAgentState: async (agentId) => {
+            if (standalone) return;
             try {
               await trashAgentStateViaStudio({ agentId });
             } catch (error) {
@@ -1956,6 +2083,7 @@ export function OfficeScreen({
     }
     return `Deleting ${deleteAgentBlock.agentName}.`;
   }, [deleteAgentBlock]);
+  const pendingNativeProfileRef = useRef<CreatedNativeProfile | null>(null);
   const handleCreateAgentFromIdentity = useCallback(
     async (identity: AgentIdentityValues) => {
       let createdAgentId: string | null = null;
@@ -1973,8 +2101,11 @@ export function OfficeScreen({
         {
           enqueueConfigMutation,
           createAgent: async (name) => {
-            const created = await createGatewayAgent({ client, name });
             const files = buildIdentityFileDraft(identity);
+            if (client.getLastHello()?.adapterType === "hermes-agent") {
+              return writeNativeWizardIdentity({ client, name, content: files["IDENTITY.md"], pending: pendingNativeProfileRef });
+            }
+            const created = await createGatewayAgent({ client, name });
             await writeGatewayAgentFiles({
               client,
               agentId: created.id,
@@ -2010,7 +2141,7 @@ export function OfficeScreen({
               stateRef.current.agents.find(
                 (entry) => entry.agentId === completion.agentId,
               ) ?? null;
-            if (createdAgent?.sessionKey) {
+            if (createdAgent?.sessionKey && client.getLastHello()?.adapterType !== "hermes-agent") {
               try {
                 await applyCreateAgentBootstrapPermissions({
                   client,
@@ -2075,7 +2206,9 @@ export function OfficeScreen({
           stateRef.current.agents.find((entry) => entry.agentId === params.agentId) ?? null;
         const nextName = params.draft.identity.name.trim();
         const currentName = currentAgent?.name.trim() ?? "";
-        if (nextName && nextName !== currentName) {
+        const hello = client.getLastHello();
+        const canRename = hello?.adapterType !== "hermes-agent" || hello.features?.methods?.includes("agents.update");
+        if (canRename && nextName && nextName !== currentName) {
           const renamed = await renameGatewayAgent({
             client,
             agentId: params.agentId,
@@ -2087,6 +2220,7 @@ export function OfficeScreen({
         }
         handleAvatarProfileSave(params.agentId, params.profile);
         await loadAgents({ forceSettings: true });
+        if (pendingNativeProfileRef.current?.agentId === params.agentId) pendingNativeProfileRef.current = null;
         setCreateAgentWizardOpen(false);
         setCreateAgentModalError(null);
         openAgentEditor(params.agentId, "IDENTITY.md");
@@ -2237,7 +2371,7 @@ export function OfficeScreen({
   const requestAgentHistoryRefresh = useCallback(
     async (params: {
       agentId: string;
-      reason: "chat-final-no-trace" | "run-start-no-chat";
+      reason: "chat-final-no-trace" | "run-start-no-chat" | "chat-open";
       sessionKey?: string;
     }) => {
       if (status !== "connected") return;
@@ -2476,6 +2610,7 @@ export function OfficeScreen({
   }, [loadAgents, state.agents.length, state.loading, status]);
 
   useEffect(() => {
+    if (status === "connected") setConnectionPanelOpen(false);
     if (status === "disconnected") {
       connectionEpochRef.current += 1;
       setCreateAgentWizardOpen(false);
@@ -2616,11 +2751,17 @@ export function OfficeScreen({
     // Run reconciliation before subscribing to events so dedup keys are
     // populated in the trigger state. This prevents stale gateway event
     // replays from setting timed room holds on page load.
-    setOfficeTriggerState((previous) =>
-      reconcileOfficeAnimationTriggerState({
-        state: previous,
-        agents: stateRef.current.agents,
-      }),
+    // Inputs are captured when the update is queued, so a replayed updater is deterministic.
+    const reconcileAgents = stateRef.current.agents;
+    const reconcileNowMs = Date.now();
+    setOfficeTriggerState(
+      createReplaySafeUpdater((previous) =>
+        reconcileOfficeAnimationTriggerState({
+          state: previous,
+          agents: reconcileAgents,
+          nowMs: reconcileNowMs,
+        }),
+      ),
     );
     const unsubscribeEvent = client.onEvent((event) => {
       lastGatewayActivityAtRef.current = Date.now();
@@ -2629,12 +2770,17 @@ export function OfficeScreen({
         return next.slice(-MAX_HERMES_LOG_ENTRIES);
       });
       refreshRecentTransportSessionHistory(event);
-      setOfficeTriggerState((previous) =>
-        reduceOfficeAnimationTriggerEvent({
-          state: previous,
-          event,
-          agents: stateRef.current.agents,
-        }),
+      const eventAgents = stateRef.current.agents;
+      const eventNowMs = Date.now();
+      setOfficeTriggerState(
+        createReplaySafeUpdater((previous) =>
+          reduceOfficeAnimationTriggerEvent({
+            state: previous,
+            event,
+            agents: eventAgents,
+            nowMs: eventNowMs,
+          }),
+        ),
       );
       if (debugEnabled) {
         console.info("[office-debug] Gateway event.", {
@@ -2730,11 +2876,15 @@ export function OfficeScreen({
   }, [agentsLoaded, loadAgents, status]);
 
   useEffect(() => {
-    setOfficeTriggerState((previous) =>
-      reconcileOfficeAnimationTriggerState({
-        state: previous,
-        agents: state.agents,
-      }),
+    const nowMs = Date.now();
+    setOfficeTriggerState(
+      createReplaySafeUpdater((previous) =>
+        reconcileOfficeAnimationTriggerState({
+          state: previous,
+          agents: state.agents,
+          nowMs,
+        }),
+      ),
     );
   }, [state.agents]);
 
@@ -2782,32 +2932,28 @@ export function OfficeScreen({
     setQaTestingAgentId(null);
   }, [qaTestingAgentId, state.agents]);
 
+  const modelCatalogAgentId =
+    activeAdapterType === "hermes-agent" && selectedChatAgentId && !selectedChatAgentId.startsWith("remote:")
+      ? selectedChatAgentId : null;
   useEffect(() => {
-    if (status !== "connected") return;
-    if (!runtimeSupportsModels) return;
+    if (status !== "connected" || !runtimeSupportsModels) return;
     let cancelled = false;
     void (async () => {
       try {
         const result = await provider.call<{ models: GatewayModelChoice[] }>(
           "models.list",
-          {},
+          modelCatalogAgentId ? { agentId: modelCatalogAgentId } : {},
         );
         if (!cancelled) {
-          setGatewayModels(
-            buildGatewayModelChoices(
-              Array.isArray(result.models) ? result.models : [],
-              null,
-            ),
-          );
+          setGatewayModelCatalog({ agentId: modelCatalogAgentId, models: Array.isArray(result.models) ? result.models : [] });
         }
       } catch {
-        // Models are optional - chat still works without model selection.
+        if (!cancelled) setGatewayModelCatalog({ agentId: modelCatalogAgentId, models: [] });
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [status, provider, runtimeSupportsModels]);
+    return () => { cancelled = true; };
+  }, [status, provider, runtimeSupportsModels, modelCatalogAgentId]);
+  const gatewayModels = gatewayModelCatalog.agentId === modelCatalogAgentId ? gatewayModelCatalog.models : [];
 
   useEffect(() => {
     if (chatOpen && !selectedChatAgentId && state.agents.length > 0) {
@@ -2822,6 +2968,9 @@ export function OfficeScreen({
 
   const chatController = useChatInteractionController({
     client: provider,
+    draftScope: gatewayUrl,
+    draftDebounceMs: mobileChat ? 0 : undefined,
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     status,
     agents: state.agents,
     dispatch: (action) => dispatch(action as never),
@@ -2834,12 +2983,26 @@ export function OfficeScreen({
     setInspectSidebarNull: () => {},
     setMobilePaneChat: () => {},
   });
+  const { flushPendingDraft: flushChatDraft } = chatController;
 
   const focusedChatAgent = selectedChatAgentId
     ? (state.agents.find((agent) => agent.agentId === selectedChatAgentId) ??
       null)
     : null;
   const selectedLocalChatAgentId = focusedChatAgent?.agentId ?? null;
+  const focusedChatSessionKey = focusedChatAgent?.sessionKey;
+  const focusedChatSessionEpoch = focusedChatAgent?.sessionEpoch;
+  const focusedChatHistoryLoaded = focusedChatAgent?.historyLoadedAt != null;
+  useEffect(() => {
+    if (chatOpen && selectedLocalChatAgentId && focusedChatSessionKey && !focusedChatHistoryLoaded) {
+      void requestAgentHistoryRefresh({ agentId: selectedLocalChatAgentId, reason: "chat-open" });
+    }
+  }, [chatOpen, selectedLocalChatAgentId, focusedChatSessionKey, focusedChatSessionEpoch, focusedChatHistoryLoaded, requestAgentHistoryRefresh]);
+  const officeApprovals = useOfficeExecApprovals(client, status, runtimeSupportsApprovals, () => stateRef.current.agents);
+  const decisionQueue = useMemo(() => [
+    ...Object.values(officeApprovals.pending.approvalsByAgentId).flat(),
+    ...officeApprovals.pending.unscopedApprovals,
+  ].sort((a, b) => a.expiresAtMs - b.expiresAtMs || a.createdAtMs - b.createdAtMs), [officeApprovals.pending]);
   const agentEditorAgent = agentEditorAgentId
     ? (state.agents.find((agent) => agent.agentId === agentEditorAgentId) ?? null)
     : null;
@@ -2878,18 +3041,32 @@ export function OfficeScreen({
   const standupController = useOfficeStandupController({
     gatewayUrl,
     agents: standupAgentSnapshots,
+    hiddenProfileIds,
   });
+  const activeProject = useOfficeProject(gatewayUrl, settingsCoordinator);
   const taskBoard = useTaskBoardController({
     gatewayUrl,
     settingsCoordinator,
     client,
     status,
     cronEnabled: runtimeSupportsCron,
+    nativeKanban: activeAdapterType === "hermes-agent" || selectedAdapterType === "hermes-agent",
+    activeProject: activeProject.project,
+    projectReady: activeProject.ready,
     agents: state.agents,
     runLog,
     standup: standupController,
   });
   const ingestTaskBoardEvent = taskBoard.ingestGatewayEvent;
+  const standupHandoff = standupController.meeting?.phase === "complete" ? (
+    <StandupHandoffPanel
+      meeting={standupController.meeting}
+      gatewayUrl={gatewayUrl}
+      client={client}
+      status={status}
+      onConfirmed={() => void taskBoard.refreshRemoteTasks()}
+    />
+  ) : null;
   taskBoardEventHandlerRef.current = ingestTaskBoardEvent;
   taskBoardRefreshRef.current = async () => {
     await taskBoard.refreshSharedTasks();
@@ -3218,12 +3395,14 @@ export function OfficeScreen({
           line: buildPhoneCallOutputLine(`Call with ${request.callee} finished.`),
         });
       }
-      setOfficeTriggerState((previous) =>
-        clearOfficeAnimationTriggerHold({
-          state: previous,
-          hold: "call",
-          agentId,
-        }),
+      setOfficeTriggerState(
+        createReplaySafeUpdater((previous) =>
+          clearOfficeAnimationTriggerHold({
+            state: previous,
+            hold: "call",
+            agentId,
+          }),
+        ),
       );
     },
     [dispatch, phoneCallByAgentId],
@@ -3369,12 +3548,14 @@ export function OfficeScreen({
           line: buildTextMessageOutputLine(`Message to ${request.recipient} sent.`),
         });
       }
-      setOfficeTriggerState((previous) =>
-        clearOfficeAnimationTriggerHold({
-          state: previous,
-          hold: "text",
-          agentId,
-        }),
+      setOfficeTriggerState(
+        createReplaySafeUpdater((previous) =>
+          clearOfficeAnimationTriggerHold({
+            state: previous,
+            hold: "text",
+            agentId,
+          }),
+        ),
       );
     },
     [dispatch, textMessageByAgentId],
@@ -3403,24 +3584,35 @@ export function OfficeScreen({
 
   const handleOpenAgentChat = useCallback(
     (agentId: string) => {
+      flushChatDraft(selectedLocalChatAgentId);
+      if (mobileChat) setSidebarOpen(false);
       focusChatTarget(agentId);
     },
-    [focusChatTarget],
+    [flushChatDraft, focusChatTarget, mobileChat, selectedLocalChatAgentId],
+  );
+  const closeChat = () => {
+    flushChatDraft(selectedLocalChatAgentId);
+    setChatOpen(false);
+  };
+  const remoteChatSessionKey = useCallback(
+    (agentId: string) => JSON.stringify([remoteOfficeSourceKind, remoteOfficeGatewayUrl.trim(), agentId]),
+    [remoteOfficeGatewayUrl, remoteOfficeSourceKind],
   );
   const updateRemoteChatSession = useCallback(
     (
       agentId: string,
       updater: (session: RemoteChatSessionState) => RemoteChatSessionState,
     ) => {
+      const key = remoteChatSessionKey(agentId);
       setRemoteChatByAgentId((previous) => {
-        const current = previous[agentId] ?? EMPTY_REMOTE_CHAT_SESSION;
+        const current = previous[key] ?? EMPTY_REMOTE_CHAT_SESSION;
         return {
           ...previous,
-          [agentId]: updater(current),
+          [key]: updater(current),
         };
       });
     },
-    [],
+    [remoteChatSessionKey],
   );
   const handleRemoteAgentChatSend = useCallback(
     async (agentId: string, message: string) => {
@@ -3456,7 +3648,7 @@ export function OfficeScreen({
       }));
       try {
         const deliveryMode =
-          (remoteChatByAgentId[agentId]?.mode ?? EMPTY_REMOTE_CHAT_SESSION.mode) === "interval"
+          (remoteChatByAgentId[remoteChatSessionKey(agentId)]?.mode ?? EMPTY_REMOTE_CHAT_SESSION.mode) === "interval"
             ? "interval"
             : "direct";
         const response = await fetch("/api/office/remote-message", {
@@ -3524,7 +3716,7 @@ export function OfficeScreen({
         }));
       }
     },
-    [remoteChatByAgentId, updateRemoteChatSession],
+    [remoteChatByAgentId, remoteChatSessionKey, updateRemoteChatSession],
   );
 
   const handleRemoteAgentHandoff = useCallback(
@@ -3542,7 +3734,7 @@ export function OfficeScreen({
       const remoteAgentId = isRemoteOfficeAgentId(agentId)
         ? agentId.slice("remote:".length)
         : agentId;
-      const sessionSnapshot = remoteChatByAgentId[agentId] ?? EMPTY_REMOTE_CHAT_SESSION;
+      const sessionSnapshot = remoteChatByAgentId[remoteChatSessionKey(agentId)] ?? EMPTY_REMOTE_CHAT_SESSION;
       const sentAt = Date.now();
       updateRemoteChatSession(agentId, (session) => ({
         ...session,
@@ -3628,7 +3820,7 @@ export function OfficeScreen({
         }));
       }
     },
-    [remoteChatByAgentId, updateRemoteChatSession],
+    [remoteChatByAgentId, remoteChatSessionKey, updateRemoteChatSession],
   );
 
   const lastStandupTriggerKeyRef = useRef<string | null>(null);
@@ -3650,23 +3842,27 @@ export function OfficeScreen({
 
   const handleGithubReviewDismiss = useCallback(() => {
     if (!githubReviewAgentId) return;
-    setOfficeTriggerState((previous) =>
-      clearOfficeAnimationTriggerHold({
-        state: previous,
-        hold: "github",
-        agentId: githubReviewAgentId,
-      }),
+    setOfficeTriggerState(
+      createReplaySafeUpdater((previous) =>
+        clearOfficeAnimationTriggerHold({
+          state: previous,
+          hold: "github",
+          agentId: githubReviewAgentId,
+        }),
+      ),
     );
   }, [githubReviewAgentId]);
 
   const handleQaDismiss = useCallback(() => {
     if (!qaTestingAgentId) return;
-    setOfficeTriggerState((previous) =>
-      clearOfficeAnimationTriggerHold({
-        state: previous,
-        hold: "qa",
-        agentId: qaTestingAgentId,
-      }),
+    setOfficeTriggerState(
+      createReplaySafeUpdater((previous) =>
+        clearOfficeAnimationTriggerHold({
+          state: previous,
+          hold: "qa",
+          agentId: qaTestingAgentId,
+        }),
+      ),
     );
   }, [qaTestingAgentId]);
 
@@ -3735,25 +3931,28 @@ export function OfficeScreen({
       ) {
         const nowMs = Date.now();
         const runId = randomUUID();
-        setOfficeTriggerState((previous) =>
-          reduceOfficeAnimationTriggerEvent({
-            state: previous,
-            agents: stateRef.current.agents,
-            nowMs,
-            event: {
-              type: "event",
-              event: "chat",
-              payload: {
-                runId,
-                sessionKey,
-                state: "final",
-                message: {
-                  role: "user",
-                  content: trimmed,
+        const triggerAgents = stateRef.current.agents;
+        setOfficeTriggerState(
+          createReplaySafeUpdater((previous) =>
+            reduceOfficeAnimationTriggerEvent({
+              state: previous,
+              agents: triggerAgents,
+              nowMs,
+              event: {
+                type: "event",
+                event: "chat",
+                payload: {
+                  runId,
+                  sessionKey,
+                  state: "final",
+                  message: {
+                    role: "user",
+                    content: trimmed,
+                  },
                 },
               },
-            },
-          }),
+            }),
+          ),
         );
       }
 
@@ -3783,25 +3982,28 @@ export function OfficeScreen({
             confirmed: true,
           },
         });
-        setOfficeTriggerState((previous) =>
-          reduceOfficeAnimationTriggerEvent({
-            state: previous,
-            agents: stateRef.current.agents,
-            nowMs,
-            event: {
-              type: "event",
-              event: "chat",
-              payload: {
-                runId,
-                sessionKey,
-                state: "final",
-                message: {
-                  role: "user",
-                  content: trimmed,
+        const triggerAgents = stateRef.current.agents;
+        setOfficeTriggerState(
+          createReplaySafeUpdater((previous) =>
+            reduceOfficeAnimationTriggerEvent({
+              state: previous,
+              agents: triggerAgents,
+              nowMs,
+              event: {
+                type: "event",
+                event: "chat",
+                payload: {
+                  runId,
+                  sessionKey,
+                  state: "final",
+                  message: {
+                    role: "user",
+                    content: trimmed,
+                  },
                 },
               },
-            },
-          }),
+            }),
+          ),
         );
         return;
       }
@@ -3909,29 +4111,26 @@ export function OfficeScreen({
   });
 
   useFinalizedAssistantReplyListener(state.agents, ({ text }) => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) return;
-    enqueueVoiceReply({
-      text,
-      provider: voiceRepliesPreference.provider,
-      voiceId: voiceRepliesPreference.voiceId,
-    });
+    enqueueVoiceReply(text);
   });
 
   useEffect(() => {
     const optionHeldRef = { current: false };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Alt" || event.repeat || optionHeldRef.current) return;
+      if (event.key !== "Alt" || event.repeat || optionHeldRef.current || event.getModifierState("AltGraph") ||
+        status !== "connected" || !mainAgent || shouldIgnoreOfficeShortcut(event)) return;
       optionHeldRef.current = true;
       event.preventDefault();
       void startMainVoiceRecording();
     };
     const handleKeyUp = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Alt") return;
+      if (event.key !== "Alt" || !optionHeldRef.current) return;
       optionHeldRef.current = false;
       event.preventDefault();
       stopMainVoiceRecording();
     };
     const handleWindowBlur = () => {
+      if (!optionHeldRef.current) return;
       optionHeldRef.current = false;
       stopMainVoiceRecording();
     };
@@ -3943,7 +4142,7 @@ export function OfficeScreen({
       window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [startMainVoiceRecording, stopMainVoiceRecording]);
+  }, [mainAgent, startMainVoiceRecording, status, stopMainVoiceRecording]);
 
   useEffect(() => {
     if (!mainVoiceError) return;
@@ -4097,13 +4296,15 @@ export function OfficeScreen({
       ),
     [remoteOfficeSnapshot]
   );
+  const liveSubagentCounts = useLiveSubagentCounts(client, activeAdapterType === "hermes-agent");
   const chatRosterEntries = useMemo<ChatRosterEntry[]>(
     () => [
-      ...state.agents.map((agent) => ({
+      ...officeRoster.map((agent) => ({
         id: agent.agentId,
         name: agent.name || agent.agentId,
         kind: "local" as const,
         isRunning: agent.status === "running",
+        liveSubagentCount: liveSubagentCounts.get(agent.sessionKey),
       })),
       ...remoteOfficeAgents.map((agent) => ({
         id: agent.id,
@@ -4112,17 +4313,17 @@ export function OfficeScreen({
         isRunning: agent.status === "working",
       })),
     ],
-    [remoteOfficeAgents, state.agents],
+    [liveSubagentCounts, officeRoster, remoteOfficeAgents],
   );
   const focusedRemoteChatTarget = selectedChatAgentId
     ? (remoteOfficeAgents.find((agent) => agent.id === selectedChatAgentId) ?? null)
     : null;
   const focusedRemoteChatState = focusedRemoteChatTarget
-    ? (remoteChatByAgentId[focusedRemoteChatTarget.id] ?? EMPTY_REMOTE_CHAT_SESSION)
+    ? (remoteChatByAgentId[remoteChatSessionKey(focusedRemoteChatTarget.id)] ?? EMPTY_REMOTE_CHAT_SESSION)
     : null;
   const allVisibleAgents = useMemo(
-    () => [...officeAgents, ...remoteOfficeAgents],
-    [officeAgents, remoteOfficeAgents],
+    () => filterOfficeSceneAgents(officeAgents, remoteOfficeAgents, hiddenSceneProfileIds),
+    [hiddenSceneProfileIds, officeAgents, remoteOfficeAgents],
   );
   const remoteOfficeVisible =
     remoteOfficeEnabled &&
@@ -4391,56 +4592,23 @@ export function OfficeScreen({
   // No longer force-close the jukebox panel when skill is disabled;
   // the panel handles the disabled state itself.
 
-  useEffect(() => {
-    if (
-      status === "connecting" &&
-      !agentsLoaded &&
-      gatewayUrl.trim().length > 0 &&
-      !shouldPromptForConnect
-    ) {
-      const timeoutId = window.setTimeout(() => {
-        setShowDelayedGatewayLoadingOverlay(true);
-      }, GATEWAY_LOADING_OVERLAY_DELAY_MS);
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-    setShowDelayedGatewayLoadingOverlay(false);
-  }, [agentsLoaded, gatewayUrl, shouldPromptForConnect, status]);
-
-  useEffect(() => {
-    if (
-      status === "disconnected" &&
-      !agentsLoaded &&
-      didAttemptGatewayConnect &&
-      !shouldPromptForConnect
-    ) {
-      const timeoutId = window.setTimeout(() => {
-        setShowDelayedGatewayConnectOverlay(true);
-      }, GATEWAY_CONNECT_OVERLAY_DELAY_MS);
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-    setShowDelayedGatewayConnectOverlay(false);
-  }, [agentsLoaded, didAttemptGatewayConnect, shouldPromptForConnect, status]);
-
-  const showGatewayLoadingOverlay =
-    !agentsLoaded &&
-    (!connectPromptReady ||
-      (gatewayUrl.trim().length > 0 &&
-        !shouldPromptForConnect &&
-        ((!didAttemptGatewayConnect && showDelayedGatewayLoadingOverlay) ||
-          (status === "connecting" && showDelayedGatewayLoadingOverlay))));
-  const showGatewayConnectOverlay =
-    connectPromptReady &&
-    status === "disconnected" &&
-    !agentsLoaded &&
-    (shouldPromptForConnect || showDelayedGatewayConnectOverlay);
-  // Defer mounting the heavy office renderers (Three.js / Phaser) until a
-  // gateway connection exists, so users can pick 2D vs. 3D on the connect
-  // screen before either pipeline loads.
-  const officeSceneReady = agentsLoaded || status === "connected";
+  const usesGatewaySocket = activeAdapterType === "hermes" ||
+    activeAdapterType === "hermes-agent" || activeAdapterType === "demo";
+  const advertisedMethods = usesGatewaySocket ? client.getLastHello()?.features?.methods : undefined;
+  const canCreateAgent = status === "connected" &&
+    (advertisedMethods?.includes("agents.create") ?? false);
+  const canDeleteAgent = status === "connected" &&
+    !hr.enabled && (advertisedMethods?.includes("agents.delete") ?? false);
+  const canInstallSkills = status === "connected" && runtimeSupportsSkills;
+  const sceneAgents = useMemo(() => status === "connected" ? allVisibleAgents :
+    allVisibleAgents.map((agent) => isRemoteOfficeAgentId(agent.id) || agent.status === "idle"
+      ? agent
+      : { ...agent, status: "idle" as const }), [allVisibleAgents, status]);
+  const connectionNotice = !connectPromptReady || status === "connecting"
+    ? "Office preview · connecting to runtime"
+    : status === "disconnected"
+      ? "Office preview · runtime offline"
+      : null;
 
   const runningCount = state.agents.filter(
     (agent) =>
@@ -4457,34 +4625,76 @@ export function OfficeScreen({
   ).length;
   const showEmptyFleetBanner =
     status === "connected" && agentsLoaded && state.agents.length === 0;
+  const hrManager = hrEmployees?.find(({ agentId }) => agentId === HR_MANAGER_ID);
+  const hrManagerPresent = Boolean(hrManager?.status === "active" && officeRoster.some(({ agentId }) => agentId === HR_MANAGER_ID));
+  const hrManagerDeskIndex = availableDeskInventory?.findIndex(({ _uid }) => loadedDeskAssignments?.[_uid] === HR_MANAGER_ID) ?? -1;
   const emptyFleetMessage =
     state.error?.trim() ||
     "Connected to the gateway, but no agents were loaded into the office.";
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
-      {showGatewayLoadingOverlay ? (
-        <div
-          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#120a05]/76"
-          aria-label="Connecting to runtime"
-          role="status"
-        >
-          <div className="rounded-xl border border-amber-700/45 bg-[#1a1008] px-8 py-6 shadow-2xl">
-            <RunningAvatarLoader
-              size={28}
-              trackWidth={76}
-              label="Connecting to your runtime..."
-              labelClassName="text-amber-100/80"
-            />
-          </div>
+      {workspaceLoadError || workspaceSaveError ? (
+        <div role="alert" className="absolute bottom-24 left-3 right-10 z-[34] rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:right-auto">
+          {workspaceLoadError ?? workspaceSaveError}
+          {workspaceLoadError ? (
+            <button type="button" className="ui-btn-secondary ml-2 px-2 py-1" onClick={() => void reloadWorkspacePreferences()}>
+              Retry loading office settings
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {showGatewayConnectOverlay ? (
-        <div className="pointer-events-auto absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#120a05]/76 px-4 py-10">
-          <div className="mb-10 w-full max-w-[860px] rounded-2xl border border-amber-900/55 bg-[#120a05]/98 p-3 shadow-2xl">
+      {connectionNotice || showOnboarding ? (
+        <div className="pointer-events-none absolute bottom-14 left-3 right-9 z-[35] flex flex-wrap items-center gap-2 sm:right-auto">
+          {connectionNotice ? (
+            <span role="status" className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground">
+              {connectionNotice}
+            </span>
+          ) : null}
+          {connectionNotice ? (
+            <button
+              type="button"
+              aria-expanded={connectionPanelOpen}
+              aria-controls="office-connection-panel"
+              onClick={() => setConnectionPanelOpen((open) => !open)}
+              className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
+            >
+              Runtime connection
+            </button>
+          ) : null}
+          {showOnboarding ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConnectionPanelOpen(false);
+                handleOpenOnboarding();
+              }}
+              className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
+            >
+              Set up office
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {connectionPanelOpen && status !== "connected" ? (
+        <section
+          id="office-connection-panel"
+          aria-label="Runtime connection"
+          className="absolute inset-x-3 bottom-28 z-40 flex max-h-[min(65dvh,700px)] flex-col rounded-xl border border-border bg-background shadow-2xl sm:right-auto sm:w-[min(92vw,660px)]"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
+            <h2 className="text-sm font-semibold text-foreground">Runtime connection</h2>
+            <button type="button" className="ui-btn-secondary min-h-9 px-2.5 text-xs" onClick={() => setConnectionPanelOpen(false)}>
+              Close connection setup
+            </button>
+          </div>
+          <div className="min-h-0 overflow-y-auto p-3">
             <GatewayConnectScreen
-              renderMode={officeRenderMode}
-              onRenderModeChange={handleOfficeRenderModeChange}
+              renderMode={officeRenderMode ?? undefined}
+              onRenderModeChange={(mode) => {
+                const request = request3dRenderMode.current ?? handleOfficeRenderModeChange;
+                request(mode);
+              }}
               gatewayUrl={gatewayUrl}
               token={token}
               selectedAdapterType={selectedAdapterType}
@@ -4499,10 +4709,10 @@ export function OfficeScreen({
               onConnect={() => void connect()}
             />
           </div>
-        </div>
+        </section>
       ) : null}
       <section className="relative h-full min-h-0 min-w-0 overflow-hidden">
-        {!officeSceneReady ? (
+        {officeRenderMode === null ? (
         <div
           className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#1c1208_0%,#0d0804_70%)]"
           aria-hidden
@@ -4513,7 +4723,7 @@ export function OfficeScreen({
         </div>
         ) : officeRenderMode === "2d" ? (
         <PixelOffice2D
-          agents={allVisibleAgents}
+          agents={sceneAgents}
           animationState={officeAnimationState}
           streamingTextByAgentId={streamingTextByAgentId}
           renderMode={officeRenderMode}
@@ -4521,18 +4731,13 @@ export function OfficeScreen({
           onAgentChatSelect={(agentId) => {
             handleOpenAgentChat(agentId);
           }}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onAgentEdit={(agentId) => {
-            openAgentEditor(agentId, "avatar");
-          }}
-          onAgentDelete={(agentId) => {
-            void handleDeleteAgent(agentId);
-          }}
-          onJukeboxInteract={() => {
-            setJukeboxOpen(true);
-          }}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onAgentEdit={status === "connected" ? (agentId) => openAgentEditor(agentId, "avatar") : undefined}
+          onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
+          onJukeboxInteract={status === "connected" ? () => setJukeboxOpen(true) : undefined}
           onKanbanInteract={() => {
-            setKanbanInstallPromptOpen(true);
+            if (kanbanDeskEnabled || !canInstallSkills) setPixelKanbanOpen(true);
+            else setKanbanInstallPromptOpen(true);
           }}
           officeTitle={officeTitle}
           officeTitleLoaded={officeTitleLoaded}
@@ -4560,27 +4765,17 @@ export function OfficeScreen({
           onRemoteOfficePresenceUrlChange={setRemoteOfficePresenceUrl}
           onRemoteOfficeGatewayUrlChange={setRemoteOfficeGatewayUrl}
           onRemoteOfficeTokenChange={setRemoteOfficeToken}
-          voiceRepliesEnabled={voiceRepliesEnabled}
-          voiceRepliesVoiceId={voiceRepliesVoiceId}
-          voiceRepliesSpeed={voiceRepliesSpeed}
-          voiceRepliesLoaded={voiceRepliesLoaded}
-          onVoiceRepliesToggle={setVoiceRepliesEnabled}
-          onVoiceRepliesVoiceChange={setVoiceRepliesVoiceId}
-          onVoiceRepliesSpeedChange={setVoiceRepliesSpeed}
-          onVoiceRepliesPreview={(voiceId, voiceName) => {
-            void previewVoiceReply({
-              text: `Hi, how can I help you? My name is ${voiceName}.`,
-              provider: voiceRepliesPreference.provider,
-              voiceId,
-              speed: voiceRepliesSpeed,
-            });
-          }}
+          audioSettings={audioSettings}
         />
         ) : (
         <RetroOffice3D
-          agents={allVisibleAgents}
+          agents={sceneAgents}
           storageNamespace={activeFloor.id}
           layoutPreset="office"
+          sharedFurniture={workspacePreferences?.furniture}
+          sharedFurnitureRevision={workspacePreferences?.furnitureRevision}
+          sharedFurnitureLoadFailed={Boolean(workspaceLoadError)}
+          onSaveSharedFurniture={saveWorkspaceFurniture}
           officeCenterSignal={officeCameraCenterSignal}
           animationState={officeAnimationState}
           deskAssignmentByDeskUid={deskAssignmentByDeskUid}
@@ -4592,8 +4787,19 @@ export function OfficeScreen({
           textMessageScenario={activeTextMessageScenario}
           monitorAgentId={monitorAgentId}
           monitorByAgentId={monitorByAgentId}
+          loadKanbanRunMonitor={
+            (activeAdapterType === "hermes-agent" || selectedAdapterType === "hermes-agent") &&
+            monitorAgentId && !isRemoteOfficeAgentId(monitorAgentId)
+              ? (monitorHello?.features?.methods?.includes("tasks.runMonitor") ? loadKanbanRunMonitor : null)
+              : undefined
+          }
           githubSkill={githubSkill}
+          activeProject={activeProject.project}
+          projectReady={activeProject.ready}
           taskManagerEnabled={kanbanDeskEnabled}
+          stationRequest={stationRequest}
+          onStationRequestResult={settleOfficeStation}
+          roomAudioPreference={roomAudio.preference}
           soundhermesEnabled={soundhermesReady}
           officeTitle={officeTitle}
           officeTitleLoaded={officeTitleLoaded}
@@ -4605,10 +4811,7 @@ export function OfficeScreen({
           remoteOfficeStatusText={remoteOfficeStatusText}
           remoteLayoutSnapshot={remoteOfficeLayoutSnapshot}
           remoteOfficeTokenConfigured={remoteOfficeTokenConfigured}
-          voiceRepliesEnabled={voiceRepliesEnabled}
-          voiceRepliesVoiceId={voiceRepliesVoiceId}
-          voiceRepliesSpeed={voiceRepliesSpeed}
-          voiceRepliesLoaded={voiceRepliesLoaded}
+          audioSettings={audioSettings}
           onOfficeTitleChange={setOfficeTitle}
           onRemoteOfficeEnabledChange={setRemoteOfficeEnabled}
           onRemoteOfficeSourceKindChange={setRemoteOfficeSourceKind}
@@ -4616,17 +4819,6 @@ export function OfficeScreen({
           onRemoteOfficePresenceUrlChange={setRemoteOfficePresenceUrl}
           onRemoteOfficeGatewayUrlChange={setRemoteOfficeGatewayUrl}
           onRemoteOfficeTokenChange={setRemoteOfficeToken}
-          onVoiceRepliesToggle={setVoiceRepliesEnabled}
-          onVoiceRepliesVoiceChange={setVoiceRepliesVoiceId}
-          onVoiceRepliesSpeedChange={setVoiceRepliesSpeed}
-          onVoiceRepliesPreview={(voiceId, voiceName) => {
-            void previewVoiceReply({
-              text: `Hi, how can I help you? My name is ${voiceName}.`,
-              provider: voiceRepliesPreference.provider,
-              voiceId,
-              speed: voiceRepliesSpeed,
-            });
-          }}
           atmAnalytics={{
             client,
             status,
@@ -4646,12 +4838,14 @@ export function OfficeScreen({
           onOpenOnboarding={handleOpenOnboarding}
           renderMode={officeRenderMode}
           onRenderModeChange={handleOfficeRenderModeChange}
+          renderModeRequestRef={request3dRenderMode}
           feedEvents={feedEvents}
           gatewayStatus={status}
           runCountByAgentId={runCountByAgentId}
           lastSeenByAgentId={lastSeenByAgentId}
           streamingTextByAgentId={streamingTextByAgentId}
           standupMeeting={standupController.meeting}
+          standupHandoff={standupHandoff}
           standupAutoOpenBoard={standupController.openBoardByDefault}
           onStandupArrivalsChange={(arrivedAgentIds) => {
             void standupController.reportArrivals(arrivedAgentIds);
@@ -4673,15 +4867,12 @@ export function OfficeScreen({
           onAgentChatSelect={(agentId) => {
             handleOpenAgentChat(agentId);
           }}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onAgentEdit={(agentId) => {
-            openAgentEditor(agentId, "avatar");
-          }}
-          onAgentDelete={(agentId) => {
-            void handleDeleteAgent(agentId);
-          }}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onAgentEdit={status === "connected" ? (agentId) => openAgentEditor(agentId, "avatar") : undefined}
+          onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
           onDeskAssignmentChange={handleDeskAssignmentChange}
           onDeskAssignmentsReset={handleDeskAssignmentsReset}
+          onStandardDeskInventoryChange={setStandardDeskInventory}
           onGithubReviewDismiss={() => {
             handleGithubReviewDismiss();
           }}
@@ -4694,11 +4885,13 @@ export function OfficeScreen({
           onOpenGithubSkillSetup={() => {
             setMarketplaceOpen(true);
           }}
-          onJukeboxInteract={() => {
-            setJukeboxOpen(true);
-          }}
+          onJukeboxInteract={status === "connected" ? () => setJukeboxOpen(true) : undefined}
           onKanbanInteract={() => {
-            setKanbanInstallPromptOpen(true);
+            if (canInstallSkills) setKanbanInstallPromptOpen(true);
+            else {
+              setActiveSidebarTab("kanban");
+              setSidebarOpen(true);
+            }
           }}
           taskBoardAgents={state.agents}
           taskBoardCardsByStatus={taskBoard.cardsByStatus}
@@ -4710,6 +4903,7 @@ export function OfficeScreen({
             taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
           }
           taskBoardCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+          taskBoardWriteCapabilities={taskBoard.writeCapabilities}
           onTaskBoardCreateCard={() => {
             taskBoard.createManualCard();
           }}
@@ -4743,7 +4937,7 @@ export function OfficeScreen({
             />
           )
         ) : null}
-        {kanbanInstallPromptOpen ? (
+        {kanbanInstallPromptOpen && canInstallSkills ? (
           <KanbanDisabledPanel
             onClose={() => {
               if (kanbanInstallProgress.active) {
@@ -4812,6 +5006,34 @@ export function OfficeScreen({
             errorMessage={kanbanInstallProgress.error}
           />
         ) : null}
+        {officeRenderMode === "2d" && pixelKanbanOpen ? (
+          <KanbanImmersiveScreen
+            agents={state.agents}
+            project={activeProject.project}
+            cardsByStatus={taskBoard.cardsByStatus}
+            selectedCard={taskBoard.selectedCard}
+            loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}
+            activeRuns={taskBoard.activeRuns}
+            cronJobs={taskBoard.cronJobs}
+            cronLoading={taskBoard.cronLoading}
+            cronError={
+              taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
+            }
+            taskCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+            onCreateCard={() => void taskBoard.createManualCard()}
+            writeCapabilities={taskBoard.writeCapabilities}
+            onMoveCard={taskBoard.moveCard}
+            onSelectCard={taskBoard.selectCard}
+            onUpdateCard={taskBoard.updateCard}
+            onDeleteCard={taskBoard.removeCard}
+            onRefreshCronJobs={() => {
+              void taskBoard.refreshSharedTasks();
+              void taskBoard.refreshRemoteTasks();
+              void taskBoard.refreshCronJobs();
+            }}
+            onClose={closePixelKanban}
+          />
+        ) : null}
       </section>
 
       {showEmptyFleetBanner ? (
@@ -4828,18 +5050,16 @@ export function OfficeScreen({
                 <button
                   type="button"
                   className="ui-btn-secondary px-3 py-2 text-xs font-semibold tracking-[0.05em] text-foreground"
-                  onClick={() => {
-                    handleOpenCreateAgentWizard();
-                  }}
+                  disabled={!canCreateAgent}
+                  onClick={handleOpenCreateAgentWizard}
                 >
                   Add Agent
                 </button>
                 <button
                   type="button"
                   className="ui-btn-secondary px-3 py-2 text-xs font-semibold tracking-[0.05em] text-foreground"
-                  onClick={() => {
-                    handleOpenCompanyBuilder();
-                  }}
+                  disabled={!canCreateAgent}
+                  onClick={handleOpenCompanyBuilder}
                 >
                   Build Company
                 </button>
@@ -4869,16 +5089,128 @@ export function OfficeScreen({
         </div>
       ) : null}
 
-      {!debugEnabled ? (
+      {!debugEnabled && !mobileChatOpen ? (
         <HQSidebar
           open={sidebarOpen}
           activeTab={activeSidebarTab}
           inboxCount={unseenInboxCount}
+          operationsPanels={{
+            stations: {
+              label: "Stations",
+              content: (
+                <StationsPanel
+                  onOpen={openOfficeStation}
+                  is3d={officeRenderMode === "3d"}
+                  error={stationError}
+                  audio={roomAudio.preference}
+                  onAudioChange={roomAudio.update}
+                />
+              ),
+            },
+            organization: {
+              label: "Organization",
+              content: organizationReady ? (
+                <OrganizationPanel
+                  key={officeOrganization.key ?? undefined}
+                  organization={officeOrganization.organization}
+                  agents={officeRoster}
+                  deskAgentIds={visibleLocalDeskAgentIds}
+                  desks={availableDeskInventory}
+                  deskAssignments={deskAssignmentByDeskUid}
+                  onSaveOrganization={officeOrganization.save}
+                  onSaveDeskAssignments={saveDeskAllocation}
+                />
+              ) : (
+                <div className="space-y-2 p-4 text-sm text-slate-300">
+                  <p>{officeOrganization.error ?? (officeOrganization.loading ? "Loading organization…" : "Connect to a gateway to view its organization.")}</p>
+                  {officeOrganization.error && <button type="button" className="ui-btn-secondary px-2 py-1"
+                    onClick={officeOrganization.reload}>Retry</button>}
+                </div>
+              ),
+            },
+            ...(hr.enabled ? { hr: {
+              label: "HR Office",
+              content: (
+                <HrOffice manager={hrManager} managerDesk={hrManagerDeskIndex < 0 ? undefined : hrManagerDeskIndex + 1}
+                  onOpenManager={hrManagerPresent ? () => handleOpenAgentChat(HR_MANAGER_ID) : undefined}
+                  onOpenOrganization={() => setActiveSidebarTab("organization")}
+                  organization={hrOrganization}>
+                  <HrPanel hr={hr} organization={organizationReady ? officeOrganization.organization : undefined} />
+                </HrOffice>
+              ),
+            } } : {}),
+            team: {
+              label: "Team runs",
+              content: (
+                <>
+                  {officeOrganization.key && officeOrganization.organization.departments.length > 0 && (
+                    <label className="grid gap-1 px-3 pt-3 text-xs text-slate-300">
+                      Department for team runs
+                      <select className="rounded border border-white/15 bg-[#0b1119] px-2 py-1.5 text-sm text-slate-100"
+                        value={departmentId} onChange={(event) => {
+                          const key = officeOrganization.key;
+                          if (key) setTeamDepartment({ key, id: event.target.value });
+                        }}>
+                        <option value="">All departments</option>
+                        {officeOrganization.organization.departments.map((department) =>
+                          <option key={department.id} value={department.id}>{department.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={officeRoster} eligibleAgentIds={departmentTeamIds} />
+                </>
+              ),
+            },
+            projects: {
+              label: "Projects",
+              content: (
+                <ProjectsPanel
+                  key={`${activeProject.key}:${activeProject.ready}`}
+                  preference={activeProject}
+                  tasks={taskBoard.visibleCards}
+                  tasksLoading={taskBoard.loading || taskBoard.sharedTasksLoading}
+                  tasksError={taskBoard.sharedTasksError}
+                  onOpenTask={(cardId) => {
+                    taskBoard.selectCard(cardId);
+                    setActiveSidebarTab("kanban");
+                  }}
+                />
+              ),
+            },
+            decisions: {
+              label: "Decisions",
+              count: decisionQueue.length,
+              content: (
+                <DecisionsPanel
+                  key={gatewayUrl}
+                  approvals={decisionQueue}
+                  agents={state.agents}
+                  status={status}
+                  approvalsSupported={runtimeSupportsApprovals}
+                  hiddenProfileIds={hiddenProfileIds}
+                  onResolve={officeApprovals.resolve}
+                  onProfileVisibilityChange={setProfileVisible}
+                />
+              ),
+            },
+            health: {
+              label: "Health",
+              content: (
+                <ProfileHealthPanel
+                  client={client}
+                  status={status}
+                  gatewayUrl={gatewayUrl}
+                  gatewayFileReads={advertisedMethods?.includes("agents.files.get") ?? false}
+                  agents={state.agents}
+                />
+              ),
+            },
+          }}
           onToggle={() => setSidebarOpen((prev) => !prev)}
           onTabChange={setActiveSidebarTab}
           onOpenMarketplace={() => setMarketplaceOpen(true)}
-          onAddAgent={handleOpenCreateAgentWizard}
-          onOpenCompanyBuilder={handleOpenCompanyBuilder}
+          onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
+          onOpenCompanyBuilder={canCreateAgent ? handleOpenCompanyBuilder : undefined}
           inboxPanel={
             <InboxPanel
               agents={state.agents}
@@ -4901,8 +5233,10 @@ export function OfficeScreen({
           kanbanPanel={
             <TaskBoardPanel
               agents={state.agents}
+              project={activeProject.project}
               cardsByStatus={taskBoard.cardsByStatus}
               selectedCard={taskBoard.selectedCard}
+              loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}
               activeRuns={taskBoard.activeRuns}
               cronJobs={taskBoard.cronJobs}
               cronLoading={taskBoard.cronLoading}
@@ -4910,8 +5244,9 @@ export function OfficeScreen({
                 taskBoard.sharedTasksError ?? taskBoard.gatewayTasksError ?? taskBoard.cronError
               }
               taskCaptureDebug={showHermesConsole ? taskBoard.taskCaptureDebug : undefined}
+              writeCapabilities={taskBoard.writeCapabilities}
               onCreateCard={() => {
-                taskBoard.createManualCard();
+                void taskBoard.createManualCard();
                 setActiveSidebarTab("kanban");
               }}
               onMoveCard={taskBoard.moveCard}
@@ -4932,6 +5267,7 @@ export function OfficeScreen({
               cronEnabled={runtimeSupportsCron}
               agents={state.agents}
               standup={standupController}
+              standupHandoff={standupHandoff}
             />
           }
           analyticsPanel={
@@ -4979,7 +5315,10 @@ export function OfficeScreen({
           onConnect={() => {
             void connect();
           }}
-          onComplete={handleCompleteOnboarding}
+          onComplete={() => void handleCompleteOnboarding()}
+          completing={onboardingSaving}
+          completionError={onboardingSaveError}
+          onReturnToOffice={handleCloseOnboarding}
           onOpenCompanyBuilder={handleOpenCompanyBuilder}
           initialStep={companyCreatedSignal > 0 ? "complete" : "welcome"}
           initialCompletedSteps={
@@ -5207,20 +5546,46 @@ export function OfficeScreen({
       ) : null}
 
       <div
-        className={`fixed bottom-3 z-30 flex flex-col items-end gap-2 ${sidebarOpen ? "right-84" : "right-3"} ${
-          debugEnabled ? "hidden" : ""
-        }`}
+        ref={chatViewportRef}
+        data-testid="office-chat-viewport"
+        className={`z-30 flex flex-col ${mobileChatOpen
+          ? "mobile-chat-viewport bg-[#0e0a04]"
+          : "fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] items-end gap-2"
+        } ${debugEnabled ? "hidden" : ""}`}
+        style={mobileChatOpen ? undefined : {
+          right: "var(--office-chat-right)",
+          "--office-chat-right": sidebarOpen && !mobileChat
+            ? activeSidebarTab === "kanban" ? "min(77rem, calc(100vw - 29rem))"
+              : activeSidebarTab === "hr" && hr.enabled ? "min(45rem, calc(100vw - 29rem))" : "28rem"
+            : "0.75rem",
+        } as CSSProperties}
       >
         {chatOpen && (
           <div
-            className="flex overflow-hidden rounded border border-white/10 bg-[#0e0a04] shadow-2xl"
-            style={{
-              width: chatRosterCollapsed
-                ? "min(680px, calc(100vw - 1.5rem))"
-                : "min(780px, calc(100vw - 1.5rem))",
+            className={`flex overflow-hidden bg-[#0e0a04] ${mobileChatOpen ? "min-h-0 flex-1 flex-col" : "rounded border border-white/10 shadow-2xl"}`}
+            style={mobileChatOpen ? undefined : {
+              width: `min(${chatRosterCollapsed ? "680px" : "780px"}, calc(100vw - var(--office-chat-right) - 0.75rem))`,
               height: "min(560px, calc(100vh - 5.5rem))",
             }}
           >
+            {mobileChatOpen ? (
+              <div className="flex shrink-0 items-center gap-2 border-b border-white/15 px-3 py-1.5">
+                <select
+                  aria-label="Chat agent"
+                  className="min-h-11 min-w-0 flex-1 rounded border border-white/15 bg-slate-950 px-2 text-base text-white"
+                  value={selectedChatAgentId ?? ""}
+                  onChange={(event) => handleOpenAgentChat(event.target.value)}
+                >
+                  {!selectedChatAgentId && <option value="" disabled>Select an agent</option>}
+                  {chatRosterEntries.map((agent) => (
+                    <option key={agent.id} value={agent.id}>{agent.name}{agent.kind === "remote" ? " · Remote" : ""}</option>
+                  ))}
+                </select>
+                <button type="button" className="min-h-11 shrink-0 rounded border border-white/15 px-3 text-sm text-white" onClick={closeChat}>
+                  Close chat
+                </button>
+              </div>
+            ) : (
             <div
               className={`flex shrink-0 flex-col border-r border-white/10 transition-[width] ${
                 chatRosterCollapsed ? "w-12" : "w-52"
@@ -5302,6 +5667,11 @@ export function OfficeScreen({
                         <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
                           {agent.name}
                         </span>
+                        {agent.liveSubagentCount ? (
+                          <span className="shrink-0 font-mono text-[9px] text-emerald-300">
+                            {agent.liveSubagentCount} {agent.liveSubagentCount === 1 ? "subagent" : "subagents"}
+                          </span>
+                        ) : null}
                         {agent.kind === "remote" ? (
                           <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300/60">
                             Remote
@@ -5316,14 +5686,24 @@ export function OfficeScreen({
                 )}
               </div>
             </div>
+            )}
 
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {focusedChatAgent ? (
                 <AgentChatPanel
-                  agent={focusedChatAgent}
+                  liveSubagentCount={liveSubagentCounts.get(focusedChatAgent.sessionKey)}
+                  key={gatewayUrl}
+                  agent={focusedChatAgent.draftScope === undefined || focusedChatAgent.draftScope === gatewayUrl
+                    ? focusedChatAgent : { ...focusedChatAgent, draft: "" }}
                   isSelected={false}
                   canSend={status === "connected"}
                   models={gatewayModels}
+                  canChangeModel={activeAdapterType !== "hermes-agent" ||
+                    client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                  canChangeThinking={activeAdapterType !== "hermes-agent" && client.getLastHello()?.adapterType !== "hermes"}
+                  pendingExecApprovals={(officeApprovals.pending.approvalsByAgentId[focusedChatAgent.agentId] ?? [])
+                    .filter((approval) => !approval.sessionKey || isSameSessionKey(approval.sessionKey, focusedChatAgent.sessionKey))}
+                  onResolveExecApproval={officeApprovals.resolve}
                   stopBusy={
                     chatController.stopBusyAgentId === focusedChatAgent.agentId
                   }
@@ -5334,13 +5714,16 @@ export function OfficeScreen({
                   onNewSession={() =>
                     chatController.handleNewSession(focusedChatAgent.agentId)
                   }
-                  onModelChange={(value) =>
-                    dispatch({
-                      type: "updateAgent",
-                      agentId: focusedChatAgent.agentId,
-                      patch: { model: value ?? undefined },
-                    })
-                  }
+                  onModelChange={(value) => {
+                    const { agentId, sessionKey, sessionEpoch } = focusedChatAgent;
+                    void applySessionSettingMutation({
+                      agents: stateRef.current.agents,
+                      client: provider, dispatch, agentId, sessionKey, field: "model", value,
+                      requireModelConfirmation: activeAdapterType === "hermes-agent",
+                      isCurrentSession: () => stateRef.current.agents.some((agent) =>
+                        agent.agentId === agentId && agent.sessionKey === sessionKey && agent.sessionEpoch === sessionEpoch),
+                    });
+                  }}
                   onThinkingChange={(value) =>
                     dispatch({
                       type: "updateAgent",
@@ -5440,10 +5823,10 @@ export function OfficeScreen({
           </div>
         )}
 
-        <button
+        {(!mobileChat || (!chatOpen && !sidebarOpen)) && <button
           type="button"
-          onClick={() => setChatOpen((prev) => !prev)}
-          className="flex items-center gap-1.5 rounded border border-amber-700/50 bg-[#0e0a04]/90 px-3 py-1.5 font-mono text-[11px] font-medium tracking-wider text-amber-500/80 shadow-lg backdrop-blur transition-colors hover:border-amber-600/70 hover:text-amber-400"
+          onClick={() => chatOpen ? closeChat() : setChatOpen(true)}
+          className={`flex items-center gap-1.5 rounded border border-amber-700/50 bg-[#0e0a04]/90 px-3 py-1.5 font-mono text-[11px] font-medium tracking-wider text-amber-500/80 shadow-lg backdrop-blur transition-colors hover:border-amber-600/70 hover:text-amber-400 ${mobileChat ? "min-h-11" : ""}`}
         >
           {chatOpen ? (
             <>
@@ -5461,7 +5844,7 @@ export function OfficeScreen({
               ) : null}
             </>
           )}
-        </button>
+        </button>}
       </div>
 
       {mainVoiceState !== "idle" || mainVoiceError ? (
@@ -5573,9 +5956,7 @@ export function OfficeScreen({
               return false;
             }
           }}
-          onDelete={async (agentId) => {
-            await handleDeleteAgent(agentId);
-          }}
+          onDelete={canDeleteAgent ? handleDeleteAgent : undefined}
           onNavigateAgent={(agentId, section) => {
             openAgentEditor(agentId, section);
           }}

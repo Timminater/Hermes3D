@@ -1,11 +1,21 @@
-export type AgentAvatarHairStyle = "short" | "parted" | "spiky" | "bun";
+export type AgentAvatarHairStyle = "short" | "parted" | "spiky" | "bun" | "bob" | "long";
 export type AgentAvatarTopStyle = "tee" | "hoodie" | "jacket";
-export type AgentAvatarBottomStyle = "pants" | "shorts" | "cuffed";
+export type AgentAvatarBottomStyle = "pants" | "shorts" | "cuffed" | "skirt";
 export type AgentAvatarHatStyle = "none" | "cap" | "beanie";
+
+export const AGENT_AVATAR_MODELS = {
+  orbital: {
+    label: "Orbital robot",
+    url: "/office-assets/models/avatars/orbital.glb",
+  },
+} as const;
+
+export type AgentAvatarModelId = keyof typeof AGENT_AVATAR_MODELS;
 
 export type AgentAvatarProfile = {
   version: 1;
   seed: string;
+  model?: AgentAvatarModelId;
   body: {
     skinTone: string;
   };
@@ -48,11 +58,17 @@ export const AGENT_AVATAR_SKIN_TONE_OPTIONS: ColorOption[] = [
   { id: "rich", label: "Rich", color: "#5d3a24" },
 ];
 
-export const AGENT_AVATAR_HAIR_STYLE_OPTIONS: EnumOption<AgentAvatarHairStyle>[] = [
+const SEEDED_HAIR_STYLE_OPTIONS: EnumOption<AgentAvatarHairStyle>[] = [
   { id: "short", label: "Short" },
   { id: "parted", label: "Parted" },
   { id: "spiky", label: "Spiky" },
   { id: "bun", label: "Bun" },
+];
+
+export const AGENT_AVATAR_HAIR_STYLE_OPTIONS: EnumOption<AgentAvatarHairStyle>[] = [
+  ...SEEDED_HAIR_STYLE_OPTIONS,
+  { id: "bob", label: "Bob" },
+  { id: "long", label: "Long" },
 ];
 
 export const AGENT_AVATAR_HAIR_COLOR_OPTIONS: ColorOption[] = [
@@ -72,10 +88,15 @@ export const AGENT_AVATAR_TOP_STYLE_OPTIONS: EnumOption<AgentAvatarTopStyle>[] =
   { id: "jacket", label: "Jacket" },
 ];
 
-export const AGENT_AVATAR_BOTTOM_STYLE_OPTIONS: EnumOption<AgentAvatarBottomStyle>[] = [
+const SEEDED_BOTTOM_STYLE_OPTIONS: EnumOption<AgentAvatarBottomStyle>[] = [
   { id: "pants", label: "Pants" },
   { id: "shorts", label: "Shorts" },
   { id: "cuffed", label: "Cuffed" },
+];
+
+export const AGENT_AVATAR_BOTTOM_STYLE_OPTIONS: EnumOption<AgentAvatarBottomStyle>[] = [
+  ...SEEDED_BOTTOM_STYLE_OPTIONS,
+  { id: "skirt", label: "Skirt" },
 ];
 
 export const AGENT_AVATAR_HAT_STYLE_OPTIONS: EnumOption<AgentAvatarHatStyle>[] = [
@@ -103,6 +124,49 @@ export const AGENT_AVATAR_SHOE_COLOR_OPTIONS: ColorOption[] = [
 ];
 
 const AGENT_AVATAR_VERSION = 1 as const;
+
+export const AGENT_AVATAR_FEMALE_PRESETS = [
+  {
+    label: "Long hair and skirt",
+    hair: { style: "long", color: "#3e2723" },
+    clothing: {
+      topStyle: "tee",
+      topColor: "#8b5cf6",
+      bottomStyle: "skirt",
+      bottomColor: "#2d3748",
+      shoesColor: "#1a1a1a",
+    },
+  },
+  {
+    label: "Bob and jacket",
+    hair: { style: "bob", color: "#7b341e" },
+    clothing: {
+      topStyle: "jacket",
+      topColor: "#7090ff",
+      bottomStyle: "cuffed",
+      bottomColor: "#64748b",
+      shoesColor: "#e5e7eb",
+    },
+  },
+] as const satisfies readonly {
+  label: string;
+  hair: AgentAvatarProfile["hair"];
+  clothing: AgentAvatarProfile["clothing"];
+}[];
+
+const isAgentAvatarModelId = (model: unknown): model is AgentAvatarModelId =>
+  typeof model === "string" && Object.hasOwn(AGENT_AVATAR_MODELS, model);
+
+export const getAgentAvatarModel = (model: unknown) =>
+  isAgentAvatarModelId(model) ? AGENT_AVATAR_MODELS[model] : undefined;
+
+export const setAgentAvatarModel = (
+  profile: AgentAvatarProfile,
+  model?: unknown,
+): AgentAvatarProfile => {
+  const { model: _previousModel, ...appearance } = profile;
+  return isAgentAvatarModelId(model) ? { ...appearance, model } : appearance;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -143,11 +207,11 @@ export const createAgentAvatarProfileFromSeed = (seed: string): AgentAvatarProfi
   const normalizedSeed = seed.trim() || "agent";
   const hash = hashSeed(normalizedSeed);
   const skinTone = pick(AGENT_AVATAR_SKIN_TONE_OPTIONS, hash).color;
-  const hairStyle = pick(AGENT_AVATAR_HAIR_STYLE_OPTIONS, hash >>> 3).id;
+  const hairStyle = pick(SEEDED_HAIR_STYLE_OPTIONS, hash >>> 3).id;
   const hairColor = pick(AGENT_AVATAR_HAIR_COLOR_OPTIONS, hash >>> 5).color;
   const topStyle = pick(AGENT_AVATAR_TOP_STYLE_OPTIONS, hash >>> 7).id;
   const topColor = pick(AGENT_AVATAR_CLOTHING_COLOR_OPTIONS, hash >>> 9).color;
-  const bottomStyle = pick(AGENT_AVATAR_BOTTOM_STYLE_OPTIONS, hash >>> 11).id;
+  const bottomStyle = pick(SEEDED_BOTTOM_STYLE_OPTIONS, hash >>> 11).id;
   const bottomColor = pick(AGENT_AVATAR_CLOTHING_COLOR_OPTIONS, hash >>> 13).color;
   const shoesColor = pick(AGENT_AVATAR_SHOE_COLOR_OPTIONS, hash >>> 15).color;
   const hatStyle = pick(AGENT_AVATAR_HAT_STYLE_OPTIONS, hash >>> 17).id;
@@ -203,6 +267,7 @@ export const normalizeAgentAvatarProfile = (
   return {
     version: AGENT_AVATAR_VERSION,
     seed: normalizedSeed,
+    ...(isAgentAvatarModelId(value.model) ? { model: value.model } : {}),
     body: {
       skinTone: resolveColor(
         body.skinTone,

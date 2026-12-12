@@ -17,7 +17,7 @@ import { deriveHydrateAgentFleetResult } from "@/features/agents/operations/agen
 
 type GatewayClientLike = {
   call: (method: string, params: unknown) => Promise<unknown>;
-  getLastHello?: () => { snapshot?: unknown } | null;
+  getLastHello?: () => { snapshot?: unknown; adapterType?: string; features?: { methods?: string[] } } | null;
 };
 
 type AgentsListResult = {
@@ -27,6 +27,8 @@ type AgentsListResult = {
   agents: Array<{
     id: string;
     name?: string;
+    model?: string;
+    modelProvider?: string;
     identity?: {
       name?: string;
       theme?: string;
@@ -77,7 +79,7 @@ const parseIdentityNameFromContent = (content: string): string | null => {
   return null;
 };
 
-const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsListResult | null => {
+export const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsListResult | null => {
   if (!isRecord(snapshot)) return null;
   const health = isRecord(snapshot.health) ? snapshot.health : null;
   const sessionDefaults = isRecord(snapshot.sessionDefaults) ? snapshot.sessionDefaults : null;
@@ -113,6 +115,59 @@ const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsListResult
     agents,
   };
 };
+
+async function readAgentsList(client: GatewayClientLike, helloSnapshot: unknown): Promise<AgentsListResult> {
+  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(helloSnapshot);
+  let agentsResult: AgentsListResult;
+  try {
+    agentsResult = (await client.call("agents.list", {})) as AgentsListResult;
+  } catch (err) {
+    if (helloSnapshotFallback) {
+      agentsResult = helloSnapshotFallback;
+    } else {
+      throw err;
+    }
+  }
+  if (!Array.isArray(agentsResult?.agents)) {
+    if (helloSnapshotFallback) return helloSnapshotFallback;
+    throw new Error("Gateway returned an invalid agent list.");
+  }
+  return agentsResult.agents.length === 0 && helloSnapshotFallback ? helloSnapshotFallback : agentsResult;
+}
+
+/** A display-only roster uses agent metadata without opening runtime sessions. */
+export async function loadReadOnlyAgentRoster({
+  client,
+  gatewayUrl,
+  loadStudioSettings,
+}: {
+  client: GatewayClientLike;
+  gatewayUrl: string;
+  loadStudioSettings: () => Promise<StudioSettings | StudioSettingsPublic | null>;
+}): Promise<AgentStoreSeed[]> {
+  const [roster, settings] = await Promise.all([
+    readAgentsList(client, client.getLastHello?.()?.snapshot),
+    gatewayUrl.trim() ? loadStudioSettings().catch(() => null) : Promise.resolve(null),
+  ]);
+  const agentsResult = {
+    ...roster,
+    agents: roster.agents.flatMap((agent) => {
+      if (!isTemporarySkillAgentName(agent.name ?? agent.identity?.name)) return [agent];
+      const identityName = agent.identity?.name?.trim();
+      return identityName && !isTemporarySkillAgentName(identityName) ? [{ ...agent, name: identityName }] : [];
+    }),
+  };
+  return deriveHydrateAgentFleetResult({
+    gatewayUrl,
+    settings,
+    agentsResult,
+    configSnapshot: null,
+    execApprovalsSnapshot: null,
+    mainSessionByAgentId: new Map(),
+    statusSummary: null,
+    previewResult: null,
+  }).seeds;
+}
 
 export type HydrateAgentFleetResult = {
   seeds: AgentStoreSeed[];
@@ -157,36 +212,22 @@ export async function hydrateAgentFleetFromGateway(params: {
     }
   }
 
+  const hello = params.client.getLastHello?.();
   let execApprovalsSnapshot: ExecApprovalsSnapshot | null = null;
-  try {
-    execApprovalsSnapshot = (await params.client.call(
-      "exec.approvals.get",
-      {}
-    )) as ExecApprovalsSnapshot;
-  } catch (err) {
-    if (!params.isDisconnectLikeError(err)) {
-      logError("Failed to load exec approvals while loading agents.", err);
+  if (hello?.adapterType !== "hermes" || hello.features?.methods?.includes("exec.approvals.get")) {
+    try {
+      execApprovalsSnapshot = (await params.client.call(
+        "exec.approvals.get",
+        {}
+      )) as ExecApprovalsSnapshot;
+    } catch (err) {
+      if (!params.isDisconnectLikeError(err)) {
+        logError("Failed to load exec approvals while loading agents.", err);
+      }
     }
   }
 
-  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(
-    params.client.getLastHello?.()?.snapshot
-  );
-  let agentsResult: AgentsListResult;
-  try {
-    agentsResult = (await params.client.call("agents.list", {})) as AgentsListResult;
-  } catch (err) {
-    if (helloSnapshotFallback) {
-      agentsResult = helloSnapshotFallback;
-    } else {
-      throw err;
-    }
-  }
-  if (!Array.isArray(agentsResult?.agents) || agentsResult.agents.length === 0) {
-    if (helloSnapshotFallback) {
-      agentsResult = helloSnapshotFallback;
-    }
-  }
+  let agentsResult = await readAgentsList(params.client, hello?.snapshot);
   agentsResult = {
     ...agentsResult,
     agents: await Promise.all(

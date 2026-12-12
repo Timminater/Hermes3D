@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { hydrateAgentFleetFromGateway } from "@/features/agents/operations/agentFleetHydration";
+import { hydrateAgentFleetFromGateway, loadReadOnlyAgentRoster } from "@/features/agents/operations/agentFleetHydration";
 import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
 import { defaultStudioSettings, type StudioSettings } from "@/lib/studio/settings";
 
@@ -254,4 +254,27 @@ describe("hydrateAgentFleetFromGateway", () => {
     );
   });
 
+});
+
+
+describe("loadReadOnlyAgentRoster", () => {
+  it("keeps saved appearance and session routing without probing a stored Studio main session", async () => {
+    const gatewayUrl = "ws://localhost:18789";
+    const avatar = createDefaultAgentAvatarProfile("display-avatar");
+    const storedMainSession = { key: "agent:main:main", displayName: "Studio main", updatedAt: 12345 };
+    const call = vi.fn(async (method: string) => {
+      if (method === "agents.list") {
+        return { defaultId: "main", mainKey: "main", agents: [{ id: "main", name: "Coordinator" }] };
+      }
+      if (method === "sessions.list") return { sessions: [storedMainSession] };
+      throw new Error(`Unexpected read-only RPC: ${method}`);
+    });
+    const seeds = await loadReadOnlyAgentRoster({
+      client: { call },
+      gatewayUrl,
+      loadStudioSettings: async () => ({ ...defaultStudioSettings(), avatars: { [gatewayUrl]: { main: avatar } } }),
+    });
+    expect(call.mock.calls).toEqual([["agents.list", {}]]);
+    expect(seeds).toMatchObject([{ agentId: "main", name: "Coordinator", sessionKey: storedMainSession.key, avatarProfile: avatar }]);
+  });
 });

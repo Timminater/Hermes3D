@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AgentChatPanel } from "@/features/agents/components/AgentChatPanel";
+import { useMobileChatMode, useMobileChatViewport } from "@/hooks/useMobileChatViewport";
 import { AgentAvatarCreatorModal } from "@/features/agents/components/AgentAvatarCreatorModal";
 import { AgentCreateModal } from "@/features/agents/components/AgentCreateModal";
 import {
@@ -180,26 +181,21 @@ const AgentsPageScreen = () => {
     setSelectedAdapterType,
     supportsCapability,
   } = useRuntimeConnection(settingsCoordinator);
+  const hrManagesPersonnel = status === "connected" && activeAdapterType === "hermes" &&
+    client.getLastHello()?.features?.methods?.includes("hr.action");
   const runtimeSupportsConfig = supportsCapability("config");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsCron = supportsCapability("cron");
-  const {
-    loaded: voiceRepliesLoaded,
-    preference: voiceRepliesPreference,
-    enabled: voiceRepliesEnabled,
-    speed: voiceRepliesSpeed,
-  } = useStudioVoiceRepliesPreference({
-    gatewayUrl,
-    settingsCoordinator,
-  });
+  const voice = useStudioVoiceRepliesPreference({ gatewayUrl, settingsCoordinator });
   const {
     enqueue: enqueueVoiceReply,
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
-    enabled: voiceRepliesEnabled,
-    provider: voiceRepliesPreference.provider,
-    voiceId: voiceRepliesPreference.voiceId,
-    speed: voiceRepliesSpeed,
+    enabled: voice.loaded && voice.preference.enabled,
+    isSpeechAllowed: voice.isSpeechAllowed,
+    provider: voice.preference.provider,
+    voiceId: voice.voiceId,
+    speed: voice.preference.speed,
   });
 
   const { state, dispatch, hydrateAgents, setError, setLoading } = useAgentStore();
@@ -219,6 +215,9 @@ const AgentsPageScreen = () => {
   const [createAgentModalOpen, setCreateAgentModalOpen] = useState(false);
   const [createAgentModalError, setCreateAgentModalError] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("chat");
+  const mobileChat = useMobileChatMode();
+  const mobileChatIsVisible = mobileChat && mobilePane === "chat" && !settingsRouteActive;
+  const chatViewportRef = useMobileChatViewport(mobileChatIsVisible);
   const [inspectSidebar, setInspectSidebar] = useState<InspectSidebarState>(null);
   const [avatarCreatorAgentId, setAvatarCreatorAgentId] = useState<string | null>(null);
   const [systemInitialSkillKey, setSystemInitialSkillKey] = useState<string | null>(null);
@@ -500,7 +499,9 @@ const AgentsPageScreen = () => {
   const { refreshGatewayConfigSnapshot } = useGatewayConfigSyncController({
     client,
     status,
-    enabled: runtimeSupportsConfig && runtimeSupportsModels,
+    enabled: runtimeSupportsModels,
+    loadConfig: runtimeSupportsConfig && activeAdapterType !== "hermes-agent",
+    modelAgentId: activeAdapterType === "hermes-agent" ? (inspectSidebarAgentId ?? focusedAgentId) : null,
     settingsRouteActive,
     inspectSidebarAgentId,
     gatewayConfigSnapshot,
@@ -770,6 +771,9 @@ const AgentsPageScreen = () => {
     queueLivePatch,
     clearPendingLivePatch,
   } = useChatInteractionController({
+    draftScope: gatewayUrl,
+    draftDebounceMs: mobileChat ? 0 : undefined,
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     client: provider,
     status,
     agents,
@@ -794,12 +798,7 @@ const AgentsPageScreen = () => {
     },
   });
   useFinalizedAssistantReplyListener(state.agents, ({ text }) => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) return;
-    enqueueVoiceReply({
-      text,
-      provider: voiceRepliesPreference.provider,
-      voiceId: voiceRepliesPreference.voiceId,
-    });
+    enqueueVoiceReply(text);
   });
   const handleChatSend = useCallback(
     async (agentId: string, sessionKey: string, message: string, attachments?: import("@/lib/runtime/types").RuntimeAttachment[]) => {
@@ -1047,9 +1046,12 @@ const AgentsPageScreen = () => {
         sessionKey,
         field,
         value,
+        requireModelConfirmation: activeAdapterType === "hermes-agent",
+        isCurrentSession: () => stateRef.current.agents.some((agent) =>
+          agent.agentId === agentId && agent.sessionKey === sessionKey),
       });
     },
-    [client, dispatch]
+    [activeAdapterType, client, dispatch]
   );
 
   const handleModelChange = useCallback(
@@ -1404,7 +1406,10 @@ const AgentsPageScreen = () => {
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-background">
+    <div
+      ref={chatViewportRef}
+      className={`${mobileChatIsVisible ? "mobile-chat-viewport" : "relative h-full"} w-full overflow-hidden bg-background`}
+    >
       {state.loading ? (
         <div className="pointer-events-none fixed bottom-4 left-0 right-0 z-50 flex justify-center px-3">
           <div className="glass-panel ui-card px-6 py-3 font-mono text-[11px] tracking-[0.08em] text-muted-foreground">
@@ -1413,10 +1418,9 @@ const AgentsPageScreen = () => {
         </div>
       ) : null}
       <div className="relative z-10 flex h-full flex-col">
-        <HeaderBar
-          status={status}
-          onConnectionSettings={() => setShowConnectionPanel(true)}
-        />
+        <div className="mobile-chat-secondary">
+          <HeaderBar status={status} onConnectionSettings={() => setShowConnectionPanel(true)} />
+        </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3 md:px-5 md:pb-5 md:pt-3">
           {connectionPanelVisible ? (
             <div className="pointer-events-none fixed inset-x-0 top-12 z-[140] flex justify-center px-3 sm:px-4 md:px-5">
@@ -1555,7 +1559,7 @@ const AgentsPageScreen = () => {
                             onDelete={() =>
                               settingsMutationController.handleDeleteAgent(inspectSidebarAgent.agentId)
                             }
-                            canDelete={inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
+                            canDelete={!hrManagesPersonnel && inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
                             onToolCallingToggle={(enabled) =>
                               handleToolCallingToggle(inspectSidebarAgent.agentId, enabled)
                             }
@@ -1646,7 +1650,7 @@ const AgentsPageScreen = () => {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
-              <div className="glass-panel ui-panel p-2 xl:hidden" data-testid="mobile-pane-toggle">
+              <div className="mobile-chat-secondary glass-panel ui-panel p-2 xl:hidden" data-testid="mobile-pane-toggle">
                 <div className="ui-segment grid-cols-2">
                   <button
                     type="button"
@@ -1677,7 +1681,7 @@ const AgentsPageScreen = () => {
                   onCreateAgent={() => {
                     handleOpenCreateAgentModal();
                   }}
-                  createDisabled={status !== "connected" || createAgentBusy || state.loading}
+                  createDisabled={status !== "connected" || hrManagesPersonnel || createAgentBusy || state.loading}
                   createBusy={createAgentBusy}
                   onSelectAgent={handleFleetSelectAgent}
                 />
@@ -1690,10 +1694,15 @@ const AgentsPageScreen = () => {
                   <div className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1">
                       <AgentChatPanel
-                        agent={focusedAgent}
+                        key={gatewayUrl}
+                        agent={focusedAgent.draftScope === undefined || focusedAgent.draftScope === gatewayUrl
+                          ? focusedAgent : { ...focusedAgent, draft: "" }}
                         isSelected={false}
                         canSend={status === "connected"}
                         models={gatewayModels}
+                        canChangeModel={activeAdapterType !== "hermes-agent" ||
+                          client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                        canChangeThinking={activeAdapterType !== "hermes-agent" && client.getLastHello()?.adapterType !== "hermes"}
                         stopBusy={stopBusyAgentId === focusedAgent.agentId}
                         stopDisabledReason={focusedAgentStopDisabledReason}
                         onLoadMoreHistory={() => loadMoreAgentHistory(focusedAgent.agentId)}

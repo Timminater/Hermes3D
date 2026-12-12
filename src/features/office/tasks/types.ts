@@ -36,6 +36,8 @@ export type TaskBoardSource = (typeof TASK_BOARD_SOURCES)[number];
 export type TaskBoardCard = {
   id: string;
   title: string;
+  /** Repository associated with a Studio-owned task. Old cards may have no project. */
+  project?: string | null;
   description: string;
   status: TaskBoardStatus;
   source: TaskBoardSource;
@@ -127,3 +129,15 @@ export const normalizeTaskBoardStatus = (
 export const isTaskBoardSource = (value: unknown): value is TaskBoardSource =>
   typeof value === "string" &&
   (TASK_BOARD_SOURCES as readonly string[]).includes(value);
+
+export type UpdateTaskBoardCard = (
+  cardId: string,
+  patch: Partial<TaskBoardCard>,
+  textAction?: "draft" | "save",
+) => void;
+
+export type TaskBoardWriteCapabilities = {
+  create: boolean;
+  updateNative: boolean;
+  deleteNative: boolean;
+};

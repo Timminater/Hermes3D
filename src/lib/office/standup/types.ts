@@ -56,6 +56,8 @@ export type StandupSummaryCard = {
 
 export type StandupMeeting = {
   id: string;
+  /** Digest of the configured gateway URL that supplied the stand-up roster. */
+  handoffGatewayKey?: string;
   trigger: StandupTriggerKind;
   phase: StandupPhase;
   scheduledFor: string | null;

@@ -5,8 +5,9 @@
 // settings modal, and agent context menu.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Boxes, Settings2, UserPlus, X } from "lucide-react";
+import { Boxes, PanelsTopLeft, Settings2, UserPlus, X } from "lucide-react";
 
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
@@ -68,14 +69,7 @@ export type PixelOffice2DProps = {
   onRemoteOfficePresenceUrlChange?: (url: string) => void;
   onRemoteOfficeGatewayUrlChange?: (url: string) => void;
   onRemoteOfficeTokenChange?: (token: string) => void;
-  voiceRepliesEnabled: boolean;
-  voiceRepliesVoiceId: string | null;
-  voiceRepliesSpeed: number;
-  voiceRepliesLoaded: boolean;
-  onVoiceRepliesToggle?: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange?: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange?: (speed: number) => void;
-  onVoiceRepliesPreview?: (voiceId: string | null, voiceName: string) => void;
+  audioSettings: OfficeAudioSettingsProps;
 };
 
 export function PixelOffice2D(props: PixelOffice2DProps) {
@@ -226,7 +220,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       </div>
 
       {/* Toolbar — top right. */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+      <div className="absolute right-3 top-14 z-20 flex items-center gap-2 sm:top-3">
         {onAddAgent ? (
           <button
             onClick={onAddAgent}
@@ -260,6 +254,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         <button
           onClick={() => setSettingsOpen(true)}
           title="Studio settings"
+          aria-label="Studio settings"
           className={`flex h-7 w-7 items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
             settingsOpen
               ? "border-amber-500/50 bg-amber-500/30 text-amber-300"
@@ -270,10 +265,22 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         </button>
       </div>
 
+      {onKanbanInteract ? (
+        <button
+          type="button"
+          onClick={onKanbanInteract}
+          className="absolute left-3 top-14 z-20 flex h-9 items-center gap-1 rounded-md border border-white/15 bg-[#11131c]/85 px-2 text-xs font-semibold text-white/85 sm:top-16"
+          aria-label="Open Kanban desk"
+        >
+          <PanelsTopLeft size={14} />
+          Kanban
+        </button>
+      ) : null}
+
       {/* Controls hint — bottom center (event console and chat own the corners). */}
       <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 pointer-events-none select-none">
         <div className="rounded-full bg-black/50 px-3 py-1 text-[10px] font-mono text-white/55 backdrop-blur-sm">
-          drag to pan · scroll to zoom · click an agent to chat
+          drag to pan · tap an agent to chat
         </div>
       </div>
 
@@ -290,7 +297,10 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
           />
           <div
             className="fixed z-50 min-w-[140px] overflow-hidden rounded-lg border border-white/12 bg-[#0b0e16]/95 shadow-2xl backdrop-blur-sm"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            style={{
+              left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 180)),
+              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 155)),
+            }}
           >
             <div className="border-b border-white/8 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/50">
               {contextAgent.name}
@@ -333,7 +343,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       {/* Studio settings modal (same panel the 3D office uses). */}
       {settingsOpen ? (
         <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">
@@ -404,20 +414,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                 onRemoteOfficeTokenChange={(token) =>
                   props.onRemoteOfficeTokenChange?.(token)
                 }
-                voiceRepliesEnabled={props.voiceRepliesEnabled}
-                voiceRepliesVoiceId={props.voiceRepliesVoiceId}
-                voiceRepliesSpeed={props.voiceRepliesSpeed}
-                voiceRepliesLoaded={props.voiceRepliesLoaded}
-                onVoiceRepliesToggle={(enabled) => props.onVoiceRepliesToggle?.(enabled)}
-                onVoiceRepliesVoiceChange={(voiceId) =>
-                  props.onVoiceRepliesVoiceChange?.(voiceId)
-                }
-                onVoiceRepliesSpeedChange={(speed) =>
-                  props.onVoiceRepliesSpeedChange?.(speed)
-                }
-                onVoiceRepliesPreview={(voiceId, voiceName) =>
-                  props.onVoiceRepliesPreview?.(voiceId, voiceName)
-                }
+                audioSettings={props.audioSettings}
               />
             </div>
           </div>

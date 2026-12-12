@@ -351,7 +351,7 @@ export const useOfficeSkillsMarketplace = ({
           percent: 62,
           message: "Enabling task-manager for this gateway.",
         });
-        await updateSkill(client, { skillKey: packagedSkill.skillKey, enabled: true });
+        await updateSkill(client, { agentId: targetAgentId, skillKey: packagedSkill.skillKey, enabled: true });
         params.onProgress?.({
           percent: 78,
           message: "Enabling task-manager for the main agent.",
@@ -414,11 +414,11 @@ export const useOfficeSkillsMarketplace = ({
     async (skillKey: string, enabled: boolean) => {
       await runSkillMutation({
         skillKey,
-        successMessage: enabled
-          ? "Skill enabled for this gateway."
-          : "Skill disabled for this gateway.",
-        run: async () => {
-          await updateSkill(client, { skillKey, enabled });
+        successMessage: client.getLastHello?.()?.adapterType === "hermes-agent"
+          ? `Skill ${enabled ? "enabled" : "disabled"} for the selected Hermes profile.`
+          : `Skill ${enabled ? "enabled" : "disabled"} for this gateway.`,
+        run: async (agentId) => {
+          await updateSkill(client, { agentId, skillKey, enabled });
         },
       });
     },

@@ -12,6 +12,8 @@ import type { AgentState } from "@/features/agents/state/store";
 import { randomUUID } from "@/lib/uuid";
 import type { TranscriptAppendMeta } from "@/features/agents/state/transcript";
 import type { RuntimeAttachment } from "@/lib/runtime/types";
+import { GatewayResponseError } from "@/lib/gateway/errors";
+import { buildNewSessionAgentPatch } from "@/features/agents/state/store";
 
 type SendDispatchAction =
   | { type: "updateAgent"; agentId: string; patch: Partial<AgentState> }
@@ -20,6 +22,7 @@ type SendDispatchAction =
 type SendDispatch = (action: SendDispatchAction) => void;
 
 type GatewayClientLike = {
+  getLastHello?: () => { adapterType?: string } | null;
   call: (method: string, params: unknown) => Promise<unknown>;
 };
 
@@ -82,6 +85,7 @@ const resolveChatSendCompletionMode = (
 
 export async function sendChatMessageViaStudio(params: {
   client: GatewayClientLike;
+  skipSessionSettingsSync?: boolean;
   dispatch: SendDispatch;
   getAgent: (agentId: string) => AgentState | null;
   agentId: string;
@@ -96,16 +100,15 @@ export async function sendChatMessageViaStudio(params: {
   const trimmed = params.message.trim();
   const attachments = params.attachments ?? [];
   if (!trimmed && attachments.length === 0) return;
-  const echoUserMessage = params.echoUserMessage !== false;
+  const adapterType = params.client.getLastHello?.()?.adapterType;
+  const isNative = params.skipSessionSettingsSync === true || adapterType === "hermes-agent";
+  const standalone = adapterType === "hermes";
+  const managesSession = isNative || standalone;
 
   const generateRunId = params.generateRunId ?? (() => randomUUID());
   const now = params.now ?? (() => Date.now());
 
   const agentId = params.agentId;
-  const runId = generateRunId();
-
-  params.clearRunTracking?.(runId);
-
   const agent = params.getAgent(agentId);
   if (!agent) {
     params.dispatch({
@@ -113,6 +116,27 @@ export async function sendChatMessageViaStudio(params: {
       agentId,
       line: "Error: Agent not found.",
     });
+    return;
+  }
+
+  const pending = managesSession && agent.uncertainSend?.sessionKey === params.sessionKey ? agent.uncertainSend : null;
+  const runId = pending?.runId ?? generateRunId();
+  const echoUserMessage = params.echoUserMessage !== false && !pending;
+  const isManagedReset = managesSession && /^\/(reset|new)$/i.test(trimmed);
+  if (pending && (!pending.retryable || pending.message !== trimmed) && !isManagedReset) {
+    params.dispatch({ type: "appendOutput", agentId, line: pending.retryable
+      ? "Hermes may have received the previous message. Retry that message to check its result."
+      : "This Hermes connection could not confirm the prior message. Check its transcript before starting a new session." });
+    return;
+  }
+  params.clearRunTracking?.(runId);
+  if (isManagedReset) {
+    try {
+      await params.client.call("sessions.reset", { key: params.sessionKey });
+      params.dispatch({ type: "updateAgent", agentId, patch: buildNewSessionAgentPatch(agent) });
+    } catch (error) {
+      params.dispatch({ type: "appendOutput", agentId, line: `New session failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
     return;
   }
 
@@ -170,13 +194,14 @@ export async function sendChatMessageViaStudio(params: {
     });
   }
 
+  let attemptedSend = false;
   try {
     if (!params.sessionKey) {
       throw new Error("Missing session key for agent.");
     }
 
     let createdSession = agent.sessionCreated;
-    if (!agent.sessionSettingsSynced) {
+    if (!managesSession && !agent.sessionSettingsSynced) {
       try {
         await syncGatewaySessionSettings({
           client: params.client as unknown as GatewayClient,
@@ -206,6 +231,7 @@ export async function sendChatMessageViaStudio(params: {
       }
     }
 
+    attemptedSend = true;
     const sendResult = await params.client.call("chat.send", {
       sessionKey: params.sessionKey,
       message: buildAgentInstruction({ message: trimmed }),
@@ -214,11 +240,11 @@ export async function sendChatMessageViaStudio(params: {
       idempotencyKey: runId,
     });
 
-    if (!createdSession) {
+    if (!createdSession || pending) {
       params.dispatch({
         type: "updateAgent",
         agentId,
-        patch: { sessionCreated: true },
+        patch: { sessionCreated: true, ...(pending ? { uncertainSend: null } : {}) },
       });
     }
 
@@ -264,10 +290,23 @@ export async function sendChatMessageViaStudio(params: {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Gateway error";
+    const gatewayCode = err instanceof GatewayResponseError ? err.code : null;
+    const legacyUncertain = gatewayCode === "hermes_agent.legacy_prompt_uncertain";
+    const interrupted = gatewayCode === "RUN_INTERRUPTED";
+    const uncertain = attemptedSend && (
+      (isNative && (!gatewayCode || gatewayCode === "hermes_agent.prompt_uncertain" || legacyUncertain ||
+        Boolean(pending && gatewayCode === "hermes_agent.session_busy"))) ||
+      (standalone && (!gatewayCode || interrupted || Boolean(pending && gatewayCode === "BUSY")))
+    );
     params.dispatch({
       type: "updateAgent",
       agentId,
-      patch: { status: "error", runId: null, runStartedAt: null, streamText: null, thinkingTrace: null },
+      patch: { status: "error", runId: null, runStartedAt: null, streamText: null, thinkingTrace: null,
+        ...(managesSession ? { uncertainSend: uncertain ? {
+          runId, sessionKey: params.sessionKey, message: trimmed,
+          retryable: !legacyUncertain && !interrupted,
+        } : null, ...(uncertain ? { draft: trimmed } : {}) } : {}),
+      },
     });
     params.dispatch({
       type: "appendOutput",

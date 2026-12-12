@@ -8,6 +8,7 @@ import {
   DISTRICT_CAMERA_TARGET,
   DISTRICT_CAMERA_ZOOM,
 } from "@/features/retro-office/core/district";
+import { COURTYARD_ZONES, type OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
 import { toWorld } from "@/features/retro-office/core/geometry";
 import type { RenderAgent } from "@/features/retro-office/core/types";
 
@@ -84,6 +85,29 @@ export const CAMERA_PRESETS = {
   },
 } satisfies Record<string, CameraPreset>;
 
+const COURTYARD_CAMERA_TARGETS = {
+  frontDesk: toWorld(
+    COURTYARD_ZONES.work.x + COURTYARD_ZONES.work.w / 2,
+    COURTYARD_ZONES.work.y + COURTYARD_ZONES.work.h * 0.78,
+  ),
+  lounge: toWorld(
+    COURTYARD_ZONES.lounge.x + COURTYARD_ZONES.lounge.w / 2,
+    COURTYARD_ZONES.lounge.y + COURTYARD_ZONES.lounge.h * 0.4,
+  ),
+};
+
+export function resolveOfficeCameraPreset(
+  key: keyof typeof CAMERA_PRESETS,
+  layout: OfficeLayout,
+  overview: CameraPreset,
+): CameraPreset {
+  if (layout === "standard") return CAMERA_PRESETS[key];
+  if (key === "overview") return overview;
+  const target = COURTYARD_CAMERA_TARGETS[key];
+  const { zoom } = CAMERA_PRESETS[key];
+  return { target, pos: computeOverviewCameraPosition(target, zoom), zoom };
+}
+
 type OrbitControllerLike = {
   target: THREE.Vector3;
   update: () => void;
@@ -92,16 +116,18 @@ type OrbitControllerLike = {
 export function CameraAnimator({
   presetRef,
   orbitRef,
+  reducedMotion = false,
 }: {
   presetRef: MutableRefObject<CameraPreset | null>;
   orbitRef: RefObject<OrbitControllerLike | null>;
+  reducedMotion?: boolean;
 }) {
   const { camera, size } = useThree();
   const targetPositionRef = useRef(new THREE.Vector3());
   const targetLookAtRef = useRef(new THREE.Vector3());
   const directionRef = useRef(new THREE.Vector3());
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const preset = presetRef.current;
     const orbit = orbitRef.current;
     if (!preset || !orbit) return;
@@ -128,8 +154,9 @@ export function CameraAnimator({
         .addScaledVector(directionRef.current, distance);
     }
 
-    camera.position.lerp(targetPositionRef.current, 0.06);
-    orbit.target.lerp(targetLookAtRef.current, 0.06);
+    const blend = reducedMotion ? 1 : 1 - Math.pow(0.94, delta * 60);
+    camera.position.lerp(targetPositionRef.current, blend);
+    orbit.target.lerp(targetLookAtRef.current, blend);
     orbit.update();
 
     if (camera.position.distanceTo(targetPositionRef.current) < 0.05) {

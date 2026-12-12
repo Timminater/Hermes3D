@@ -1,0 +1,58 @@
+import { expect, test } from "@playwright/test";
+import { stubStudioRoute } from "./helpers/studioRoute";
+
+test("switches the 3D office theme in place and restores it after reload", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 440, height: 400 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    localStorage.setItem("hermes-office-render-mode-v1", "3d");
+    localStorage.setItem("hermes-office-graphics-quality-v1", "low");
+    // Keep input responsive when Chromium renders the office in software.
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 100);
+    window.cancelAnimationFrame = (handle) => window.clearTimeout(handle);
+  });
+  await page.route("https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@*/**", (route) => route.abort());
+  await stubStudioRoute(page);
+  await page.routeWebSocket("**/api/gateway/ws", (route) => route.close({ code: 1012, reason: "offline fixture" }));
+  const preferences = { revision: 1, furnitureRevision: 1, onboardingCompleted: true, furniture: [] };
+  await page.route("**/api/office/preferences", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ preferences }),
+  }));
+  const preferencesResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/api/office/preferences") && response.request().method() === "GET",
+  );
+  await page.goto("/office");
+  expect(await (await preferencesResponse).json()).toEqual({ preferences });
+
+  const scene = page.getByTestId("office-3d-scene");
+  const canvas = scene.locator("canvas");
+  const settings = page.getByRole("button", { name: "Studio settings" });
+  const close = page.getByRole("button", { name: "Close studio settings" });
+  const theme = page.getByRole("combobox", { name: "3D office theme" });
+
+  await expect(scene).toHaveAttribute("data-office-theme", "classic", { timeout: 40_000 });
+  const originalCanvas = await canvas.elementHandle();
+  await settings.press("Enter", { timeout: 20_000 });
+  await expect(theme).toHaveValue("classic");
+  await theme.selectOption("forest-lodge", { timeout: 20_000 });
+  await expect(scene).toHaveAttribute("data-office-theme", "forest-lodge", { timeout: 15_000 });
+  expect(await canvas.evaluate((current, original) => current === original, originalCanvas)).toBe(true);
+  await close.press("Enter", { timeout: 20_000 });
+  await page.getByTitle("Front desk", { exact: true }).press("Enter", { timeout: 20_000 });
+  const edit = page.getByTitle("Edit office", { exact: true });
+  await expect(edit).toBeEnabled({ timeout: 20_000 });
+  await edit.press("Enter", { timeout: 20_000 });
+  const done = page.getByTitle("Done editing", { exact: true });
+  await expect(done).toBeVisible({ timeout: 15_000 });
+  await done.press("Enter", { timeout: 20_000 });
+
+  await page.reload();
+  await expect(scene).toHaveAttribute("data-office-theme", "forest-lodge", { timeout: 40_000 });
+  await settings.press("Enter", { timeout: 20_000 });
+  await expect(theme).toHaveValue("forest-lodge");
+  await theme.selectOption("classic", { timeout: 20_000 });
+  await expect(scene).toHaveAttribute("data-office-theme", "classic", { timeout: 15_000 });
+});

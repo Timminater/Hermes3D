@@ -13,6 +13,7 @@ const RETRY_DELAY_MS = 1600;
 
 type SceneErrorBoundaryProps = {
   children: ReactNode;
+  quiet?: boolean;
 };
 
 type SceneErrorBoundaryState = {
@@ -60,6 +61,7 @@ export class SceneErrorBoundary extends Component<
 
   render() {
     if (this.state.failed) {
+      if (this.props.quiet) return null;
       const retrying = this.state.retries < MAX_AUTO_RETRIES;
       return (
         <div className="flex h-full w-full items-center justify-center bg-[#14100b]">

@@ -26,6 +26,7 @@ export function OfficePhaserCanvas(props: OfficePhaserCanvasProps) {
   const { debug, map, mode, onObjectMoved, onSelectionChange, presence, runtime } = props;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<import("phaser").Game | null>(null);
+  const callbacksRef = useRef({ onObjectMoved, onSelectionChange });
   const bridgeRef = useRef<ReturnType<typeof createOfficeSceneBridge> | null>(null);
   if (!bridgeRef.current) {
     bridgeRef.current = createOfficeSceneBridge({
@@ -36,6 +37,10 @@ export function OfficePhaserCanvas(props: OfficePhaserCanvasProps) {
     });
   }
   const bridge = bridgeRef.current;
+
+  useEffect(() => {
+    callbacksRef.current = { onObjectMoved, onSelectionChange };
+  }, [onObjectMoved, onSelectionChange]);
 
   useEffect(() => {
     bridge.setState({
@@ -57,8 +62,8 @@ export function OfficePhaserCanvas(props: OfficePhaserCanvasProps) {
           ? createOfficeBuilderScene({
               PhaserLib,
               bridge,
-              onObjectMoved,
-              onSelectionChange,
+              onObjectMoved: (id, x, y) => callbacksRef.current.onObjectMoved?.(id, x, y),
+              onSelectionChange: (ids) => callbacksRef.current.onSelectionChange?.(ids),
             })
           : createOfficeViewerScene({ PhaserLib, bridge });
       const game = new PhaserLib.Game({
@@ -85,7 +90,7 @@ export function OfficePhaserCanvas(props: OfficePhaserCanvasProps) {
       gameRef.current?.destroy(true);
       gameRef.current = null;
     };
-  }, [bridge, map.canvas.height, map.canvas.width, mode, onObjectMoved, onSelectionChange]);
+  }, [bridge, map.canvas.height, map.canvas.width, mode]);
 
   return <div className="h-full w-full overflow-hidden rounded-lg" ref={rootRef} />;
 }

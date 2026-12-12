@@ -34,9 +34,7 @@ export const HERMES_AGENT_WS_PATH = "/api/ws";
 const TAILSCALE_TLS_PORTS = new Set(["443", "8443", "10000"]);
 
 const HERMES_AGENT_ENDPOINT_FIX =
-  "Hermes3D connects through its own adapter, not the hermes-agent dashboard. " +
-  "Run `npm run hermes-adapter` with HERMES_API_URL pointing at the Hermes " +
-  "OpenAI-compatible API (port 8642), then connect to the adapter on port 18789.";
+  "Select Hermes Agent (direct), use a native listener that issues WebSocket tickets, and configure its deployment session token.";
 
 const isTailnetHostname = (hostname: string) =>
   hostname === "ts.net" || hostname.endsWith(".ts.net");
@@ -67,13 +65,22 @@ export const inspectUpstreamGatewayUrl = (
   const targetsHermesAgent =
     (typeof adapterType === "string" ? adapterType.trim().toLowerCase() : "") === "hermes-agent";
 
+  if (targetsHermesAgent && (parsed.username || parsed.password || parsed.search || parsed.hash)) {
+    findings.push({
+      code: "hermes_agent_url_contains_credentials",
+      severity: "error",
+      message: "Hermes Agent requires an address without user information, query parameters or a fragment.",
+      fix: "Enter the server address and deployment session token in their separate fields.",
+    });
+  }
+
   if (!targetsHermesAgent && port === HERMES_AGENT_DASHBOARD_PORT) {
     findings.push({
       code: "hermes_agent_dashboard_port",
       severity: "error",
       message:
         `Port ${HERMES_AGENT_DASHBOARD_PORT} is the hermes-agent dashboard, which speaks ` +
-        "JSON-RPC 2.0 over /api/ws with single-use ticket auth. Hermes3D cannot talk to it.",
+        "JSON-RPC 2.0 over /api/ws with single-use ticket auth.",
       fix: HERMES_AGENT_ENDPOINT_FIX,
     });
   }

@@ -94,6 +94,9 @@ export const installPackagedSkillViaGatewayAgent = async (params: {
   client: GatewayClient;
   request: PackagedSkillInstallRequest;
 }): Promise<PackagedSkillInstallResult> => {
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    throw new Error("Use the native Hermes skill manager to install skills in this profile.");
+  }
   const packageId = normalizeRequired(params.request.packageId, "packageId");
   const packagedSkill = getPackagedSkillById(packageId);
   if (!packagedSkill) {

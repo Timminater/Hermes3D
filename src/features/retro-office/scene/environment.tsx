@@ -28,6 +28,32 @@ import {
   withRepeat,
 } from "@/features/retro-office/core/proceduralTextures";
 
+const CLASSIC_PALETTE = {
+  foundation: "#4d565e",
+  foundationInset: "#3d454d",
+  woodFloor: "#e8d5b8",
+  path: "#d8c5a6",
+  gymFloor: "#40464f",
+  labFloor: "#12091d",
+  labFloorInset: "#170d28",
+  labStripe: "#7c3aed",
+  labCrossStripe: "#38bdf8",
+  baseboard: "#14151a",
+};
+
+const LODGE_PALETTE = {
+  foundation: "#61604e",
+  foundationInset: "#4f503e",
+  woodFloor: "#c8965c",
+  path: "#a58b6a",
+  gymFloor: "#495441",
+  labFloor: "#272820",
+  labFloorInset: "#383a2d",
+  labStripe: "#b7793b",
+  labCrossStripe: "#7d9d63",
+  baseboard: "#4e382a",
+};
+
 function FramedPicture({
   position,
   rotY = 0,
@@ -184,10 +210,14 @@ function PerimeterWall({
   center,
   length,
   axis,
+  forestLodge,
+  visible = true,
 }: {
   center: [number, number];
   length: number;
   axis: "x" | "z";
+  forestLodge: boolean;
+  visible?: boolean;
 }) {
   const plaster = useMemo(
     () => withRepeat(getPlasterTextures(), Math.max(2, Math.round(length / 2)), 1),
@@ -195,7 +225,8 @@ function PerimeterWall({
   );
   const thickness = 0.12;
   const wallHeight = 1.65;
-  const capHeight = 0.05;
+  const capHeight = forestLodge ? 0.09 : 0.05;
+  const postCount = Math.max(2, Math.round(length / 3));
   // Maps (along-wall, height, across-wall) sizes onto world axes.
   const dims = (
     along: number,
@@ -205,11 +236,11 @@ function PerimeterWall({
     axis === "x" ? [along, height, across] : [across, height, along];
 
   return (
-    <group position={[center[0], 0, center[1]]}>
+    <group position={[center[0], 0, center[1]]} visible={visible}>
       <mesh position={[0, wallHeight / 2, 0]} castShadow receiveShadow>
         <boxGeometry args={dims(length, wallHeight, thickness)} />
         <meshStandardMaterial
-          color="#e9dfd0"
+          color={forestLodge ? "#9aa488" : "#e9dfd0"}
           map={plaster.map}
           roughnessMap={plaster.roughnessMap}
           normalMap={plaster.normalMap}
@@ -219,9 +250,34 @@ function PerimeterWall({
         />
       </mesh>
       <mesh position={[0, wallHeight + capHeight / 2, 0]} castShadow>
-        <boxGeometry args={dims(length, capHeight, thickness)} />
-        <meshStandardMaterial color="#2b2f33" roughness={0.42} metalness={0.68} />
+        <boxGeometry args={dims(length, capHeight, forestLodge ? 0.18 : thickness)} />
+        <meshStandardMaterial
+          color={forestLodge ? "#573629" : "#2b2f33"}
+          roughness={forestLodge ? 0.85 : 0.42}
+          metalness={forestLodge ? 0 : 0.68}
+        />
       </mesh>
+      {forestLodge ? (
+        <>
+          <mesh position={[0, 0.23, 0]} receiveShadow>
+            <boxGeometry args={dims(length, 0.46, 0.15)} />
+            <meshStandardMaterial color="#5d6256" roughness={0.96} map={plaster.map} />
+          </mesh>
+          {Array.from({ length: postCount }, (_, index) => {
+            const offset = ((index + 0.5) / postCount - 0.5) * length;
+            return (
+              <mesh
+                key={index}
+                position={axis === "x" ? [offset, wallHeight / 2, 0] : [0, wallHeight / 2, offset]}
+                receiveShadow
+              >
+                <boxGeometry args={dims(0.23, wallHeight, 0.17)} />
+                <meshStandardMaterial color="#694535" roughness={0.9} />
+              </mesh>
+            );
+          })}
+        </>
+      ) : null}
     </group>
   );
 }
@@ -263,9 +319,14 @@ function PlanterFoliage({
 
 export const FloorAndWalls = memo(function FloorAndWalls({
   showRemoteOffice = true,
+  showLocalOffice = true,
+  forestLodge = false,
 }: {
   showRemoteOffice?: boolean;
+  showLocalOffice?: boolean;
+  forestLodge?: boolean;
 }) {
+  const palette = forestLodge ? LODGE_PALETTE : CLASSIC_PALETTE;
   const districtWidth = CANVAS_W * SCALE;
   const districtHeight = CANVAS_H * SCALE;
   const localOfficeWidth = LOCAL_OFFICE_CANVAS_WIDTH * SCALE;
@@ -327,7 +388,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       >
         <planeGeometry args={[groundWidth, groundHeight, 24, 14]} />
         <meshStandardMaterial
-          color="#4d565e"
+          color={palette.foundation}
           map={districtConcrete.map}
           roughnessMap={districtConcrete.roughnessMap}
           normalMap={districtConcrete.normalMap}
@@ -344,7 +405,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       >
         <planeGeometry args={[groundWidth * 0.95, groundHeight * 0.9]} />
         <meshStandardMaterial
-          color="#3d454d"
+          color={palette.foundationInset}
           map={districtConcrete.map}
           roughnessMap={districtConcrete.roughnessMap}
           normalMap={districtConcrete.normalMap}
@@ -355,13 +416,13 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       </mesh>
 
       <mesh
-        position={[localOfficeCenterX, 0, localOfficeCenterZ]}
+        position={[localOfficeCenterX, 0, localOfficeCenterZ]} visible={showLocalOffice}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
       >
         <planeGeometry args={[localOfficeWidth, localOfficeHeight, 22, 14]} />
         <meshPhysicalMaterial
-          color="#e8d5b8"
+          color={palette.woodFloor}
           map={woodFloor.map}
           roughnessMap={woodFloor.roughnessMap}
           normalMap={woodFloor.normalMap}
@@ -381,7 +442,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
           >
             <planeGeometry args={[localOfficeWidth, localOfficeHeight, 22, 14]} />
             <meshPhysicalMaterial
-              color="#e8d5b8"
+              color={palette.woodFloor}
               map={woodFloor.map}
               roughnessMap={woodFloor.roughnessMap}
               normalMap={woodFloor.normalMap}
@@ -426,7 +487,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
               ]}
             />
             <meshStandardMaterial
-              color="#d8c5a6"
+              color={palette.path}
               map={pathConcrete.map}
               roughnessMap={pathConcrete.roughnessMap}
               normalMap={pathConcrete.normalMap}
@@ -514,13 +575,13 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       {gymZoneFloorWidth > 0 && roomZoneFloorHeight > 0 ? (
         <>
           <mesh
-            position={[gymZoneCenterX, 0.002, roomZoneCenterZ]}
+            position={[gymZoneCenterX, 0.002, roomZoneCenterZ]} visible={showLocalOffice}
             rotation={[-Math.PI / 2, 0, 0]}
             receiveShadow
           >
             <planeGeometry args={[gymZoneFloorWidth, roomZoneFloorHeight]} />
             <meshStandardMaterial
-              color="#40464f"
+              color={palette.gymFloor}
               map={gymRubber.map}
               roughnessMap={gymRubber.roughnessMap}
               normalMap={gymRubber.normalMap}
@@ -537,7 +598,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
             >
               <planeGeometry args={[gymZoneFloorWidth, roomZoneFloorHeight]} />
               <meshStandardMaterial
-                color="#40464f"
+                color={palette.gymFloor}
                 map={gymRubber.map}
                 roughnessMap={gymRubber.roughnessMap}
                 normalMap={gymRubber.normalMap}
@@ -553,13 +614,13 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       {qaZoneFloorWidth > 0 && roomZoneFloorHeight > 0 ? (
         <>
           <mesh
-            position={[qaZoneCenterX, 0.003, roomZoneCenterZ]}
+            position={[qaZoneCenterX, 0.003, roomZoneCenterZ]} visible={showLocalOffice}
             rotation={[-Math.PI / 2, 0, 0]}
             receiveShadow
           >
             <planeGeometry args={[qaZoneFloorWidth, roomZoneFloorHeight]} />
             <meshStandardMaterial
-              color="#12091d"
+              color={palette.labFloor}
               roughness={0.92}
               metalness={0.08}
             />
@@ -572,20 +633,20 @@ export const FloorAndWalls = memo(function FloorAndWalls({
             >
               <planeGeometry args={[qaZoneFloorWidth, roomZoneFloorHeight]} />
               <meshStandardMaterial
-                color="#12091d"
+                color={palette.labFloor}
                 roughness={0.92}
                 metalness={0.08}
               />
             </mesh>
           ) : null}
           <mesh
-            position={[qaZoneCenterX, 0.004, roomZoneCenterZ]}
+            position={[qaZoneCenterX, 0.004, roomZoneCenterZ]} visible={showLocalOffice}
             rotation={[-Math.PI / 2, 0, 0]}
             receiveShadow
           >
             <planeGeometry args={[qaZoneFloorWidth * 0.96, roomZoneFloorHeight * 0.88]} />
             <meshStandardMaterial
-              color="#170d28"
+              color={palette.labFloorInset}
               roughness={0.86}
               metalness={0.12}
             />
@@ -598,7 +659,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
             >
               <planeGeometry args={[qaZoneFloorWidth * 0.96, roomZoneFloorHeight * 0.88]} />
               <meshStandardMaterial
-                color="#170d28"
+                color={palette.labFloorInset}
                 roughness={0.86}
                 metalness={0.12}
               />
@@ -611,13 +672,13 @@ export const FloorAndWalls = memo(function FloorAndWalls({
               <group key={`qa-vertical-group-${index}`}>
                 <mesh
                   key={`qa-vertical-local-${index}`}
-                  position={[offsetX, 0.006, roomZoneCenterZ]}
+                  position={[offsetX, 0.006, roomZoneCenterZ]} visible={showLocalOffice}
                   rotation={[-Math.PI / 2, 0, 0]}
                 >
                   <planeGeometry args={[0.015, qaZoneStripeHeight]} />
                   <meshStandardMaterial
                     color="#0b0614"
-                    emissive="#7c3aed"
+                    emissive={palette.labStripe}
                     emissiveIntensity={1.6}
                     transparent
                     opacity={0.34}
@@ -632,7 +693,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
                     <planeGeometry args={[0.015, qaZoneStripeHeight]} />
                     <meshStandardMaterial
                       color="#0b0614"
-                      emissive="#7c3aed"
+                      emissive={palette.labStripe}
                       emissiveIntensity={1.6}
                       transparent
                       opacity={0.34}
@@ -651,13 +712,13 @@ export const FloorAndWalls = memo(function FloorAndWalls({
               <group key={`qa-horizontal-group-${index}`}>
                 <mesh
                   key={`qa-horizontal-local-${index}`}
-                  position={[qaZoneCenterX, 0.006, z]}
+                  position={[qaZoneCenterX, 0.006, z]} visible={showLocalOffice}
                   rotation={[-Math.PI / 2, 0, 0]}
                 >
                   <planeGeometry args={[qaZoneStripeWidth, 0.012]} />
                   <meshStandardMaterial
                     color="#04080d"
-                    emissive="#38bdf8"
+                    emissive={palette.labCrossStripe}
                     emissiveIntensity={1.6}
                     transparent
                     opacity={index % 3 === 0 ? 0.28 : 0.12}
@@ -672,7 +733,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
                     <planeGeometry args={[qaZoneStripeWidth, 0.012]} />
                     <meshStandardMaterial
                       color="#04080d"
-                      emissive="#38bdf8"
+                      emissive={palette.labCrossStripe}
                       emissiveIntensity={1.6}
                       transparent
                       opacity={index % 3 === 0 ? 0.28 : 0.12}
@@ -686,92 +747,100 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       ) : null}
 
       <PerimeterWall
-        center={[localOfficeCenterX, localNorthWallZ]}
+        forestLodge={forestLodge}
+        center={[localOfficeCenterX, localNorthWallZ]} visible={showLocalOffice}
         length={localOfficeWidth}
         axis="x"
       />
       {showRemoteOffice ? (
         <PerimeterWall
+          forestLodge={forestLodge}
           center={[localOfficeCenterX, localNorthWallZ + remoteOfficeOffsetZ]}
           length={localOfficeWidth}
           axis="x"
         />
       ) : null}
       <PerimeterWall
-        center={[localOfficeCenterX, localSouthWallZ]}
+        forestLodge={forestLodge}
+        center={[localOfficeCenterX, localSouthWallZ]} visible={showLocalOffice}
         length={localOfficeWidth}
         axis="x"
       />
       {showRemoteOffice ? (
         <PerimeterWall
+          forestLodge={forestLodge}
           center={[localOfficeCenterX, localSouthWallZ + remoteOfficeOffsetZ]}
           length={localOfficeWidth}
           axis="x"
         />
       ) : null}
       <PerimeterWall
-        center={[localWestWallX, localOfficeCenterZ]}
+        forestLodge={forestLodge}
+        center={[localWestWallX, localOfficeCenterZ]} visible={showLocalOffice}
         length={localOfficeHeight}
         axis="z"
       />
       {showRemoteOffice ? (
         <PerimeterWall
+          forestLodge={forestLodge}
           center={[localWestWallX, localOfficeCenterZ + remoteOfficeOffsetZ]}
           length={localOfficeHeight}
           axis="z"
         />
       ) : null}
       <PerimeterWall
-        center={[localEastWallX, localOfficeCenterZ]}
+        forestLodge={forestLodge}
+        center={[localEastWallX, localOfficeCenterZ]} visible={showLocalOffice}
         length={localOfficeHeight}
         axis="z"
       />
       {showRemoteOffice ? (
         <PerimeterWall
+          forestLodge={forestLodge}
           center={[localEastWallX, localOfficeCenterZ + remoteOfficeOffsetZ]}
           length={localOfficeHeight}
           axis="z"
         />
       ) : null}
 
-      <mesh position={[localOfficeCenterX, 0.03, localNorthWallZ + 0.04]}>
+      <mesh position={[localOfficeCenterX, 0.03, localNorthWallZ + 0.04]} visible={showLocalOffice}>
         <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-        <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+        <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localOfficeCenterX, 0.03, localNorthWallZ + 0.04 + remoteOfficeOffsetZ]}>
           <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-          <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+          <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
         </mesh>
       ) : null}
-      <mesh position={[localOfficeCenterX, 0.03, localSouthWallZ - 0.04]}>
+      <mesh position={[localOfficeCenterX, 0.03, localSouthWallZ - 0.04]} visible={showLocalOffice}>
         <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-        <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+        <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localOfficeCenterX, 0.03, localSouthWallZ - 0.04 + remoteOfficeOffsetZ]}>
           <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-          <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+          <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
         </mesh>
       ) : null}
-      <mesh position={[localWestWallX + 0.04, 0.03, localOfficeCenterZ]}>
+      <mesh position={[localWestWallX + 0.04, 0.03, localOfficeCenterZ]} visible={showLocalOffice}>
         <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-        <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+        <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localWestWallX + 0.04, 0.03, localOfficeCenterZ + remoteOfficeOffsetZ]}>
           <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-          <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+          <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
         </mesh>
       ) : null}
-      <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ]}>
+      <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ]} visible={showLocalOffice}>
         <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-        <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+        <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ + remoteOfficeOffsetZ]}>
           <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-          <meshStandardMaterial color="#14151a" roughness={0.85} metalness={0.1} />
+          <meshStandardMaterial color={palette.baseboard} roughness={0.85} metalness={0.1} />
         </mesh>
       ) : null}
     </group>
@@ -780,8 +849,10 @@ export const FloorAndWalls = memo(function FloorAndWalls({
 
 export const WallPictures = memo(function WallPictures({
   showRemoteOffice = true,
+  showLocalOffice = true,
 }: {
   showRemoteOffice?: boolean;
+  showLocalOffice?: boolean;
 }) {
   const localWidth = LOCAL_OFFICE_CANVAS_WIDTH * SCALE;
   const localHeight = LOCAL_OFFICE_CANVAS_HEIGHT * SCALE;
@@ -811,11 +882,6 @@ export const WallPictures = memo(function WallPictures({
 
   return (
     <group>
-      <OfficeFlagPole
-        position={localFlagPolePosition}
-        rotY={0.32}
-        art={<UsaFlagArt />}
-      />
       {showRemoteOffice ? (
         <OfficeFlagPole
           position={remoteFlagPolePosition}
@@ -824,6 +890,12 @@ export const WallPictures = memo(function WallPictures({
         />
       ) : null}
 
+      <group visible={showLocalOffice}>
+      <OfficeFlagPole
+        position={localFlagPolePosition}
+        rotY={0.32}
+        art={<UsaFlagArt />}
+      />
       <FramedPicture
         position={[localCenterX - 7.5, pictureY, northZ]}
         rotY={0}
@@ -1143,7 +1215,7 @@ export const WallPictures = memo(function WallPictures({
         }
       />
 
-      {null}
+      </group>
     </group>
   );
 });

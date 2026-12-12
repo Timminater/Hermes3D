@@ -35,8 +35,11 @@ export type OnboardingWizardProps = {
   onGatewayUrlChange: (value: string) => void;
   onTokenChange: (value: string) => void;
   onConnect: () => void;
-  /** Called when the user finishes or dismisses the wizard. */
+  /** Persists finishing or skipping the wizard for the shared office. */
   onComplete: () => void;
+  completing?: boolean;
+  completionError?: string | null;
+  onReturnToOffice?: () => void;
   /** Opens the reusable company builder. */
   onOpenCompanyBuilder: () => void;
   initialStep?: OnboardingStepId;
@@ -58,6 +61,9 @@ export const OnboardingWizard = ({
   onTokenChange,
   onConnect,
   onComplete,
+  completing = false,
+  completionError,
+  onReturnToOffice,
   onOpenCompanyBuilder,
   initialStep = "welcome",
   initialCompletedSteps,
@@ -149,7 +155,7 @@ export const OnboardingWizard = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/70 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-label="Office onboarding" aria-busy={completing} className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/70 backdrop-blur-sm">
       <div className="relative mx-4 flex h-[min(92vh,640px)] w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0d1117] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
@@ -165,6 +171,7 @@ export const OnboardingWizard = ({
             type="button"
             className="flex h-8 w-8 items-center justify-center rounded-md text-white/50 transition-colors hover:bg-white/10 hover:text-white"
             onClick={onComplete}
+            disabled={completing}
             aria-label="Close onboarding"
             title="Skip onboarding"
           >
@@ -191,6 +198,21 @@ export const OnboardingWizard = ({
         {/* Step content */}
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{renderStepContent()}</div>
 
+        {completing ? (
+          <p role="status" className="px-6 py-2 text-sm text-white/75">Saving office setup…</p>
+        ) : null}
+        {completionError ? (
+          <div className="space-y-2 border-t border-white/10 px-6 py-3">
+            <p role="alert" className="text-sm text-rose-200">{completionError}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="ui-btn-secondary px-3 py-2 text-xs" onClick={onComplete}>Retry saving setup</button>
+              {onReturnToOffice ? (
+                <button type="button" className="ui-btn-secondary px-3 py-2 text-xs" onClick={onReturnToOffice}>Return to office</button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         {/* Footer navigation */}
         <div className="flex items-center justify-between border-t border-white/10 px-6 py-4">
           <div>
@@ -214,6 +236,7 @@ export const OnboardingWizard = ({
                 type="button"
                 className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-4 py-2 text-xs font-semibold text-[#1a1206] transition-colors hover:bg-amber-400"
                 onClick={onComplete}
+                disabled={completing}
               >
                 Enter Office
               </button>

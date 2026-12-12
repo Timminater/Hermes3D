@@ -49,6 +49,7 @@ const SHADOW_EXTENT = Math.max(WORLD_W, WORLD_H) * 0.72;
 const DAYLIGHT_DRIFT_PERIOD = 480;
 
 const SUN_BASE_POSITION = new THREE.Vector3(16, 24, 13);
+const LODGE_SUN_POSITION: [number, number, number] = [-18, 15, 11];
 const SUN_WARM = new THREE.Color("#ffe3bd");
 const SUN_NEUTRAL = new THREE.Color("#fff4e4");
 
@@ -136,6 +137,32 @@ function ParkTree({
   );
 }
 
+function PineTree({
+  position,
+  scale,
+  seed,
+}: {
+  position: [number, number, number];
+  scale: number;
+  seed: number;
+}) {
+  const canopyColors = ["#314937", "#405a3f", "#526747"];
+  return (
+    <group position={position} scale={scale * 1.2} rotation={[0, hash1(seed) * Math.PI, 0]}>
+      <mesh position={[0, 0.7, 0]} castShadow>
+        <cylinderGeometry args={[0.08, 0.13, 1.4, 8]} />
+        <meshStandardMaterial color="#614631" roughness={0.96} />
+      </mesh>
+      {canopyColors.map((color, index) => (
+        <mesh key={color} position={[0, 1.45 + index * 0.56, 0]} castShadow>
+          <coneGeometry args={[0.95 - index * 0.21, 1.46, 8]} />
+          <meshStandardMaterial color={color} roughness={1} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 const DUST_COUNT = 220;
 
 /**
@@ -204,10 +231,14 @@ function DustMotes({
 
 export function SceneAtmosphere({
   config,
+  reducedMotion = false,
   remoteOfficeEnabled = true,
+  forestLodge = false,
 }: {
   config: GraphicsQualityConfig;
+  reducedMotion?: boolean;
   remoteOfficeEnabled?: boolean;
+  forestLodge?: boolean;
 }) {
   const sunRef = useRef<THREE.DirectionalLight | null>(null);
   const apronConcrete = useMemo(
@@ -251,34 +282,35 @@ export function SceneAtmosphere({
     return list;
   }, [groundCenterX, groundCenterZ, groundWidth, groundHeight]);
 
+  const GroundsTree = forestLodge ? PineTree : ParkTree;
   return (
     <>
       {/* Depth fog — pushes the far grounds into soft haze for scale. */}
-      <fog attach="fog" args={["#c3cedb", 58, 165]} />
+      <fog attach="fog" args={forestLodge ? ["#adb29a", 38, 118] : ["#c3cedb", 58, 165]} />
 
       {/* Sky + image-based lighting from the bundled CC0 HDRI. */}
       <Suspense fallback={null}>
         <Environment
           files={OFFICE_ENVIRONMENT_HDR}
           background
-          backgroundBlurriness={0.04}
-          backgroundIntensity={1}
-          environmentIntensity={0.55}
+          backgroundBlurriness={forestLodge ? 0.18 : 0.04}
+          backgroundIntensity={forestLodge ? 0.85 : 1}
+          environmentIntensity={forestLodge ? 0.45 : 0.55}
           backgroundRotation={[0, Math.PI * 0.85, 0]}
           environmentRotation={[0, Math.PI * 0.85, 0]}
         />
       </Suspense>
 
       {/* Sky/ground bounce fill. */}
-      <hemisphereLight args={["#cfe0f4", "#8a6b4d", 0.38]} />
+      <hemisphereLight args={forestLodge ? ["#fff0ce", "#626546", 0.58] : ["#cfe0f4", "#8a6b4d", 0.38]} />
 
       {/* Warm key sun with tight, high-resolution soft shadows. */}
       <directionalLight
         ref={sunRef}
-        position={SUN_BASE_POSITION.toArray()}
-        intensity={3.3}
-        color="#ffedd2"
-        castShadow
+        position={forestLodge ? LODGE_SUN_POSITION : SUN_BASE_POSITION.toArray()}
+        intensity={forestLodge ? 2.45 : 3.3}
+        color={forestLodge ? "#ffce94" : "#ffedd2"}
+        castShadow={config.shadows}
         shadow-mapSize={[config.shadowMapSize, config.shadowMapSize]}
         shadow-bias={-0.00015}
         shadow-normalBias={0.025}
@@ -292,7 +324,11 @@ export function SceneAtmosphere({
       />
 
       {/* Cool sky fill from the opposite side — lifts shadowed faces. */}
-      <directionalLight position={[-14, 12, -10]} intensity={0.55} color="#a7c4ef" />
+      <directionalLight
+        position={forestLodge ? [14, 12, -10] : [-14, 12, -10]}
+        intensity={forestLodge ? 0.46 : 0.55}
+        color={forestLodge ? "#d4dfbd" : "#a7c4ef"}
+      />
 
       {/* Concrete plaza apron directly around the building. */}
       <mesh
@@ -302,7 +338,7 @@ export function SceneAtmosphere({
       >
         <planeGeometry args={[groundWidth + 9, groundHeight + 9]} />
         <meshStandardMaterial
-          color="#9a998f"
+          color={forestLodge ? "#827d65" : "#9a998f"}
           map={apronConcrete.map}
           roughnessMap={apronConcrete.roughnessMap}
           normalMap={apronConcrete.normalMap}
@@ -316,12 +352,12 @@ export function SceneAtmosphere({
           sky — the fog fades it into the horizon. */}
       <mesh position={[0, -0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[420, 48]} />
-        <meshStandardMaterial color="#55654a" roughness={1} metalness={0} />
+        <meshStandardMaterial color={forestLodge ? "#434f36" : "#55654a"} roughness={1} metalness={0} />
       </mesh>
 
       {/* Park trees ringing the campus. */}
       {trees.map((tree) => (
-        <ParkTree
+        <GroundsTree
           key={tree.seed}
           position={tree.position}
           scale={tree.scale}
@@ -330,14 +366,17 @@ export function SceneAtmosphere({
       ))}
 
       {/* Drifting dust motes over the office interior. */}
-      <DustMotes
-        centerX={groundCenterX}
-        centerZ={groundCenterZ}
-        extentX={groundWidth * 0.9}
-        extentZ={groundHeight * 0.9}
-      />
-
-      <DaylightDrift sunRef={sunRef} />
+      {!reducedMotion ? (
+        <>
+          <DustMotes
+            centerX={groundCenterX}
+            centerZ={groundCenterZ}
+            extentX={groundWidth * 0.9}
+            extentZ={groundHeight * 0.9}
+          />
+          {!forestLodge ? <DaylightDrift sunRef={sunRef} /> : null}
+        </>
+      ) : null}
     </>
   );
 }

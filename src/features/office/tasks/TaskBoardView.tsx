@@ -20,8 +20,10 @@ import {
 } from "lucide-react";
 
 import type { AgentState } from "@/features/agents/state/store";
+import { isKanbanManagedTaskId, type LoadKanbanTaskDetail } from "@/lib/tasks/gateway";
 import type { CronJobSummary } from "@/lib/cron/types";
-import type { TaskBoardCard, TaskBoardStatus } from "@/features/office/tasks/types";
+import type { TaskBoardCard, TaskBoardStatus, TaskBoardWriteCapabilities, UpdateTaskBoardCard } from "@/features/office/tasks/types";
+import { NativeTaskActivity } from "./NativeTaskActivity";
 
 const STATUS_ORDER: TaskBoardStatus[] = [
   "inbox",
@@ -160,28 +162,35 @@ function CardChip({
 }
 
 export function TaskBoardView({
+  id,
   title,
   subtitle,
   agents,
   cardsByStatus,
   selectedCard,
+  project,
+  loadNativeTaskDetail,
   activeRuns,
   cronJobs,
   cronLoading,
   cronError,
   taskCaptureDebug,
   onCreateCard,
+  writeCapabilities,
   onMoveCard,
   onSelectCard,
   onUpdateCard,
   onDeleteCard,
   onRefreshCronJobs,
 }: {
+  id?: string;
   title: string;
   subtitle: string;
+  project?: string | null;
   agents: AgentState[];
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
+  loadNativeTaskDetail?: LoadKanbanTaskDetail;
   activeRuns: Array<{ runId: string; agentId: string; label: string }>;
   cronJobs: CronJobSummary[];
   cronLoading: boolean;
@@ -201,12 +210,15 @@ export function TaskBoardView({
     sharedTasksError: string | null;
   };
   onCreateCard: () => void;
+  writeCapabilities?: TaskBoardWriteCapabilities;
   onMoveCard: (cardId: string, status: TaskBoardStatus) => void;
   onSelectCard: (cardId: string | null) => void;
-  onUpdateCard: (cardId: string, patch: Partial<TaskBoardCard>) => void;
+  onUpdateCard: UpdateTaskBoardCard;
   onDeleteCard: (cardId: string) => void;
   onRefreshCronJobs: () => void;
 }) {
+  const canEdit = (id: string) => !isKanbanManagedTaskId(id) || writeCapabilities?.updateNative === true;
+  const selectedIsNative = selectedCard ? isKanbanManagedTaskId(selectedCard.id) : false;
   const workingCount = cardsByStatus.working.length;
   const attentionCount = cardsByStatus.needs_attention.length;
   const learnedCount = STATUS_ORDER.reduce(
@@ -216,7 +228,7 @@ export function TaskBoardView({
   );
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-transparent text-white">
+    <section id={id} className="flex h-full min-h-0 flex-col bg-transparent text-white">
       <div className="border-b border-emerald-500/10 bg-[#070b09]/25 px-4 py-3 backdrop-blur-[1px]">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -246,13 +258,15 @@ export function TaskBoardView({
             <button
               type="button"
               onClick={onCreateCard}
-              className="inline-flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-emerald-100 transition-colors hover:border-emerald-400/50 hover:text-white"
+              disabled={writeCapabilities?.create === false}
+              className="inline-flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-emerald-100 transition-colors hover:border-emerald-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
               New Task
             </button>
           </div>
         </div>
+        {project ? <p className="mt-2 break-all text-xs text-sky-200">Studio project · {project}</p> : null}
         {cronError ? (
           <div className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-100">
             {cronError}
@@ -296,9 +310,9 @@ export function TaskBoardView({
       </div>
 
       <div
-        className={`grid min-h-0 flex-1 overflow-hidden ${selectedCard ? "grid-cols-[minmax(0,1fr)_300px]" : "grid-cols-1"}`}
+        className={`grid min-h-0 flex-1 grid-cols-1 overflow-hidden ${selectedCard ? "sm:grid-cols-[minmax(0,1fr)_300px]" : ""}`}
       >
-        <div className="min-h-0 overflow-auto px-4 py-4">
+        <div className={`min-h-0 overflow-auto px-4 py-4 ${selectedCard ? "hidden sm:block" : ""}`}>
           <div className="grid min-w-[760px] grid-cols-5 gap-3">
             {STATUS_ORDER.map((status) => {
               const meta = STATUS_META[status];
@@ -312,7 +326,7 @@ export function TaskBoardView({
                   }}
                   onDrop={(event) => {
                     const cardId = stopAndGetCardId(event);
-                    if (!cardId) return;
+                    if (!cardId || !canEdit(cardId)) return;
                     onMoveCard(cardId, status);
                   }}
                   className="flex min-h-[420px] flex-col rounded-xl border border-white/10 bg-black/14 backdrop-blur-[1px]"
@@ -350,8 +364,8 @@ export function TaskBoardView({
                           <button
                             key={card.id}
                             type="button"
-                            draggable
-                            aria-label={`${card.title} — ${meta.label}. Arrow keys to move between columns.`}
+                            draggable={canEdit(card.id)}
+                            aria-label={`${card.title} — ${meta.label}.${canEdit(card.id) ? " Arrow keys to move between columns." : ""}`}
                             onDragStart={(event) => {
                               event.dataTransfer.setData("text/task-card-id", card.id);
                               event.dataTransfer.effectAllowed = "move";
@@ -360,6 +374,7 @@ export function TaskBoardView({
                               onSelectCard(selectedCard?.id === card.id ? null : card.id)
                             }
                             onKeyDown={(event: ReactKeyboardEvent) => {
+                              if (!canEdit(card.id)) return;
                               const currentIdx = STATUS_ORDER.indexOf(card.status);
                               if (
                                 event.key === "ArrowRight" &&
@@ -459,6 +474,7 @@ export function TaskBoardView({
               <button
                 type="button"
                 onClick={() => onSelectCard(null)}
+                aria-label="Close task details"
                 className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/40 hover:text-white/70"
               >
                 Close
@@ -470,9 +486,12 @@ export function TaskBoardView({
                   Title
                 </span>
                 <input
+                  disabled={!canEdit(selectedCard.id)}
                   value={selectedCard.title}
+                  maxLength={500}
+                  onBlur={() => onUpdateCard(selectedCard.id, { title: selectedCard.title }, "save")}
                   onChange={(event) =>
-                    onUpdateCard(selectedCard.id, { title: event.target.value })
+                    onUpdateCard(selectedCard.id, { title: event.target.value }, "draft")
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 />
@@ -483,20 +502,42 @@ export function TaskBoardView({
                   Description
                 </span>
                 <textarea
+                  disabled={!canEdit(selectedCard.id)}
                   rows={4}
                   value={selectedCard.description}
+                  maxLength={5000}
+                  onBlur={() => onUpdateCard(selectedCard.id, { description: selectedCard.description }, "save")}
                   onChange={(event) =>
-                    onUpdateCard(selectedCard.id, { description: event.target.value })
+                    onUpdateCard(selectedCard.id, { description: event.target.value }, "draft")
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 />
               </label>
+
+              <button
+                type="button"
+                className="ui-btn-secondary px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={!canEdit(selectedCard.id)}
+                onClick={() => onUpdateCard(selectedCard.id, {
+                  title: selectedCard.title,
+                  description: selectedCard.description,
+                }, "save")}
+              >
+                Save task text
+              </button>
+
+              {selectedIsNative && (loadNativeTaskDetail ? (
+                <NativeTaskActivity key={selectedCard.id} taskId={selectedCard.id} load={loadNativeTaskDetail} />
+              ) : (
+                <p className="text-xs text-white/55">Native task activity is unavailable on this connection.</p>
+              ))}
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
                   Status
                 </span>
                 <select
+                  disabled={!canEdit(selectedCard.id)}
                   value={selectedCard.status}
                   onChange={(event) =>
                     onMoveCard(selectedCard.id, event.target.value as TaskBoardStatus)
@@ -516,6 +557,7 @@ export function TaskBoardView({
                   Assigned agent
                 </span>
                 <select
+                  disabled={!canEdit(selectedCard.id)}
                   value={selectedCard.assignedAgentId ?? ""}
                   onChange={(event) =>
                     onUpdateCard(selectedCard.id, {
@@ -538,6 +580,7 @@ export function TaskBoardView({
                   Platform
                 </span>
                 <input
+                  disabled={selectedIsNative}
                   value={selectedCard.channel ?? ""}
                   placeholder="telegram, discord, slack, cli…"
                   onChange={(event) =>
@@ -554,6 +597,7 @@ export function TaskBoardView({
                   Model
                 </span>
                 <input
+                  disabled={selectedIsNative}
                   value={selectedCard.model ?? ""}
                   placeholder="hermes-4-405b"
                   onChange={(event) =>
@@ -570,6 +614,7 @@ export function TaskBoardView({
                   Skills (comma separated)
                 </span>
                 <input
+                  disabled={selectedIsNative}
                   value={selectedCard.skills.join(", ")}
                   placeholder="github-review, deploy-checklist"
                   onChange={(event) =>
@@ -589,6 +634,7 @@ export function TaskBoardView({
                   ☤ Learned a new skill
                 </span>
                 <input
+                  disabled={selectedIsNative}
                   type="checkbox"
                   checked={selectedCard.learnedSkill}
                   onChange={(event) =>
@@ -603,6 +649,7 @@ export function TaskBoardView({
                   Linked active run
                 </span>
                 <select
+                  disabled={selectedIsNative}
                   value={selectedCard.runId ?? ""}
                   onChange={(event) =>
                     onUpdateCard(selectedCard.id, { runId: event.target.value || null })
@@ -623,6 +670,7 @@ export function TaskBoardView({
                   Linked playbook
                 </span>
                 <select
+                  disabled={selectedIsNative}
                   value={selectedCard.playbookJobId ?? ""}
                   onChange={(event) =>
                     onUpdateCard(selectedCard.id, {
@@ -645,6 +693,7 @@ export function TaskBoardView({
                   Notes
                 </span>
                 <textarea
+                  disabled={selectedIsNative}
                   rows={3}
                   value={selectedCard.notes.join("\n")}
                   onChange={(event) =>
@@ -661,6 +710,7 @@ export function TaskBoardView({
 
               <div className="space-y-2 rounded border border-white/8 bg-white/[0.03] px-3 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-white/38">
                 <div>Source: {selectedCard.source.replaceAll("_", " ")}.</div>
+                {!selectedIsNative && selectedCard.project ? <div className="break-all">Project · {selectedCard.project}</div> : null}
                 {selectedCard.subagentCount > 0 ? (
                   <div>Subagents spawned: {selectedCard.subagentCount}.</div>
                 ) : null}
@@ -673,8 +723,13 @@ export function TaskBoardView({
 
               <button
                 type="button"
-                onClick={() => onDeleteCard(selectedCard.id)}
-                className="inline-flex items-center gap-2 rounded border border-rose-500/25 bg-rose-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-100 transition-colors hover:border-rose-400/50 hover:text-white"
+                disabled={selectedIsNative && writeCapabilities?.deleteNative !== true}
+                onClick={() => {
+                  if (selectedIsNative &&
+                    !window.confirm(`Permanently delete “${selectedCard.title}” from Hermes Kanban?`)) return;
+                  onDeleteCard(selectedCard.id);
+                }}
+                className="inline-flex items-center gap-2 rounded border border-rose-500/25 bg-rose-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-100 transition-colors hover:border-rose-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete Task

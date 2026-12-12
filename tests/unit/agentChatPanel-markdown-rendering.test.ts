@@ -176,3 +176,27 @@ describe("AgentChatPanel markdown rendering", () => {
     expect(screen.queryByText(/"file_path"/)).toBeNull();
   });
 });
+
+it("shows live subagents and puts measured output tokens under their reply only", () => {
+  const agent = createAgent();
+  agent.outputLines = ["Older reply", "Measured reply", "Reply without usage"];
+  agent.transcriptEntries = agent.outputLines.map((text, index) => ({
+    entryId: `entry-${index}`, sessionKey: agent.sessionKey, text, runId: `run-${index}`,
+    kind: "assistant", role: "assistant", source: "runtime-chat", timestampMs: index,
+    sequenceKey: index, confirmed: true, fingerprint: "", ...(index === 1 ? { outputTokens: 42 } : {}),
+  }));
+  const props = {
+    agent, isSelected: true, canSend: true, models: [], stopBusy: false,
+    onLoadMoreHistory: vi.fn(), onModelChange: vi.fn(), onThinkingChange: vi.fn(),
+    onDraftChange: vi.fn(), onSend: vi.fn(), onStopRun: vi.fn(), onAvatarShuffle: vi.fn(),
+  };
+  const { rerender, unmount } = render(createElement(AgentChatPanel, { ...props, liveSubagentCount: 2 }));
+  expect(screen.getByText("2 active subagents")).toHaveAttribute("role", "status");
+  const measuredCard = screen.getByText("Measured reply").closest(".ui-chat-assistant-card")?.parentElement;
+  expect(measuredCard).toContainElement(screen.getByText("42 output tokens"));
+  expect(screen.getAllByText(/output tokens$/)).toHaveLength(1);
+  expect(measuredCard).not.toContainElement(screen.getByText("Reply without usage"));
+  rerender(createElement(AgentChatPanel, props));
+  expect(screen.queryByText("2 active subagents")).toBeNull();
+  unmount();
+});

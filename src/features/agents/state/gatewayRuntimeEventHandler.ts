@@ -8,6 +8,7 @@ import {
   type ChatEventPayload,
 } from "@/features/agents/state/runtimeEventBridge";
 import { decideSummaryRefreshEvent } from "@/features/agents/state/runtimeEventPolicy";
+import { isInferredRunId } from "@/features/agents/state/inferredRunId";
 import { isClosedRun } from "@/features/agents/state/runtimeTerminalWorkflow";
 import {
   createRuntimeEventCoordinatorState,
@@ -28,6 +29,7 @@ import {
   parseAgentIdFromSessionKey,
 } from "@/lib/gateway/GatewayClient";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
+import { isObservationalLifecycleFrame } from "@/lib/runtime/officeActivity";
 import {
   extractText,
   extractThinking,
@@ -79,9 +81,10 @@ export type GatewayRuntimeEventHandler = {
   dispose: () => void;
 };
 
-const findAgentBySessionKey = (agents: AgentState[], sessionKey: string): string | null => {
+const findAgentBySessionKey = (agents: AgentState[], sessionKey: string, exactOnly = false): string | null => {
   const exact = agents.find((agent) => isSameSessionKey(agent.sessionKey, sessionKey));
   if (exact) return exact.agentId;
+  if (exactOnly) return null;
   // Transport sessions such as Telegram or WhatsApp can extend the canonical main session key.
   // Falling back to the parsed agent id keeps runtime recovery transport-agnostic.
   const parsedAgentId = parseAgentIdFromSessionKey(sessionKey);
@@ -103,13 +106,14 @@ export function createGatewayRuntimeEventHandler(
   deps: GatewayRuntimeEventHandlerDeps
 ): GatewayRuntimeEventHandler {
   const now = deps.now ?? (() => Date.now());
-  const CLOSED_RUN_TTL_MS = 30_000;
+  const CLOSED_RUN_TTL_MS = 5 * 60_000;
   const LIFECYCLE_FALLBACK_DELAY_MS = 0;
 
   let coordinatorState = createRuntimeEventCoordinatorState();
 
   const lifecycleFallbackTimerIdByRun = new Map<string, number>();
   let summaryRefreshTimer: number | null = null;
+  const arrivingRuns = new Map<string, { runId: string; at: number; sequence: number | undefined }>();
 
   const toRunId = (runId?: string | null): string => runId?.trim() ?? "";
 
@@ -261,6 +265,7 @@ export function createGatewayRuntimeEventHandler(
       deps.clearTimeout(timerId);
     }
     lifecycleFallbackTimerIdByRun.clear();
+    arrivingRuns.clear();
     coordinatorState = createRuntimeEventCoordinatorState();
   };
 
@@ -284,18 +289,29 @@ export function createGatewayRuntimeEventHandler(
     coordinatorState = markChatRunSeen(coordinatorState, payload.runId);
 
     const agentsSnapshot = deps.getAgents();
-    const agentId = findAgentBySessionKey(agentsSnapshot, payload.sessionKey);
+    const agentId = findAgentBySessionKey(agentsSnapshot, payload.sessionKey, payload.source === "hermes-agent");
     if (!agentId) return;
-    const agent = agentsSnapshot.find((entry) => entry.agentId === agentId);
-    const activeRunId = agent?.runId?.trim() ?? "";
-    const role = resolveRole(payload.message);
+    const currentAgent = agentsSnapshot.find((entry) => entry.agentId === agentId);
     const nowMs = now();
+    const arriving = arrivingRuns.get(payload.sessionKey);
+    const pending = arriving && nowMs - arriving.at < CLOSED_RUN_TTL_MS ? arriving : null;
+    if (arriving && !pending) arrivingRuns.delete(payload.sessionKey);
+    if (pending?.runId === payload.runId && pending.sequence !== undefined &&
+      payload.seq !== undefined && payload.seq <= pending.sequence) return;
+    const usePending = pending && currentAgent && (!currentAgent.runId || isInferredRunId(currentAgent.runId));
+    const agent = usePending ? { ...currentAgent, runId: pending.runId, runStartedAt: pending.at } : currentAgent;
+    const rawActiveRunId = agent?.runId?.trim() ?? "";
+    // A placeholder runId from history inference must not block the real run's frames.
+    const activeRunId = isInferredRunId(rawActiveRunId) ? "" : rawActiveRunId;
+    const role = resolveRole(payload.message);
 
     if (payload.runId && activeRunId && activeRunId !== payload.runId) {
       clearRunTracking(payload.runId);
       return;
     }
+    // Runs started outside this browser (team assignments) carry a runId: adopt them.
     if (
+      !payload.runId &&
       !activeRunId &&
       agent?.status !== "running" &&
       payload.state === "delta" &&
@@ -329,6 +345,14 @@ export function createGatewayRuntimeEventHandler(
     });
     coordinatorState = activityReduced.state;
     executeCoordinatorEffects(activityReduced.effects);
+
+    if (payload.runId) {
+      if (payload.state === "delta") {
+        arrivingRuns.set(payload.sessionKey, { runId: payload.runId, at: pending?.at ?? nowMs, sequence: payload.seq });
+      } else if (pending?.runId === payload.runId) {
+        arrivingRuns.delete(payload.sessionKey);
+      }
+    }
 
     const nextTextRaw = extractText(payload.message);
     const nextText = nextTextRaw ? stripUiMetadata(nextTextRaw) : null;
@@ -465,11 +489,12 @@ export function createGatewayRuntimeEventHandler(
     if (eventKind === "runtime-chat") {
       const payload = event.payload as ChatEventPayload | undefined;
       if (!payload) return;
-      handleRuntimeChatEvent(payload);
+      handleRuntimeChatEvent({ ...payload, seq: payload.seq ?? event.seq });
       return;
     }
 
     if (eventKind === "runtime-agent") {
+      if (isObservationalLifecycleFrame(event)) return;
       const payload = event.payload as AgentEventPayload | undefined;
       if (!payload) return;
       handleRuntimeAgentEvent(payload);

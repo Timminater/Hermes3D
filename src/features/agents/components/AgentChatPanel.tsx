@@ -19,8 +19,11 @@ import type { AgentAvatarProfile } from "@/lib/avatars/profile";
 import { rewriteMediaLinesToMarkdown } from "@/lib/text/media-markdown";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
 import { isNearBottom } from "@/lib/dom";
+import { useMobileChatMode } from "@/hooks/useMobileChatViewport";
+import { shouldSendOnComposerEnter } from "@/lib/isTypingTarget";
 import { useVoiceRecorder, type VoiceRecorderState, type VoiceSendPayload } from "@/hooks/useVoiceRecorder";
 import { AgentAvatar } from "./AgentAvatar";
+import { ExecApprovalCard } from "@/features/agents/approvals/ExecApprovalCard";
 import type {
   ExecApprovalDecision,
   PendingExecApproval,
@@ -134,10 +137,13 @@ type AgentChatPanelProps = {
   models: GatewayModelChoice[];
   stopBusy: boolean;
   stopDisabledReason?: string | null;
+  liveSubagentCount?: number;
   onLoadMoreHistory: () => void;
   onOpenSettings?: () => void;
   onRename?: (name: string) => Promise<boolean>;
   onNewSession?: () => Promise<void> | void;
+  canChangeModel?: boolean;
+  canChangeThinking?: boolean;
   onModelChange: (value: string | null) => void;
   onThinkingChange: (value: string | null) => void;
   onToolCallingToggle?: (enabled: boolean) => void;
@@ -151,78 +157,6 @@ type AgentChatPanelProps = {
   onResolveExecApproval?: (id: string, decision: ExecApprovalDecision) => void;
   onVoiceSend?: (payload: VoiceSendPayload) => Promise<void>;
 };
-
-const formatApprovalExpiry = (timestampMs: number): string => {
-  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "Unknown";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(timestampMs));
-};
-
-const ExecApprovalCard = memo(function ExecApprovalCard({
-  approval,
-  onResolve,
-}: {
-  approval: PendingExecApproval;
-  onResolve?: (id: string, decision: ExecApprovalDecision) => void;
-}) {
-  const disabled = approval.resolving || !onResolve;
-  return (
-    <div
-      className={`w-full ${ASSISTANT_MAX_WIDTH_EXPANDED_CLASS} ${ASSISTANT_GUTTER_CLASS} ui-badge-approval self-start rounded-md px-3 py-2 shadow-2xs`}
-      data-testid={`exec-approval-card-${approval.id}`}
-    >
-      <div className="type-meta">
-        Exec approval required
-      </div>
-      <div className="mt-2 rounded-md bg-surface-3 px-2 py-1.5 shadow-2xs">
-        <div className="font-mono text-[10px] font-semibold text-foreground">{approval.command}</div>
-      </div>
-      <div className="mt-2 grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
-        <div>Host: {approval.host ?? "unknown"}</div>
-        <div>Expires: {formatApprovalExpiry(approval.expiresAtMs)}</div>
-        {approval.cwd ? <div className="sm:col-span-2">CWD: {approval.cwd}</div> : null}
-      </div>
-      {approval.error ? (
-        <div className="ui-alert-danger mt-2 rounded-md px-2 py-1 text-[11px] shadow-2xs">
-          {approval.error}
-        </div>
-      ) : null}
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="rounded-md border border-border/70 bg-surface-3 px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
-          onClick={() => onResolve?.(approval.id, "allow-once")}
-          disabled={disabled}
-          aria-label={`Allow once for exec approval ${approval.id}`}
-        >
-          Allow once
-        </button>
-        <button
-          type="button"
-          className="rounded-md border border-border/70 bg-surface-3 px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
-          onClick={() => onResolve?.(approval.id, "allow-always")}
-          disabled={disabled}
-          aria-label={`Always allow for exec approval ${approval.id}`}
-        >
-          Always allow
-        </button>
-        <button
-          type="button"
-          className="ui-btn-danger rounded-md px-2.5 py-1 font-mono text-[12px] font-medium tracking-[0.02em] transition disabled:cursor-not-allowed disabled:opacity-60"
-          onClick={() => onResolve?.(approval.id, "deny")}
-          disabled={disabled}
-          aria-label={`Deny exec approval ${approval.id}`}
-        >
-          Deny
-        </button>
-      </div>
-    </div>
-  );
-});
 
 const ToolCallDetails = memo(function ToolCallDetails({
   line,
@@ -385,6 +319,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
   thinkingToolLines,
   thinkingDurationMs,
   contentText,
+  outputTokens,
   streaming,
 }: {
   avatarSeed: string;
@@ -397,6 +332,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
   thinkingToolLines?: string[];
   thinkingDurationMs?: number;
   contentText?: string | null;
+  outputTokens?: number;
   streaming?: boolean;
 }) {
   const resolvedTimestamp = typeof timestampMs === "number" ? timestampMs : null;
@@ -514,6 +450,11 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
                 )}
               </div>
             ) : null}
+            {hasContent && typeof outputTokens === "number" ? (
+              <div className="type-meta text-muted-foreground">
+                {outputTokens.toLocaleString()} {outputTokens === 1 ? "output token" : "output tokens"}
+              </div>
+            ) : null}
           </div>
         )}
       </div>
@@ -607,6 +548,7 @@ const AgentChatFinalItems = memo(function AgentChatFinalItems({
             thinkingEvents={block.traceEvents}
             thinkingDurationMs={block.thinkingDurationMs}
             contentText={block.text}
+            outputTokens={block.outputTokens}
             streaming={streaming}
           />
         );
@@ -839,6 +781,7 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
               {pendingExecApprovals.map((approval) => (
                 <ExecApprovalCard
                   key={approval.id}
+                  className={`${ASSISTANT_MAX_WIDTH_EXPANDED_CLASS} ${ASSISTANT_GUTTER_CLASS}`}
                   approval={approval}
                   onResolve={onResolveExecApproval}
                 />
@@ -889,6 +832,7 @@ const InlineHoverTooltip = ({
 
 const AgentChatComposer = memo(function AgentChatComposer({
   value,
+  mobile,
   onChange,
   onKeyDown,
   onSend,
@@ -913,6 +857,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   inputRef,
   modelOptions,
   modelValue,
+  canChangeModel,
   allowThinking,
   thinkingValue,
   onModelChange,
@@ -923,6 +868,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   onThinkingTracesToggle,
 }: {
   value: string;
+  mobile: boolean;
   onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onSend: () => void;
@@ -947,6 +893,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   inputRef: (el: HTMLTextAreaElement | HTMLInputElement | null) => void;
   modelOptions: { value: string; label: string }[];
   modelValue: string;
+  canChangeModel: boolean;
   allowThinking: boolean;
   thinkingValue: string;
   onModelChange: (value: string | null) => void;
@@ -1006,12 +953,13 @@ const AgentChatComposer = memo(function AgentChatComposer({
   const thinkingSelectWidthCh = Math.max(9, Math.min(22, thinkingSelectedLabel.length + 6));
   return (
     <>
-      <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+      <div className="mobile-chat-secondary mb-1.5 flex items-center justify-between gap-2 px-1">
         <div className="flex min-w-0 items-center gap-2">
           <InlineHoverTooltip text="Choose model">
             <select
               className="ui-input ui-control-important h-6 min-w-0 rounded-md border-white/10 px-1.5 text-[10px] font-semibold text-white"
               aria-label="Model"
+              disabled={!canChangeModel || !canSend || running || modelOptions.length === 0}
               value={modelValue}
               style={{ ...CHAT_SELECT_STYLE, width: `${modelSelectWidthCh}ch` }}
               onChange={(event) => {
@@ -1193,7 +1141,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             {voiceError ?? voiceStatusText ?? attachmentStatus}
           </div>
         ) : null}
-        <div className="flex items-end gap-2">
+        <div className={`flex items-end gap-2 ${mobile ? "flex-wrap [&>button:last-child]:ml-auto [&>button:last-child]:min-h-11" : ""}`}>
           <input
             ref={attachmentInputRef}
             type="file"
@@ -1206,9 +1154,12 @@ const AgentChatComposer = memo(function AgentChatComposer({
             ref={inputRef}
             rows={1}
             value={value}
-            className="chat-composer-input min-h-[64px] flex-1 resize-none border-0 bg-transparent px-0 py-1 text-[15px] leading-6 text-foreground outline-none shadow-none transition placeholder:text-muted-foreground/65 focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+            className={`chat-composer-input min-w-0 resize-none border-0 bg-transparent px-0 py-1 leading-6 text-foreground outline-none shadow-none transition placeholder:text-muted-foreground/65 focus:outline-none focus-visible:outline-none focus-visible:ring-0 ${
+              mobile ? "min-h-9 max-h-24 w-full flex-none text-base" : "min-h-[64px] flex-1 text-[15px]"
+            }`}
             onChange={onChange}
             onKeyDown={onKeyDown}
+            enterKeyHint={mobile ? "enter" : undefined}
             placeholder="type a message"
           />
           <button
@@ -1221,7 +1172,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
           >
             <span className="inline-flex items-center gap-1.5">
               <Paperclip className="h-3.5 w-3.5" />
-              <span>Attach</span>
+              <span className={mobile ? "sr-only" : undefined}>Attach</span>
             </span>
           </button>
           {voiceEnabled ? (
@@ -1240,7 +1191,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             >
               <span className="inline-flex items-center gap-1.5">
                 {voiceRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                <span>{voiceLabel}</span>
+                <span className={mobile ? "sr-only" : undefined}>{voiceLabel}</span>
               </span>
             </button>
           ) : null}
@@ -1278,10 +1229,13 @@ export const AgentChatPanel = ({
   models,
   stopBusy,
   stopDisabledReason = null,
+  liveSubagentCount = 0,
   onLoadMoreHistory,
   onOpenSettings,
   onRename,
   onNewSession,
+  canChangeModel = true,
+  canChangeThinking = true,
   onModelChange,
   onThinkingChange,
   onToolCallingToggle = noopToggle,
@@ -1295,6 +1249,7 @@ export const AgentChatPanel = ({
   onResolveExecApproval,
   onVoiceSend,
 }: AgentChatPanelProps) => {
+  const mobile = useMobileChatMode();
   const [draftValue, setDraftValue] = useState(agent.draft);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const [renameEditing, setRenameEditing] = useState(false);
@@ -1309,9 +1264,10 @@ export const AgentChatPanel = ({
   const renameEditorRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomNextOutputRef = useRef(false);
   const plainDraftRef = useRef(agent.draft);
-  const draftIdentityRef = useRef<{ agentId: string; sessionKey: string }>({
+  const draftIdentityRef = useRef<{ agentId: string; sessionKey: string; sessionEpoch?: number }>({
     agentId: agent.agentId,
     sessionKey: agent.sessionKey,
+    sessionEpoch: agent.sessionEpoch,
   });
   const pendingResizeFrameRef = useRef<number | null>(null);
   const {
@@ -1340,11 +1296,13 @@ export const AgentChatPanel = ({
     const previousIdentity = draftIdentityRef.current;
     const identityChanged =
       previousIdentity.agentId !== agent.agentId ||
-      previousIdentity.sessionKey !== agent.sessionKey;
+      previousIdentity.sessionKey !== agent.sessionKey ||
+      previousIdentity.sessionEpoch !== agent.sessionEpoch;
     if (identityChanged) {
       draftIdentityRef.current = {
         agentId: agent.agentId,
         sessionKey: agent.sessionKey,
+        sessionEpoch: agent.sessionEpoch,
       };
       plainDraftRef.current = agent.draft;
       setDraftValue(agent.draft);
@@ -1356,7 +1314,7 @@ export const AgentChatPanel = ({
     if (agent.draft.length !== 0) return;
     plainDraftRef.current = "";
     setDraftValue("");
-  }, [agent.agentId, agent.draft, agent.sessionKey]);
+  }, [agent.agentId, agent.draft, agent.sessionKey, agent.sessionEpoch]);
 
   useEffect(() => {
     setRenameEditing(false);
@@ -1413,10 +1371,11 @@ export const AgentChatPanel = ({
     () =>
       buildFinalAgentChatItems({
         outputLines: agent.outputLines,
+        transcriptEntries: agent.transcriptEntries,
         showThinkingTraces: agent.showThinkingTraces,
         toolCallingEnabled: agent.toolCallingEnabled,
       }),
-    [agent.outputLines, agent.showThinkingTraces, agent.toolCallingEnabled]
+    [agent.outputLines, agent.showThinkingTraces, agent.toolCallingEnabled, agent.transcriptEntries]
   );
   const running = agent.status === "running";
   const renderBlocks = useMemo(() => buildAgentChatRenderBlocks(chatItems), [chatItems]);
@@ -1440,7 +1399,7 @@ export const AgentChatPanel = ({
         const alias = typeof entry.name === "string" ? entry.name.trim() : "";
         return {
           value: key,
-          label: !alias || alias === key ? key : alias,
+          label: !alias || alias === key ? key : `${alias} · ${entry.provider}`,
           reasoning: entry.reasoning,
         };
       }),
@@ -1452,7 +1411,7 @@ export const AgentChatPanel = ({
       ? [{ value: modelValue, label: modelValue, reasoning: undefined }, ...modelOptions]
       : modelOptions;
   const selectedModel = modelOptionsWithFallback.find((option) => option.value === modelValue);
-  const allowThinking = selectedModel?.reasoning !== false;
+  const allowThinking = canChangeThinking && selectedModel?.reasoning !== false;
 
   const avatarSeed = agent.avatarSeed ?? agent.agentId;
   const avatarProfile = agent.avatarProfile ?? null;
@@ -1474,13 +1433,11 @@ export const AgentChatPanel = ({
 
   const handleComposerKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-      if (event.key !== "Enter" || event.shiftKey) return;
-      if (event.defaultPrevented) return;
+      if (!shouldSendOnComposerEnter(event.nativeEvent, mobile)) return;
       event.preventDefault();
       handleSend(draftValue);
     },
-    [draftValue, handleSend]
+    [draftValue, handleSend, mobile]
   );
 
   const handleComposerSend = useCallback(() => {
@@ -1639,7 +1596,7 @@ export const AgentChatPanel = ({
 
   return (
     <div data-agent-panel className="group fade-up relative flex h-full w-full flex-col">
-      <div className="px-3 pt-2 sm:px-4 sm:pt-3">
+      <div className="mobile-chat-secondary px-3 pt-2 sm:px-4 sm:pt-3">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="group/avatar relative">
@@ -1728,6 +1685,11 @@ export const AgentChatPanel = ({
                   )}
                 </div>
               </div>
+              {liveSubagentCount > 0 ? (
+                <div className="type-meta text-muted-foreground" role="status">
+                  {liveSubagentCount} active {liveSubagentCount === 1 ? "subagent" : "subagents"}
+                </div>
+              ) : null}
               {renameError ? (
                 <div className="ui-text-danger mt-1 text-[11px]">{renameError}</div>
               ) : null}
@@ -1793,6 +1755,7 @@ export const AgentChatPanel = ({
         <div className="mt-3">
           <AgentChatComposer
             value={draftValue}
+            mobile={mobile}
             inputRef={handleDraftRef}
             onChange={handleComposerChange}
             onKeyDown={handleComposerKeyDown}
@@ -1820,6 +1783,7 @@ export const AgentChatPanel = ({
               label: option.label,
             }))}
             modelValue={modelValue}
+            canChangeModel={canChangeModel}
             allowThinking={allowThinking}
             thinkingValue={agent.thinkingLevel ?? ""}
             onModelChange={onModelChange}

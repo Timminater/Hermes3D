@@ -1,7 +1,9 @@
 import { Billboard, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { AgentAvatarGlbModel } from "@/features/agents/components/AgentAvatarGlbModel";
+import { AgentAvatarLongHair, AgentAvatarSkirt } from "@/features/agents/components/AgentAvatarWardrobe";
 import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
 import {
   AGENT_SCALE,
@@ -72,6 +74,9 @@ const clampSpeechBubbleText = (value: string) => {
   return { text: `${slice}…`, truncated: true };
 };
 
+const AGENT_POINTER_HEIGHT = 0.79;
+const AGENT_POINTER_RADIUS = 0.21;
+
 export const AgentModel = memo(function AgentModel({
   agentId,
   name,
@@ -95,6 +100,11 @@ export const AgentModel = memo(function AgentModel({
   const rightArmRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
   const rightLegRef = useRef<THREE.Group>(null);
+  const limbTargets = useMemo(
+    () => ({ leftArm: leftArmRef, rightArm: rightArmRef, leftLeg: leftLegRef, rightLeg: rightLegRef }),
+    [],
+  );
+  const [modelLoaded, setModelLoaded] = useState(false);
   const statusDotMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const pulseRingRef = useRef<THREE.Mesh>(null);
   const pulseRingMatRef = useRef<THREE.MeshBasicMaterial>(null);
@@ -611,6 +621,8 @@ export const AgentModel = memo(function AgentModel({
   const hairStyle = resolvedAppearance.hair.style;
   const topStyle = resolvedAppearance.clothing.topStyle;
   const bottomStyle = resolvedAppearance.clothing.bottomStyle;
+  const hasShortLegs = bottomStyle === "shorts" || bottomStyle === "skirt";
+  const legUpperColor = bottomStyle === "skirt" ? skin : trouserColor;
   const hatStyle = resolvedAppearance.accessories.hatStyle;
   const showGlasses = resolvedAppearance.accessories.glasses;
   const showHeadset = resolvedAppearance.accessories.headset;
@@ -622,6 +634,7 @@ export const AgentModel = memo(function AgentModel({
   const topAccentColor = topStyle === "jacket" ? "#2a3648" : cuffColor;
 
   const faceTexture = useMemo(() => {
+    if (modelLoaded) return null;
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -645,7 +658,9 @@ export const AgentModel = memo(function AgentModel({
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
-  }, [skin]);
+  }, [modelLoaded, skin]);
+
+  useEffect(() => () => faceTexture?.dispose(), [faceTexture]);
 
   const resolvedSpeechText =
     showSpeech && speechText?.trim()
@@ -724,149 +739,179 @@ export const AgentModel = memo(function AgentModel({
     nameplateText.length > 9 ? 0.118 : nameplateText.length > 7 ? 0.13 : 0.144;
 
   return (
-    <group
-      ref={groupRef}
-      scale={[AGENT_SCALE, AGENT_SCALE, AGENT_SCALE]}
-      onPointerOver={(event) => {
-        event.stopPropagation();
-        onHover?.(agentId);
-      }}
-      onPointerOut={() => onUnhover?.()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick?.(agentId);
-      }}
-      onContextMenu={(event) => {
-        event.stopPropagation();
-        const nativeEvent = event.nativeEvent as MouseEvent;
-        onContextMenu?.(agentId, nativeEvent.clientX, nativeEvent.clientY);
-      }}
-    >
+    <group ref={groupRef} scale={[AGENT_SCALE, AGENT_SCALE, AGENT_SCALE]}>
+      {(onHover || onUnhover || onClick || onContextMenu) && (
+        // Handler ownership is limited to this mesh. React Three Fiber would
+        // otherwise raycast every rig, accessory, and text mesh in the group.
+        <mesh
+          name="Agent pointer target"
+          visible={false}
+          position={[0, AGENT_POINTER_HEIGHT / 2, 0]}
+          onPointerOver={(event) => {
+            event.stopPropagation();
+            onHover?.(agentId);
+          }}
+          onPointerOut={() => onUnhover?.()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.delta <= 4) onClick?.(agentId);
+          }}
+          onContextMenu={(event) => {
+            event.stopPropagation();
+            const nativeEvent = event.nativeEvent as MouseEvent;
+            onContextMenu?.(agentId, nativeEvent.clientX, nativeEvent.clientY);
+          }}
+        >
+          <cylinderGeometry args={[AGENT_POINTER_RADIUS, AGENT_POINTER_RADIUS, AGENT_POINTER_HEIGHT, 10]} />
+        </mesh>
+      )}
       <mesh position={[0, 0.001, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.12, 12]} />
         <meshBasicMaterial color="#000" transparent opacity={0.2} />
       </mesh>
+      <AgentAvatarGlbModel
+        profile={resolvedAppearance}
+        limbTargets={limbTargets}
+        onLoaded={setModelLoaded}
+      />
       <group ref={rightLegRef} position={[-0.045, 0.1, 0]}>
-        {bottomStyle === "shorts" ? (
+        {!modelLoaded ? (
           <>
-            <mesh position={[0, 0.03, 0]} castShadow>
-              <boxGeometry args={[0.07, 0.08, 0.08]} />
-              <meshStandardMaterial color={trouserColor} roughness={0.75} />
-            </mesh>
-            <mesh position={[0, -0.045, 0]} castShadow>
-              <boxGeometry args={[0.05, 0.06, 0.05]} />
-              <meshStandardMaterial color={skin} roughness={0.55} />
+            {hasShortLegs ? (
+              <>
+                <mesh position={[0, 0.03, 0]} castShadow>
+                  <boxGeometry args={[0.07, 0.08, 0.08]} />
+                  <meshStandardMaterial color={legUpperColor} roughness={0.75} />
+                </mesh>
+                <mesh position={[0, -0.045, 0]} castShadow>
+                  <boxGeometry args={[0.05, 0.06, 0.05]} />
+                  <meshStandardMaterial color={skin} roughness={0.55} />
+                </mesh>
+              </>
+            ) : (
+              <>
+                <mesh castShadow>
+                  <boxGeometry args={[0.07, 0.14, 0.08]} />
+                  <meshStandardMaterial color={trouserColor} roughness={0.75} />
+                </mesh>
+                {bottomStyle === "cuffed" ? (
+                  <mesh position={[0, -0.05, 0]}>
+                    <boxGeometry args={[0.074, 0.022, 0.084]} />
+                    <meshStandardMaterial color="#d1d5db" roughness={0.75} />
+                  </mesh>
+                ) : null}
+              </>
+            )}
+            <mesh position={[0, -0.09, 0]} castShadow>
+              <boxGeometry args={[0.07, 0.05, 0.12]} />
+              <meshStandardMaterial color={shoeColor} roughness={0.75} />
             </mesh>
           </>
-        ) : (
-          <>
-            <mesh castShadow>
-              <boxGeometry args={[0.07, 0.14, 0.08]} />
-              <meshStandardMaterial color={trouserColor} roughness={0.75} />
-            </mesh>
-            {bottomStyle === "cuffed" ? (
-              <mesh position={[0, -0.05, 0]}>
-                <boxGeometry args={[0.074, 0.022, 0.084]} />
-                <meshStandardMaterial color="#d1d5db" roughness={0.75} />
-              </mesh>
-            ) : null}
-          </>
-        )}
-        <mesh position={[0, -0.09, 0]} castShadow>
-          <boxGeometry args={[0.07, 0.05, 0.12]} />
-          <meshStandardMaterial color={shoeColor} roughness={0.75} />
-        </mesh>
+        ) : null}
       </group>
       <group ref={leftLegRef} position={[0.045, 0.1, 0]}>
-        {bottomStyle === "shorts" ? (
+        {!modelLoaded ? (
           <>
-            <mesh position={[0, 0.03, 0]} castShadow>
-              <boxGeometry args={[0.07, 0.08, 0.08]} />
-              <meshStandardMaterial color={trouserColor} roughness={0.75} />
-            </mesh>
-            <mesh position={[0, -0.045, 0]} castShadow>
-              <boxGeometry args={[0.05, 0.06, 0.05]} />
-              <meshStandardMaterial color={skin} roughness={0.55} />
+            {hasShortLegs ? (
+              <>
+                <mesh position={[0, 0.03, 0]} castShadow>
+                  <boxGeometry args={[0.07, 0.08, 0.08]} />
+                  <meshStandardMaterial color={legUpperColor} roughness={0.75} />
+                </mesh>
+                <mesh position={[0, -0.045, 0]} castShadow>
+                  <boxGeometry args={[0.05, 0.06, 0.05]} />
+                  <meshStandardMaterial color={skin} roughness={0.55} />
+                </mesh>
+              </>
+            ) : (
+              <>
+                <mesh castShadow>
+                  <boxGeometry args={[0.07, 0.14, 0.08]} />
+                  <meshStandardMaterial color={trouserColor} roughness={0.75} />
+                </mesh>
+                {bottomStyle === "cuffed" ? (
+                  <mesh position={[0, -0.05, 0]}>
+                    <boxGeometry args={[0.074, 0.022, 0.084]} />
+                    <meshStandardMaterial color="#d1d5db" roughness={0.75} />
+                  </mesh>
+                ) : null}
+              </>
+            )}
+            <mesh position={[0, -0.09, 0]} castShadow>
+              <boxGeometry args={[0.07, 0.05, 0.12]} />
+              <meshStandardMaterial color={shoeColor} roughness={0.75} />
             </mesh>
           </>
-        ) : (
-          <>
-            <mesh castShadow>
-              <boxGeometry args={[0.07, 0.14, 0.08]} />
-              <meshStandardMaterial color={trouserColor} roughness={0.75} />
-            </mesh>
-            {bottomStyle === "cuffed" ? (
-              <mesh position={[0, -0.05, 0]}>
-                <boxGeometry args={[0.074, 0.022, 0.084]} />
-                <meshStandardMaterial color="#d1d5db" roughness={0.75} />
-              </mesh>
-            ) : null}
-          </>
-        )}
-        <mesh position={[0, -0.09, 0]} castShadow>
-          <boxGeometry args={[0.07, 0.05, 0.12]} />
-          <meshStandardMaterial color={shoeColor} roughness={0.75} />
-        </mesh>
+        ) : null}
       </group>
-      {showBackpack ? (
-        <group position={[0, 0.28, -0.08]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.15, 0.18, 0.06]} />
-            <meshStandardMaterial color={accessoryColor} roughness={0.75} />
-          </mesh>
-          <mesh position={[-0.06, 0.02, 0.02]}>
-            <boxGeometry args={[0.018, 0.16, 0.018]} />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.75} />
-          </mesh>
-          <mesh position={[0.06, 0.02, 0.02]}>
-            <boxGeometry args={[0.018, 0.16, 0.018]} />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.75} />
-          </mesh>
-        </group>
-      ) : null}
-      <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.18, 0.2, 0.1]} />
-        <meshStandardMaterial ref={bodyMatRef} color={topColor} roughness={0.75} />
-      </mesh>
-      {topStyle === "hoodie" ? (
+      {!modelLoaded ? (
         <>
-          <mesh position={[0, 0.35, -0.045]} castShadow>
-            <boxGeometry args={[0.17, 0.1, 0.03]} />
-            <meshStandardMaterial color={topColor} roughness={0.75} />
+          <AgentAvatarSkirt clothing={resolvedAppearance.clothing} />
+          {showBackpack ? (
+            <group position={[0, 0.28, -0.08]}>
+              <mesh castShadow>
+                <boxGeometry args={[0.15, 0.18, 0.06]} />
+                <meshStandardMaterial color={accessoryColor} roughness={0.75} />
+              </mesh>
+              <mesh position={[-0.06, 0.02, 0.02]}>
+                <boxGeometry args={[0.018, 0.16, 0.018]} />
+                <meshStandardMaterial color="#cbd5e1" roughness={0.75} />
+              </mesh>
+              <mesh position={[0.06, 0.02, 0.02]}>
+                <boxGeometry args={[0.018, 0.16, 0.018]} />
+                <meshStandardMaterial color="#cbd5e1" roughness={0.75} />
+              </mesh>
+            </group>
+          ) : null}
+          <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.18, 0.2, 0.1]} />
+            <meshStandardMaterial ref={bodyMatRef} color={topColor} roughness={0.75} />
           </mesh>
-          <mesh position={[0, 0.22, 0.056]}>
-            <boxGeometry args={[0.11, 0.03, 0.012]} />
-            <meshStandardMaterial color={cuffColor} roughness={0.75} />
-          </mesh>
-        </>
-      ) : null}
-      {topStyle === "jacket" ? (
-        <>
-          <mesh position={[0, 0.28, 0.056]}>
-            <boxGeometry args={[0.182, 0.21, 0.012]} />
-            <meshStandardMaterial color={topAccentColor} roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.28, 0.063]}>
-            <boxGeometry args={[0.034, 0.2, 0.01]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.75} />
-          </mesh>
+          {topStyle === "hoodie" ? (
+            <>
+              <mesh position={[0, 0.35, -0.045]} castShadow>
+                <boxGeometry args={[0.17, 0.1, 0.03]} />
+                <meshStandardMaterial color={topColor} roughness={0.75} />
+              </mesh>
+              <mesh position={[0, 0.22, 0.056]}>
+                <boxGeometry args={[0.11, 0.03, 0.012]} />
+                <meshStandardMaterial color={cuffColor} roughness={0.75} />
+              </mesh>
+            </>
+          ) : null}
+          {topStyle === "jacket" ? (
+            <>
+              <mesh position={[0, 0.28, 0.056]}>
+                <boxGeometry args={[0.182, 0.21, 0.012]} />
+                <meshStandardMaterial color={topAccentColor} roughness={0.75} />
+              </mesh>
+              <mesh position={[0, 0.28, 0.063]}>
+                <boxGeometry args={[0.034, 0.2, 0.01]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.75} />
+              </mesh>
+            </>
+          ) : null}
         </>
       ) : null}
       <group ref={rightArmRef} position={[-0.12, 0.28, 0]}>
-        <mesh position={[0, -0.08, 0]} castShadow>
-          <boxGeometry args={[0.06, 0.16, 0.06]} />
-          <meshStandardMaterial color={sleeveColor} roughness={0.75} />
-        </mesh>
-        {topStyle === "hoodie" ? (
-          <mesh position={[0, -0.145, 0]}>
-            <boxGeometry args={[0.064, 0.03, 0.064]} />
-            <meshStandardMaterial color={cuffColor} roughness={0.75} />
-          </mesh>
+        {!modelLoaded ? (
+          <>
+            <mesh position={[0, -0.08, 0]} castShadow>
+              <boxGeometry args={[0.06, 0.16, 0.06]} />
+              <meshStandardMaterial color={sleeveColor} roughness={0.75} />
+            </mesh>
+            {topStyle === "hoodie" ? (
+              <mesh position={[0, -0.145, 0]}>
+                <boxGeometry args={[0.064, 0.03, 0.064]} />
+                <meshStandardMaterial color={cuffColor} roughness={0.75} />
+              </mesh>
+            ) : null}
+            <mesh position={[0, -0.17, 0]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial color={skin} roughness={0.55} />
+            </mesh>
+          </>
         ) : null}
-        <mesh position={[0, -0.17, 0]} castShadow>
-          <boxGeometry args={[0.05, 0.05, 0.05]} />
-          <meshStandardMaterial color={skin} roughness={0.55} />
-        </mesh>
         <group
           ref={heldPaddleRef}
           position={[-0.01, -0.21, 0.07]}
@@ -956,201 +1001,210 @@ export const AgentModel = memo(function AgentModel({
         </group>
       </group>
       <group ref={leftArmRef} position={[0.12, 0.28, 0]}>
-        <mesh position={[0, -0.08, 0]} castShadow>
-          <boxGeometry args={[0.06, 0.16, 0.06]} />
-          <meshStandardMaterial color={sleeveColor} roughness={0.75} />
-        </mesh>
-        {topStyle === "hoodie" ? (
-          <mesh position={[0, -0.145, 0]}>
-            <boxGeometry args={[0.064, 0.03, 0.064]} />
-            <meshStandardMaterial color={cuffColor} roughness={0.75} />
-          </mesh>
+        {!modelLoaded ? (
+          <>
+            <mesh position={[0, -0.08, 0]} castShadow>
+              <boxGeometry args={[0.06, 0.16, 0.06]} />
+              <meshStandardMaterial color={sleeveColor} roughness={0.75} />
+            </mesh>
+            {topStyle === "hoodie" ? (
+              <mesh position={[0, -0.145, 0]}>
+                <boxGeometry args={[0.064, 0.03, 0.064]} />
+                <meshStandardMaterial color={cuffColor} roughness={0.75} />
+              </mesh>
+            ) : null}
+            <mesh position={[0, -0.17, 0]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial color={skin} roughness={0.55} />
+            </mesh>
+          </>
         ) : null}
-        <mesh position={[0, -0.17, 0]} castShadow>
-          <boxGeometry args={[0.05, 0.05, 0.05]} />
-          <meshStandardMaterial color={skin} roughness={0.55} />
-        </mesh>
       </group>
-      <mesh position={[0, 0.39, 0]}>
-        <boxGeometry args={[0.07, 0.05, 0.07]} />
-        <meshStandardMaterial color={skin} roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.47, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.16, 0.16, 0.14]} />
-        <meshStandardMaterial attach="material-0" color={skin} roughness={0.55} />
-        <meshStandardMaterial attach="material-1" color={skin} roughness={0.55} />
-        <meshStandardMaterial attach="material-2" color={skin} roughness={0.55} />
-        <meshStandardMaterial attach="material-3" color={skin} roughness={0.55} />
-        <meshStandardMaterial attach="material-4" map={faceTexture} roughness={0.55} />
-        <meshStandardMaterial attach="material-5" color={skin} roughness={0.55} />
-      </mesh>
-      {hairStyle === "short" ? (
-        <mesh position={[0, 0.555, 0]} castShadow>
-          <boxGeometry args={[0.17, 0.05, 0.15]} />
-          <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-        </mesh>
-      ) : null}
-      {hairStyle === "parted" ? (
+      {!modelLoaded ? (
         <>
-          <mesh position={[0, 0.555, 0]} castShadow>
-            <boxGeometry args={[0.17, 0.045, 0.15]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+          <mesh position={[0, 0.39, 0]}>
+            <boxGeometry args={[0.07, 0.05, 0.07]} />
+            <meshStandardMaterial color={skin} roughness={0.55} />
           </mesh>
-          <mesh position={[-0.035, 0.59, 0.01]} rotation={[0.1, 0, -0.2]} castShadow>
-            <boxGeometry args={[0.12, 0.03, 0.08]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+          <mesh position={[0, 0.47, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.16, 0.16, 0.14]} />
+            <meshStandardMaterial attach="material-0" color={skin} roughness={0.55} />
+            <meshStandardMaterial attach="material-1" color={skin} roughness={0.55} />
+            <meshStandardMaterial attach="material-2" color={skin} roughness={0.55} />
+            <meshStandardMaterial attach="material-3" color={skin} roughness={0.55} />
+            <meshStandardMaterial attach="material-4" map={faceTexture} roughness={0.55} />
+            <meshStandardMaterial attach="material-5" color={skin} roughness={0.55} />
+          </mesh>
+          {hairStyle === "short" ? (
+            <mesh position={[0, 0.555, 0]} castShadow>
+              <boxGeometry args={[0.17, 0.05, 0.15]} />
+              <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+            </mesh>
+          ) : null}
+          {hairStyle === "parted" ? (
+            <>
+              <mesh position={[0, 0.555, 0]} castShadow>
+                <boxGeometry args={[0.17, 0.045, 0.15]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+              <mesh position={[-0.035, 0.59, 0.01]} rotation={[0.1, 0, -0.2]} castShadow>
+                <boxGeometry args={[0.12, 0.03, 0.08]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+            </>
+          ) : null}
+          {hairStyle === "spiky" ? (
+            <>
+              <mesh position={[0, 0.55, 0]} castShadow>
+                <boxGeometry args={[0.16, 0.035, 0.14]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+              <mesh position={[-0.05, 0.59, 0]} rotation={[0, 0, -0.2]} castShadow>
+                <boxGeometry args={[0.04, 0.06, 0.04]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+              <mesh position={[0, 0.605, 0]} rotation={[0, 0, 0]} castShadow>
+                <boxGeometry args={[0.04, 0.08, 0.04]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+              <mesh position={[0.05, 0.59, 0]} rotation={[0, 0, 0.2]} castShadow>
+                <boxGeometry args={[0.04, 0.06, 0.04]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+            </>
+          ) : null}
+          {hairStyle === "bun" ? (
+            <>
+              <mesh position={[0, 0.548, 0]} castShadow>
+                <boxGeometry args={[0.17, 0.04, 0.15]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+              <mesh position={[0, 0.6, -0.035]} castShadow>
+                <sphereGeometry args={[0.042, 14, 14]} />
+                <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
+              </mesh>
+            </>
+          ) : null}
+          <AgentAvatarLongHair hair={resolvedAppearance.hair} />
+          {hatStyle === "cap" ? (
+            <>
+              <mesh position={[0, 0.59, 0]} castShadow>
+                <boxGeometry args={[0.172, 0.03, 0.152]} />
+                <meshStandardMaterial color={accessoryColor} roughness={0.75} />
+              </mesh>
+              <mesh position={[0, 0.575, 0.07]}>
+                <boxGeometry args={[0.09, 0.012, 0.05]} />
+                <meshStandardMaterial color={accessoryColor} roughness={0.75} />
+              </mesh>
+            </>
+          ) : null}
+          {hatStyle === "beanie" ? (
+            <mesh position={[0, 0.59, 0]} castShadow>
+              <boxGeometry args={[0.18, 0.06, 0.16]} />
+              <meshStandardMaterial color={accessoryColor} roughness={0.75} />
+            </mesh>
+          ) : null}
+          {showHeadset ? (
+            <>
+              <mesh position={[0, 0.57, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <torusGeometry args={[0.09, 0.008, 8, 24, Math.PI]} />
+                <meshStandardMaterial color="#94a3b8" roughness={0.4} metalness={0.25} />
+              </mesh>
+              <mesh position={[-0.1, 0.48, 0]}>
+                <boxGeometry args={[0.018, 0.05, 0.028]} />
+                <meshStandardMaterial color="#475569" roughness={0.6} />
+              </mesh>
+              <mesh position={[0.1, 0.48, 0]}>
+                <boxGeometry args={[0.018, 0.05, 0.028]} />
+                <meshStandardMaterial color="#475569" roughness={0.6} />
+              </mesh>
+              <mesh position={[0.085, 0.43, 0.06]} rotation={[0.25, 0.25, -0.4]}>
+                <boxGeometry args={[0.012, 0.06, 0.012]} />
+                <meshStandardMaterial color="#94a3b8" roughness={0.4} metalness={0.25} />
+              </mesh>
+            </>
+          ) : null}
+          <mesh ref={leftBrowRef} position={[-0.04, 0.52, 0.074]}>
+            <boxGeometry args={[0.04, 0.01, 0.01]} />
+            <meshBasicMaterial color="#342016" />
+          </mesh>
+          <mesh ref={rightBrowRef} position={[0.04, 0.52, 0.074]}>
+            <boxGeometry args={[0.04, 0.01, 0.01]} />
+            <meshBasicMaterial color="#342016" />
+          </mesh>
+          <mesh ref={leftEyeRef} position={[-0.04, 0.475, 0.072]}>
+            <boxGeometry args={[0.03, 0.03, 0.01]} />
+            <meshBasicMaterial color="#1a1a2e" />
+          </mesh>
+          <mesh ref={rightEyeRef} position={[0.04, 0.475, 0.072]}>
+            <boxGeometry args={[0.03, 0.03, 0.01]} />
+            <meshBasicMaterial color="#1a1a2e" />
+          </mesh>
+          <mesh ref={leftEyeHighlightRef} position={[-0.03, 0.482, 0.074]}>
+            <boxGeometry args={[0.008, 0.008, 0.01]} />
+            <meshBasicMaterial color="#fff" />
+          </mesh>
+          <mesh ref={rightEyeHighlightRef} position={[0.05, 0.482, 0.074]}>
+            <boxGeometry args={[0.008, 0.008, 0.01]} />
+            <meshBasicMaterial color="#fff" />
+          </mesh>
+          {showGlasses ? (
+            <>
+              <mesh position={[-0.04, 0.475, 0.078]}>
+                <boxGeometry args={[0.05, 0.05, 0.01]} />
+                <meshBasicMaterial color="#111827" wireframe />
+              </mesh>
+              <mesh position={[0.04, 0.475, 0.078]}>
+                <boxGeometry args={[0.05, 0.05, 0.01]} />
+                <meshBasicMaterial color="#111827" wireframe />
+              </mesh>
+              {/* Glassy lens panes inside the wireframe frames. */}
+              <mesh position={[-0.04, 0.475, 0.078]}>
+                <boxGeometry args={[0.044, 0.044, 0.006]} />
+                <meshPhysicalMaterial
+                  color="#cfe2ff"
+                  transparent
+                  opacity={0.3}
+                  roughness={0.05}
+                />
+              </mesh>
+              <mesh position={[0.04, 0.475, 0.078]}>
+                <boxGeometry args={[0.044, 0.044, 0.006]} />
+                <meshPhysicalMaterial
+                  color="#cfe2ff"
+                  transparent
+                  opacity={0.3}
+                  roughness={0.05}
+                />
+              </mesh>
+              <mesh position={[0, 0.475, 0.078]}>
+                <boxGeometry args={[0.02, 0.008, 0.01]} />
+                <meshBasicMaterial color="#111827" />
+              </mesh>
+            </>
+          ) : null}
+          <mesh ref={mouthRef} position={[0, 0.436, 0.074]}>
+            <boxGeometry args={[0.05, 0.014, 0.01]} />
+            <meshBasicMaterial color="#9c4a4a" />
+          </mesh>
+          <mesh
+            ref={leftMouthCornerRef}
+            position={[-0.031, 0.438, 0.074]}
+            visible={false}
+          >
+            <boxGeometry args={[0.014, 0.014, 0.01]} />
+            <meshBasicMaterial color="#9c4a4a" />
+          </mesh>
+          <mesh
+            ref={rightMouthCornerRef}
+            position={[0.031, 0.438, 0.074]}
+            visible={false}
+          >
+            <boxGeometry args={[0.014, 0.014, 0.01]} />
+            <meshBasicMaterial color="#9c4a4a" />
           </mesh>
         </>
       ) : null}
-      {hairStyle === "spiky" ? (
-        <>
-          <mesh position={[0, 0.55, 0]} castShadow>
-            <boxGeometry args={[0.16, 0.035, 0.14]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-          <mesh position={[-0.05, 0.59, 0]} rotation={[0, 0, -0.2]} castShadow>
-            <boxGeometry args={[0.04, 0.06, 0.04]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-          <mesh position={[0, 0.605, 0]} rotation={[0, 0, 0]} castShadow>
-            <boxGeometry args={[0.04, 0.08, 0.04]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-          <mesh position={[0.05, 0.59, 0]} rotation={[0, 0, 0.2]} castShadow>
-            <boxGeometry args={[0.04, 0.06, 0.04]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-        </>
-      ) : null}
-      {hairStyle === "bun" ? (
-        <>
-          <mesh position={[0, 0.548, 0]} castShadow>
-            <boxGeometry args={[0.17, 0.04, 0.15]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-          <mesh position={[0, 0.6, -0.035]} castShadow>
-            <sphereGeometry args={[0.042, 14, 14]} />
-            <meshStandardMaterial color={hairColor} roughness={0.35} metalness={0.05} />
-          </mesh>
-        </>
-      ) : null}
-      {hatStyle === "cap" ? (
-        <>
-          <mesh position={[0, 0.59, 0]} castShadow>
-            <boxGeometry args={[0.172, 0.03, 0.152]} />
-            <meshStandardMaterial color={accessoryColor} roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.575, 0.07]}>
-            <boxGeometry args={[0.09, 0.012, 0.05]} />
-            <meshStandardMaterial color={accessoryColor} roughness={0.75} />
-          </mesh>
-        </>
-      ) : null}
-      {hatStyle === "beanie" ? (
-        <mesh position={[0, 0.59, 0]} castShadow>
-          <boxGeometry args={[0.18, 0.06, 0.16]} />
-          <meshStandardMaterial color={accessoryColor} roughness={0.75} />
-        </mesh>
-      ) : null}
-      {showHeadset ? (
-        <>
-          <mesh position={[0, 0.57, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <torusGeometry args={[0.09, 0.008, 8, 24, Math.PI]} />
-            <meshStandardMaterial color="#94a3b8" roughness={0.4} metalness={0.25} />
-          </mesh>
-          <mesh position={[-0.1, 0.48, 0]}>
-            <boxGeometry args={[0.018, 0.05, 0.028]} />
-            <meshStandardMaterial color="#475569" roughness={0.6} />
-          </mesh>
-          <mesh position={[0.1, 0.48, 0]}>
-            <boxGeometry args={[0.018, 0.05, 0.028]} />
-            <meshStandardMaterial color="#475569" roughness={0.6} />
-          </mesh>
-          <mesh position={[0.085, 0.43, 0.06]} rotation={[0.25, 0.25, -0.4]}>
-            <boxGeometry args={[0.012, 0.06, 0.012]} />
-            <meshStandardMaterial color="#94a3b8" roughness={0.4} metalness={0.25} />
-          </mesh>
-        </>
-      ) : null}
-      <mesh ref={leftBrowRef} position={[-0.04, 0.52, 0.074]}>
-        <boxGeometry args={[0.04, 0.01, 0.01]} />
-        <meshBasicMaterial color="#342016" />
-      </mesh>
-      <mesh ref={rightBrowRef} position={[0.04, 0.52, 0.074]}>
-        <boxGeometry args={[0.04, 0.01, 0.01]} />
-        <meshBasicMaterial color="#342016" />
-      </mesh>
-      <mesh ref={leftEyeRef} position={[-0.04, 0.475, 0.072]}>
-        <boxGeometry args={[0.03, 0.03, 0.01]} />
-        <meshBasicMaterial color="#1a1a2e" />
-      </mesh>
-      <mesh ref={rightEyeRef} position={[0.04, 0.475, 0.072]}>
-        <boxGeometry args={[0.03, 0.03, 0.01]} />
-        <meshBasicMaterial color="#1a1a2e" />
-      </mesh>
-      <mesh ref={leftEyeHighlightRef} position={[-0.03, 0.482, 0.074]}>
-        <boxGeometry args={[0.008, 0.008, 0.01]} />
-        <meshBasicMaterial color="#fff" />
-      </mesh>
-      <mesh ref={rightEyeHighlightRef} position={[0.05, 0.482, 0.074]}>
-        <boxGeometry args={[0.008, 0.008, 0.01]} />
-        <meshBasicMaterial color="#fff" />
-      </mesh>
-      {showGlasses ? (
-        <>
-          <mesh position={[-0.04, 0.475, 0.078]}>
-            <boxGeometry args={[0.05, 0.05, 0.01]} />
-            <meshBasicMaterial color="#111827" wireframe />
-          </mesh>
-          <mesh position={[0.04, 0.475, 0.078]}>
-            <boxGeometry args={[0.05, 0.05, 0.01]} />
-            <meshBasicMaterial color="#111827" wireframe />
-          </mesh>
-          {/* Glassy lens panes inside the wireframe frames. */}
-          <mesh position={[-0.04, 0.475, 0.078]}>
-            <boxGeometry args={[0.044, 0.044, 0.006]} />
-            <meshPhysicalMaterial
-              color="#cfe2ff"
-              transparent
-              opacity={0.3}
-              roughness={0.05}
-            />
-          </mesh>
-          <mesh position={[0.04, 0.475, 0.078]}>
-            <boxGeometry args={[0.044, 0.044, 0.006]} />
-            <meshPhysicalMaterial
-              color="#cfe2ff"
-              transparent
-              opacity={0.3}
-              roughness={0.05}
-            />
-          </mesh>
-          <mesh position={[0, 0.475, 0.078]}>
-            <boxGeometry args={[0.02, 0.008, 0.01]} />
-            <meshBasicMaterial color="#111827" />
-          </mesh>
-        </>
-      ) : null}
-      <mesh ref={mouthRef} position={[0, 0.436, 0.074]}>
-        <boxGeometry args={[0.05, 0.014, 0.01]} />
-        <meshBasicMaterial color="#9c4a4a" />
-      </mesh>
-      <mesh
-        ref={leftMouthCornerRef}
-        position={[-0.031, 0.438, 0.074]}
-        visible={false}
-      >
-        <boxGeometry args={[0.014, 0.014, 0.01]} />
-        <meshBasicMaterial color="#9c4a4a" />
-      </mesh>
-      <mesh
-        ref={rightMouthCornerRef}
-        position={[0.031, 0.438, 0.074]}
-        visible={false}
-      >
-        <boxGeometry args={[0.014, 0.014, 0.01]} />
-        <meshBasicMaterial color="#9c4a4a" />
-      </mesh>
       <mesh
         ref={pulseRingRef}
         position={[0, 0.005, 0]}

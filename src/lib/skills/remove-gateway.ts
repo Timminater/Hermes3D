@@ -66,6 +66,9 @@ export const removeSkillViaGatewayAgent = async (params: {
   client: GatewayClient;
   request: SkillRemoveRequest;
 }): Promise<SkillRemoveResult> => {
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    throw new Error("Use the native Hermes skill manager to remove skills in this profile.");
+  }
   const skillKey = normalizeRequired(params.request.skillKey, "skillKey");
   const source = params.request.source;
   const baseDir = normalizeRequired(params.request.baseDir, "baseDir");

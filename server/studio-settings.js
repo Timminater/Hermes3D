@@ -41,61 +41,101 @@ const readJsonFile = (filePath) => {
 };
 
 const DEFAULT_GATEWAY_URL = "ws://localhost:18789";
-const HERMES_CONFIG_FILENAME = "hermes.json";
-
-const isRecord = (value) => Boolean(value && typeof value === "object");
-
-const readHermesGatewayDefaults = (env = process.env) => {
+const ADAPTER_TYPES = new Set(["hermes", "hermes-agent", "demo", "local", "hermes3d", "custom"]);
+const trim = (value) => typeof value === "string" ? value.trim() : "";
+const adapter = (value) => {
+  const name = trim(value).toLowerCase();
+  return ADAPTER_TYPES.has(name) ? name : "hermes";
+};
+const portUrl = (value) => {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? `ws://localhost:${port}` : "";
+};
+const sameEndpoint = (left, right) => {
   try {
-    const stateDir = resolveStateDir(env);
-    const configPath = path.join(stateDir, HERMES_CONFIG_FILENAME);
-    const parsed = readJsonFile(configPath);
-    if (!isRecord(parsed)) return null;
-    const gateway = isRecord(parsed.gateway) ? parsed.gateway : null;
+    const endpoint = (value) => {
+      const url = new URL(value);
+      if (["127.0.0.1", "[::1]"].includes(url.hostname)) url.hostname = "localhost";
+      return url.href;
+    };
+    return endpoint(left) === endpoint(right);
+  } catch {
+    return false;
+  }
+};
+
+const readHermesGatewayDefaults = (env) => {
+  try {
+    const configPath = trim(env.HERMES_CONFIG_PATH)
+      ? resolveUserPath(env.HERMES_CONFIG_PATH)
+      : path.join(resolveStateDir(env), "hermes.json");
+    const gateway = readJsonFile(configPath)?.gateway;
     if (!gateway) return null;
-    const auth = isRecord(gateway.auth) ? gateway.auth : null;
-    const token = typeof auth?.token === "string" ? auth.token.trim() : "";
-    const port =
-      typeof gateway.port === "number" && Number.isFinite(gateway.port) ? gateway.port : null;
-    if (!token) return null;
-    const url = port ? `ws://localhost:${port}` : "";
-    if (!url) return null;
-    return { url, token, adapterType: "hermes" };
+    return {
+      url: portUrl(gateway.port) || DEFAULT_GATEWAY_URL,
+      token: trim(gateway.auth?.token),
+    };
   } catch {
     return null;
   }
 };
 
+const buildGatewayDefaults = (env = process.env) => {
+  const hermes = readHermesGatewayDefaults(env);
+  const localAdapter = portUrl(env.HERMES_ADAPTER_PORT);
+  const demo = portUrl(env.DEMO_ADAPTER_PORT);
+  const legacyUrl = trim(env.NEXT_PUBLIC_GATEWAY_URL);
+  const deploymentUrl = trim(env.HERMES3D_GATEWAY_URL);
+  const deploymentType = adapter(env.HERMES3D_GATEWAY_ADAPTER_TYPE);
+  const profiles = {};
+  if (hermes) profiles.hermes = hermes;
+  if (localAdapter) {
+    profiles.hermes = { url: localAdapter, token: trim(env.HERMES_ADAPTER_TOKEN) };
+  }
+  if (demo) profiles.demo = { url: demo, token: "" };
+  if (deploymentUrl) {
+    const profile = { url: deploymentUrl, token: trim(env.HERMES3D_GATEWAY_TOKEN) };
+    profiles[deploymentType] = profile;
+    return { ...profile, adapterType: deploymentType, profiles };
+  }
+  const adapterType = profiles.hermes ? "hermes" : profiles.demo ? "demo" : "hermes";
+  const profile = profiles[adapterType] || (legacyUrl ? { url: legacyUrl, token: "" } : null);
+  return profile ? { ...profile, adapterType, profiles } : null;
+};
+
+const resolveEffectiveGateway = (saved, env = process.env) => {
+  const defaults = buildGatewayDefaults(env);
+  if (trim(env.HERMES3D_GATEWAY_URL)) {
+    return {
+      ...defaults,
+      profiles: { ...saved?.profiles, ...defaults.profiles },
+    };
+  }
+
+  const url = trim(saved?.url);
+  if (!url) return defaults;
+  const adapterType = adapter(saved.adapterType);
+  const defaultProfile = defaults?.profiles?.[adapterType];
+  const token = trim(saved.token) ||
+    (defaultProfile && sameEndpoint(url, defaultProfile.url) ? defaultProfile.token : "");
+  return { ...saved, url, token, adapterType };
+};
+
 const loadUpstreamGatewaySettings = (env = process.env) => {
   const settingsPath = resolveStudioSettingsPath(env);
-  const parsed = readJsonFile(settingsPath);
-  const gateway = parsed && typeof parsed === "object" ? parsed.gateway : null;
-  const url = typeof gateway?.url === "string" ? gateway.url.trim() : "";
-  const token = typeof gateway?.token === "string" ? gateway.token.trim() : "";
-  const adapterType =
-    typeof gateway?.adapterType === "string" && gateway.adapterType.trim()
-      ? gateway.adapterType.trim()
-      : "hermes";
-  if (!token && adapterType === "hermes") {
-    const defaults = readHermesGatewayDefaults(env);
-    if (defaults) {
-      return {
-        url: url || defaults.url,
-        token: defaults.token,
-        adapterType,
-        settingsPath,
-      };
-    }
-  }
+  const saved = trim(env.HERMES3D_GATEWAY_URL) ? null : readJsonFile(settingsPath)?.gateway;
+  const gateway = resolveEffectiveGateway(saved, env);
   return {
-    url: url || DEFAULT_GATEWAY_URL,
-    token,
-    adapterType,
+    url: gateway?.url || DEFAULT_GATEWAY_URL,
+    token: gateway?.token || "",
+    adapterType: gateway?.adapterType || "hermes",
     settingsPath,
   };
 };
 
 module.exports = {
+  buildGatewayDefaults,
+  resolveEffectiveGateway,
   resolveStateDir,
   resolveStudioSettingsPath,
   loadUpstreamGatewaySettings,

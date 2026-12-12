@@ -114,7 +114,7 @@ export const GatewayConnectScreen = ({
       case "hermes":
         return "Hermes is the agent runtime path with its own provider/account flow behind the gateway.";
       case "hermes-agent":
-        return "Hermes Agent connects straight to a hermes-agent backend's JSON-RPC gateway — no adapter process. Point it at the server root (Studio appends /api/ws) and use the session token, not a dashboard login.";
+        return "Use a Hermes Agent listener that issues WebSocket tickets. Enter the server address in Gateway URL and the deployment session token in Token.";
       case "demo":
         return "Demo can fall back to a seeded main agent locally, or connect to the bundled mock gateway for streaming replies.";
       case "local":
@@ -278,7 +278,7 @@ export const GatewayConnectScreen = ({
             Office renderer
           </p>
           <p className="mt-2 text-sm text-foreground/90">
-            Pick before connecting — nothing heavy loads until you do.
+            Choose how to display the office.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {OFFICE_RENDER_MODE_OPTIONS.map((option) => {
@@ -291,14 +291,14 @@ export const GatewayConnectScreen = ({
                   data-testid={`connect-render-mode-${option.id}`}
                   className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
                     selected
-                      ? "border-amber-500/70 bg-amber-500/10"
-                      : "border-border bg-muted/30 hover:border-amber-500/35"
+                      ? "border-primary/70 bg-primary/10"
+                      : "border-border bg-muted/30 hover:border-primary/35"
                   }`}
                   onClick={() => onRenderModeChange(option.id)}
                 >
                   <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
                     {option.label}
-                    {selected ? <Check className="h-3.5 w-3.5 text-amber-400" /> : null}
+                    {selected ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
                   </span>
                   <span className="mt-1 block text-xs leading-snug text-muted-foreground">
                     {option.description}

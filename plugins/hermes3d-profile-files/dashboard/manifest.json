@@ -1,0 +1,6 @@
+{
+  "name": "hermes3d-profile-files",
+  "label": "Hermes3D Profile Files",
+  "tab": { "hidden": true },
+  "api": "plugin_api.py"
+}

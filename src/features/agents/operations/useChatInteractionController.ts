@@ -43,6 +43,7 @@ const buildQueuedAttachmentMessage = (message: string, attachments: RuntimeAttac
 
 export type UseChatInteractionControllerParams = {
   client: GatewayClientLike;
+  skipSessionSettingsSync?: boolean;
   status: GatewayStatus;
   agents: AgentState[];
   dispatch: (action: ChatInteractionDispatchAction) => void;
@@ -55,6 +56,7 @@ export type UseChatInteractionControllerParams = {
   setInspectSidebarNull: () => void;
   setMobilePaneChat: () => void;
   draftDebounceMs?: number;
+  draftScope?: string;
 };
 
 export type ChatInteractionController = {
@@ -72,6 +74,7 @@ export type ChatInteractionController = {
 export function useChatInteractionController(
   params: UseChatInteractionControllerParams
 ): ChatInteractionController {
+  const { dispatch, draftDebounceMs, draftScope } = params;
   const [stopBusyAgentId, setStopBusyAgentId] = useState<string | null>(null);
   const stopBusyAgentIdRef = useRef<string | null>(stopBusyAgentId);
   const pendingDraftValuesRef = useRef<Map<string, string>>(new Map());
@@ -103,13 +106,13 @@ export function useChatInteractionController(
       const value = pendingDraftValuesRef.current.get(flushIntent.agentId);
       if (value === undefined) return;
       pendingDraftValuesRef.current.delete(flushIntent.agentId);
-      params.dispatch({
+      dispatch({
         type: "updateAgent",
         agentId: flushIntent.agentId,
-        patch: { draft: value },
+        patch: { draft: value, draftScope },
       });
     },
-    [params]
+    [dispatch, draftScope]
   );
 
   useEffect(() => {
@@ -176,10 +179,15 @@ export function useChatInteractionController(
 
       const timerIntent = planDraftTimerIntent({
         agentId,
-        delayMs: params.draftDebounceMs,
+        delayMs: draftDebounceMs,
       });
       if (timerIntent.kind !== "schedule") {
         pendingDraftTimersRef.current.delete(agentId);
+        return;
+      }
+
+      if (timerIntent.delayMs === 0) {
+        flushPendingDraft(agentId);
         return;
       }
 
@@ -192,15 +200,15 @@ export function useChatInteractionController(
         });
         if (flushIntent.kind !== "flush" || pendingValue === undefined) return;
         pendingDraftValuesRef.current.delete(agentId);
-        params.dispatch({
+        dispatch({
           type: "updateAgent",
           agentId,
-          patch: { draft: pendingValue },
+          patch: { draft: pendingValue, draftScope },
         });
       }, timerIntent.delayMs);
       pendingDraftTimersRef.current.set(agentId, timer);
     },
-    [params]
+    [flushPendingDraft, draftDebounceMs, draftScope, dispatch]
   );
 
   const handleSend = useCallback(
@@ -238,6 +246,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,
@@ -276,6 +285,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,

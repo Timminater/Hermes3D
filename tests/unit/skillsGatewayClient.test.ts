@@ -181,6 +181,15 @@ describe("skills gateway client", () => {
     });
   });
 
+  it("routes a native skill update to the exact selected profile", async () => {
+    const call = vi.fn(async () => ({ ok: true }));
+    const client = { call, getLastHello: () => ({ adapterType: "hermes-agent" }) } as unknown as GatewayClient;
+    await updateSkill(client, { agentId: "secondary", skillKey: "browser", enabled: false });
+    expect(call).toHaveBeenCalledWith("skills.update", { agentId: "secondary", skillKey: "browser", enabled: false });
+    await expect(updateSkill(client, { skillKey: "browser", enabled: true })).rejects.toThrow("Agent id is required");
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
   it("fails fast when skill key is empty for updates", async () => {
     const client = {
       call: vi.fn(),

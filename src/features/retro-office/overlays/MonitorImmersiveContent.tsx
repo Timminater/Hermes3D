@@ -4,6 +4,8 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shouldPreferBrowserScreenshot } from "@/lib/office/browserPreview";
 import type { OfficeDeskMonitor } from "@/lib/office/deskMonitor";
+import type { LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
+import { KanbanRunMonitor } from "./KanbanRunMonitor";
 
 type BrowserPreviewSnapshot = {
   mediaUrl: string | null;
@@ -284,7 +286,31 @@ function MonitorBrowserContent({
 
 export function MonitorImmersiveContent({
   monitor,
+  loadRunMonitor,
 }: {
+  monitor: OfficeDeskMonitor;
+  loadRunMonitor?: LoadKanbanRunMonitor | null;
+}) {
+  const [view, setView] = useState<"kanban" | "desk">("kanban");
+  if (loadRunMonitor === undefined) return <DeskPreview monitor={monitor} />;
+  return (
+    <div className="absolute inset-0 flex flex-col bg-[#10181b]">
+      <nav aria-label="Desk monitor views" className="flex gap-2 border-b border-[#314645] px-4 py-2 text-sm text-[#d9e8e4]">
+        <button type="button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}
+          className="rounded px-3 py-1 aria-pressed:bg-[#314645]">Kanban activity</button>
+        <button type="button" aria-pressed={view === "desk"} onClick={() => setView("desk")}
+          className="rounded px-3 py-1 aria-pressed:bg-[#314645]">Desk preview</button>
+      </nav>
+      <div className="relative min-h-0 flex-1">
+        {view === "kanban" ? (
+          <KanbanRunMonitor key={monitor.agentId} agentId={monitor.agentId} agentName={monitor.agentName} load={loadRunMonitor} />
+        ) : <DeskPreview monitor={monitor} />}
+      </div>
+    </div>
+  );
+}
+
+function DeskPreview({ monitor }: {
   monitor: OfficeDeskMonitor;
 }) {
   const browserUrl = monitor.mode === "browser" ? monitor.browserUrl : null;

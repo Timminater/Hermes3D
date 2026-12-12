@@ -84,7 +84,9 @@ export const buildGatewayModelChoices = (
   const extras: GatewayModelChoice[] = [];
   for (const key of allowedKeys) {
     if (filteredKeys.has(key)) continue;
-    const [provider, id] = key.split("/");
+    const separator = key.indexOf("/");
+    const provider = key.slice(0, separator);
+    const id = key.slice(separator + 1);
     if (!provider || !id) continue;
     extras.push({ provider, id, name: key });
   }

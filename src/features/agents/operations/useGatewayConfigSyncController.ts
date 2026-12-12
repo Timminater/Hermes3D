@@ -22,6 +22,8 @@ export type UseGatewayConfigSyncControllerParams = {
   client: GatewayClient;
   status: GatewayConnectionStatus;
   enabled?: boolean;
+  loadConfig?: boolean;
+  modelAgentId?: string | null;
   settingsRouteActive: boolean;
   inspectSidebarAgentId: string | null;
   gatewayConfigSnapshot: GatewayModelPolicySnapshot | null;
@@ -51,6 +53,8 @@ export function useGatewayConfigSyncController(
     client,
     status,
     enabled = true,
+    loadConfig = true,
+    modelAgentId,
     settingsRouteActive,
     inspectSidebarAgentId,
     gatewayConfigSnapshot,
@@ -65,7 +69,7 @@ export function useGatewayConfigSyncController(
   const logError = params.logError ?? defaultLogError;
 
   const refreshGatewayConfigSnapshot = useCallback(async () => {
-    if (!enabled) return null;
+    if (!enabled || !loadConfig) return null;
     if (status !== "connected") return null;
     try {
       const snapshot = await client.call<GatewayModelPolicySnapshot>("config.get", {});
@@ -77,7 +81,7 @@ export function useGatewayConfigSyncController(
       }
       return null;
     }
-  }, [client, enabled, isDisconnectLikeError, setGatewayConfigSnapshot, status, logError]);
+  }, [client, enabled, loadConfig, isDisconnectLikeError, setGatewayConfigSnapshot, status, logError]);
 
   useEffect(() => {
     if (enabled) return;
@@ -87,7 +91,7 @@ export function useGatewayConfigSyncController(
   }, [enabled, setGatewayConfigSnapshot, setGatewayModels, setGatewayModelsError]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !loadConfig) return;
     const repairIntent = resolveSandboxRepairIntent({
       status,
       attempted: sandboxRepairAttemptedRef.current,
@@ -118,7 +122,7 @@ export function useGatewayConfigSyncController(
         await loadAgents();
       },
     });
-  }, [client, enabled, enqueueConfigMutation, gatewayConfigSnapshot, loadAgents, status]);
+  }, [client, enabled, enqueueConfigMutation, gatewayConfigSnapshot, loadAgents, loadConfig, status]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -147,10 +151,11 @@ export function useGatewayConfigSyncController(
     }
 
     let cancelled = false;
+    setGatewayModels([]);
     const loadModels = async () => {
       let configSnapshot: GatewayModelPolicySnapshot | null = null;
       try {
-        configSnapshot = await client.call<GatewayModelPolicySnapshot>("config.get", {});
+        if (loadConfig) configSnapshot = await client.call<GatewayModelPolicySnapshot>("config.get", {});
         if (!cancelled) {
           setGatewayConfigSnapshot(configSnapshot);
         }
@@ -163,7 +168,7 @@ export function useGatewayConfigSyncController(
       try {
         const result = await client.call<{ models: GatewayModelChoice[] }>(
           "models.list",
-          {}
+          modelAgentId ? { agentId: modelAgentId } : {}
         );
         if (cancelled) return;
         const catalog = Array.isArray(result.models) ? result.models : [];
@@ -191,6 +196,8 @@ export function useGatewayConfigSyncController(
     setGatewayModels,
     setGatewayModelsError,
     enabled,
+    loadConfig,
+    modelAgentId,
     status,
     logError,
   ]);

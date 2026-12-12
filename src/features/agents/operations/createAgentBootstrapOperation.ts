@@ -36,6 +36,10 @@ export async function applyCreateAgentBootstrapPermissions(params: {
   draft: AgentPermissionsDraft;
   loadAgents: () => Promise<void>;
 }): Promise<void> {
+  const hello = params.client.getLastHello?.();
+  if (hello?.adapterType === "hermes" && !["exec.approvals.get", "exec.approvals.set", "config.patch"].every(
+    (method) => hello.features?.methods?.includes(method)
+  )) return;
   await updateAgentPermissionsViaStudio({
     client: params.client,
     agentId: params.agentId,

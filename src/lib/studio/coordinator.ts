@@ -354,6 +354,8 @@ const mergeStudioPatch = (
       ...(next.office ? { office: { ...next.office } } : {}),
       ...(next.standup ? { standup: { ...next.standup } } : {}),
       ...(next.taskBoard ? { taskBoard: { ...next.taskBoard } } : {}),
+      ...(next.organizations ? { organizations: { ...next.organizations } } : {}),
+      ...(next.deskAllocations ? { deskAllocations: { ...next.deskAllocations } } : {}),
       ...(next.officeFloors ? { officeFloors: { ...next.officeFloors } } : {}),
     };
   }
@@ -389,6 +391,8 @@ const mergeStudioPatch = (
     ...(office ? { office } : {}),
     ...(standup ? { standup } : {}),
     ...(taskBoard ? { taskBoard } : {}),
+    ...(current.organizations || next.organizations ? { organizations: { ...current.organizations, ...next.organizations } } : {}),
+    ...(current.deskAllocations || next.deskAllocations ? { deskAllocations: { ...current.deskAllocations, ...next.deskAllocations } } : {}),
     ...(officeFloors ? { officeFloors } : {}),
   };
 };

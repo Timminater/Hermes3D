@@ -134,7 +134,7 @@ export const planRuntimeChatEvent = (
       activeRunId,
       agentStatus: agent?.status ?? "idle",
       now: nowMs,
-      agentRunStartedAt: agent?.runStartedAt ?? null,
+      agentRunStartedAt: activeRunId ? (agent?.runStartedAt ?? null) : null,
       nextThinking,
       nextText,
       hasThinkingStarted,
@@ -170,6 +170,10 @@ export const planRuntimeChatEvent = (
     return { commands };
   }
 
+  if (payload.runId && agent?.uncertainSend?.runId === payload.runId) {
+    commands.push({ kind: "applyPolicyIntents", intents: [{ kind: "dispatchUpdateAgent", agentId,
+      patch: { uncertainSend: null, ...(agent.draft === agent.uncertainSend.message ? { draft: "" } : {}) } }] });
+  }
   const shouldRequestHistoryRefresh =
     payload.state === "final" &&
     !nextThinking &&
@@ -331,6 +335,7 @@ export const planRuntimeChatEvent = (
           kind: "assistant",
           entryId: terminalAssistantFinalEntryId(payload.runId ?? null),
           confirmed: true,
+          outputTokens: payload.source === "hermes-agent" ? payload.outputTokens : undefined,
         },
       });
     }
