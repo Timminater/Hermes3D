@@ -70,3 +70,14 @@ export const mapRemotePresenceAgentToOffice = (agent: {
     avatarProfile: null,
   };
 };
+
+export function filterOfficeSceneAgents(
+  localAgents: OfficeAgent[],
+  remoteAgents: OfficeAgent[],
+  hiddenProfileIds: ReadonlySet<string>,
+): OfficeAgent[] {
+  return [
+    ...localAgents.filter((agent) => !hiddenProfileIds.has(agent.id)),
+    ...remoteAgents,
+  ];
+}

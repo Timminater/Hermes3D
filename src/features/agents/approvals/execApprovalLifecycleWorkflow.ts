@@ -127,4 +127,6 @@ export const resolveExecApprovalFollowUpIntent = (params: {
 
 export const shouldTreatExecApprovalResolveErrorAsUnknownId = (error: unknown): boolean =>
   error instanceof GatewayResponseError &&
-  (error.code === "hermes_agent.approval_not_pending" || /unknown approval id/i.test(error.message));
+  (error.code === "hermes_agent.approval_not_pending" ||
+    (error.code === "NOT_FOUND" && /approval is no longer pending/i.test(error.message)) ||
+    /unknown approval id/i.test(error.message));

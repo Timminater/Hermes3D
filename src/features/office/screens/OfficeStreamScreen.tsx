@@ -5,9 +5,10 @@ import { loadReadOnlyAgentRoster } from "@/features/agents/operations/agentFleet
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import { useAgentStore } from "@/features/agents/state/store";
 import { useRemoteOfficeLayout } from "@/features/office/hooks/useRemoteOfficeLayout";
+import { useOfficeProfileVisibility } from "@/features/office/hooks/useOfficeProfileVisibility";
 import { useRemoteOfficePresence } from "@/features/office/hooks/useRemoteOfficePresence";
 import { useSharedOfficePreferences } from "@/features/office/hooks/useSharedOfficePreferences";
-import { mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
+import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import { RetroOffice3D } from "@/features/retro-office/RetroOffice3D";
 import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
 import { useStudioOfficePreference } from "@/hooks/useStudioOfficePreference";
@@ -22,6 +23,7 @@ const ROSTER_REFRESH_MIN_INTERVAL_MS = 3000;
 export function OfficeStreamScreen({ config }: { config: StreamOutputConfig }) {
   const [settingsCoordinator] = useState(createStudioSettingsCoordinator);
   const { client, gatewayUrl, status } = useRuntimeConnection(settingsCoordinator, { readOnly: true });
+  const { hiddenProfileIds } = useOfficeProfileVisibility(gatewayUrl);
   const { state, dispatch, hydrateAgents } = useAgentStore();
   const agentsRef = useRef(state.agents);
   const [deskAssignments, setDeskAssignments] = useState<Record<string, string>>({});
@@ -132,12 +134,13 @@ export function OfficeStreamScreen({ config }: { config: StreamOutputConfig }) {
     return () => window.removeEventListener("keydown", resetCamera);
   }, []);
 
-  const agents = useMemo(() => [
-    ...state.agents.map((agent) => mapAgentToOffice(status === "connected"
+  const agents = useMemo(() => filterOfficeSceneAgents(
+    state.agents.map((agent) => mapAgentToOffice(status === "connected"
       ? agent
       : { ...agent, status: "idle", runId: null })),
-    ...(remotePresence?.agents ?? []).map(mapRemotePresenceAgentToOffice),
-  ], [remotePresence, state.agents, status]);
+    (remotePresence?.agents ?? []).map(mapRemotePresenceAgentToOffice),
+    hiddenProfileIds,
+  ), [hiddenProfileIds, remotePresence, state.agents, status]);
 
   return (
     <RetroOffice3D

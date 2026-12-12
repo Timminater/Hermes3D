@@ -1,5 +1,19 @@
 import type { PendingExecApproval } from "@/features/agents/approvals/types";
 
+export const findPendingApprovalById = (
+  state: {
+    approvalsByAgentId: Record<string, PendingExecApproval[]>;
+    unscopedApprovals: PendingExecApproval[];
+  },
+  approvalId: string,
+): PendingExecApproval | undefined => {
+  for (const approvals of Object.values(state.approvalsByAgentId)) {
+    const approval = approvals.find(({ id }) => id === approvalId);
+    if (approval) return approval;
+  }
+  return state.unscopedApprovals.find(({ id }) => id === approvalId);
+};
+
 export const upsertPendingApproval = (
   approvals: PendingExecApproval[],
   nextApproval: PendingExecApproval

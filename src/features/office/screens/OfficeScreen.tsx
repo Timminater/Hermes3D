@@ -11,7 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { MessageSquare, ChevronDown, ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { RetroOffice3D } from "@/features/retro-office/RetroOffice3D";
-import { mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
+import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import { PixelOffice2D } from "@/features/pixel-office/PixelOffice2D";
 import {
@@ -49,6 +49,8 @@ import {
 } from "@/features/agents/operations/studioBootstrapOperation";
 import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { useOfficeExecApprovals } from "@/features/agents/approvals/useOfficeExecApprovals";
+import { DecisionsPanel } from "@/features/office/components/panels/DecisionsPanel";
+import { useOfficeProfileVisibility } from "@/features/office/hooks/useOfficeProfileVisibility";
 import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
 import { applySessionSettingMutation } from "@/features/agents/state/sessionSettingsMutations";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
@@ -877,6 +879,7 @@ export function OfficeScreen({
     useRuntimeConnection(settingsCoordinator);
   const runtimeSupportsSkills = supportsCapability("skills");
   const runtimeSupportsApprovals = supportsCapability("approvals");
+  const { hiddenProfileIds, setProfileVisible } = useOfficeProfileVisibility(gatewayUrl);
   const runtimeSupportsCron = supportsCapability("cron");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsRunLifecycle = supportsCapability("runtime-agent-events");
@@ -2843,6 +2846,10 @@ export function OfficeScreen({
     }
   }, [chatOpen, selectedLocalChatAgentId, focusedChatSessionKey, focusedChatSessionEpoch, focusedChatHistoryLoaded, requestAgentHistoryRefresh]);
   const officeApprovals = useOfficeExecApprovals(client, status, runtimeSupportsApprovals, () => stateRef.current.agents);
+  const decisionQueue = useMemo(() => [
+    ...Object.values(officeApprovals.pending.approvalsByAgentId).flat(),
+    ...officeApprovals.pending.unscopedApprovals,
+  ].sort((a, b) => a.expiresAtMs - b.expiresAtMs || a.createdAtMs - b.createdAtMs), [officeApprovals.pending]);
   const agentEditorAgent = agentEditorAgentId
     ? (state.agents.find((agent) => agent.agentId === agentEditorAgentId) ?? null)
     : null;
@@ -2881,6 +2888,7 @@ export function OfficeScreen({
   const standupController = useOfficeStandupController({
     gatewayUrl,
     agents: standupAgentSnapshots,
+    hiddenProfileIds,
   });
   const taskBoard = useTaskBoardController({
     gatewayUrl,
@@ -4136,8 +4144,8 @@ export function OfficeScreen({
     ? (remoteChatByAgentId[focusedRemoteChatTarget.id] ?? EMPTY_REMOTE_CHAT_SESSION)
     : null;
   const allVisibleAgents = useMemo(
-    () => [...officeAgents, ...remoteOfficeAgents],
-    [officeAgents, remoteOfficeAgents],
+    () => filterOfficeSceneAgents(officeAgents, remoteOfficeAgents, hiddenProfileIds),
+    [hiddenProfileIds, officeAgents, remoteOfficeAgents],
   );
   const remoteOfficeVisible =
     remoteOfficeEnabled &&
@@ -4890,6 +4898,24 @@ export function OfficeScreen({
           open={sidebarOpen}
           activeTab={activeSidebarTab}
           inboxCount={unseenInboxCount}
+          operationsPanels={{
+            decisions: {
+              label: "Decisions",
+              count: decisionQueue.length,
+              content: (
+                <DecisionsPanel
+                  key={gatewayUrl}
+                  approvals={decisionQueue}
+                  agents={state.agents}
+                  status={status}
+                  approvalsSupported={runtimeSupportsApprovals}
+                  hiddenProfileIds={hiddenProfileIds}
+                  onResolve={officeApprovals.resolve}
+                  onProfileVisibilityChange={setProfileVisible}
+                />
+              ),
+            },
+          }}
           onToggle={() => setSidebarOpen((prev) => !prev)}
           onTabChange={setActiveSidebarTab}
           onOpenMarketplace={() => setMarketplaceOpen(true)}

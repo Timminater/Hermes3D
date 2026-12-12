@@ -103,13 +103,6 @@ const sameScheduledMinute = (leftIso: string | null, right: Date, timeZone: stri
   );
 };
 
-const everyoneArrived = (meeting: StandupMeeting | null) => {
-  if (!meeting) return false;
-  return meeting.participantOrder.every((agentId) =>
-    meeting.arrivedAgentIds.includes(agentId)
-  );
-};
-
 const isMeetingActive = (meeting: StandupMeeting | null) =>
   meeting?.phase === "gathering" || meeting?.phase === "in_progress";
 
@@ -133,8 +126,9 @@ export type OfficeStandupController = {
 export const useOfficeStandupController = (params: {
   gatewayUrl: string;
   agents: StandupAgentSnapshot[];
+  hiddenProfileIds: ReadonlySet<string>;
 }): OfficeStandupController => {
-  const { gatewayUrl, agents } = params;
+  const { gatewayUrl, agents, hiddenProfileIds } = params;
   const [config, setConfig] = useState<StudioStandupPreferencePublic | null>(null);
   const [meeting, setMeeting] = useState<StandupMeeting | null>(null);
   const [loading, setLoading] = useState(true);
@@ -358,7 +352,10 @@ export const useOfficeStandupController = (params: {
 
   useEffect(() => {
     if (!meeting || meeting.phase !== "gathering") return;
-    if (!everyoneArrived(meeting)) return;
+    // Hidden profiles participate without traveling to a seat in the scene.
+    const ready = meeting.participantOrder.every((agentId) =>
+      hiddenProfileIds.has(agentId) || meeting.arrivedAgentIds.includes(agentId));
+    if (!ready) return;
     const firstSpeaker = meeting.participantOrder[0] ?? null;
     if (!firstSpeaker) return;
     void fetchJson<StandupMeetingResponse>("/api/office/standup/meeting", {
@@ -375,7 +372,7 @@ export const useOfficeStandupController = (params: {
           err instanceof Error ? err.message : "Failed to start standup speaking."
         );
       });
-  }, [meeting]);
+  }, [hiddenProfileIds, meeting]);
 
   useEffect(() => {
     if (!meeting || meeting.phase !== "in_progress") return;
