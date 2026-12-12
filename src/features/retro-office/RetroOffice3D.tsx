@@ -30,6 +30,7 @@ import {
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
 import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReducedMotion";
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
@@ -3194,6 +3195,8 @@ export function RetroOffice3D({
   // E3 Idea 3: spotlight.
   const [spotlightAgentId, setSpotlightAgentId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [officeTheme] = useOfficeTheme();
+  const forestLodge = officeTheme === "forest-lodge";
   const [reducedMotion, setReducedMotion] = useOfficeReducedMotion();
   const [graphicsQuality, setGraphicsQualityState] = useState<GraphicsQuality>(() =>
     resolveInitialGraphicsQuality(),
@@ -5905,6 +5908,7 @@ export function RetroOffice3D({
           <OfficeCanvas
             key={canvasResetKey}
             data-testid="office-3d-scene"
+            data-office-theme={officeTheme}
             dpr={[0.85, graphicsQualityConfig.maxDpr]}
             camera={{
               position: CAM_POS,
@@ -5977,6 +5981,7 @@ export function RetroOffice3D({
 
             {/* Sky, image-based lighting, sun rig, fog and daylight drift. */}
             <SceneAtmosphere
+              forestLodge={forestLodge}
               config={graphicsQualityConfig}
               reducedMotion={reducedMotion}
               remoteOfficeEnabled={remoteOfficeEnabled}
@@ -5990,7 +5995,7 @@ export function RetroOffice3D({
             />
 
             {/* Floor + walls — always visible, no async loading. */}
-            <SceneFloorAndWalls showRemoteOffice={remoteOfficeEnabled} />
+            <SceneFloorAndWalls forestLodge={forestLodge} showRemoteOffice={remoteOfficeEnabled} />
 
             {/* Wall pictures — procedural, no async loading. */}
             <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} />

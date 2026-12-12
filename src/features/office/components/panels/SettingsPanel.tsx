@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OFFICE_THEME_OPTIONS, useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
 import { CURATED_ELEVENLABS_VOICES } from "@/lib/voiceReply/catalog";
 import { DEFAULT_OFFICE_TITLE, type StudioGatewayAdapterType } from "@/lib/studio/settings";
 import {
@@ -97,6 +98,7 @@ export function SettingsPanel({
   renderMode,
   onRenderModeChange,
 }: SettingsPanelProps) {
+  const [officeTheme, setOfficeTheme] = useOfficeTheme();
   const normalizedGatewayUrl = gatewayUrl?.trim() ?? "";
   const normalizedGatewayToken = gatewayToken ?? "";
   const gatewayStateLabel = gatewayStatus
@@ -491,6 +493,21 @@ export function SettingsPanel({
           </div>
         </div>
       ) : null}
+      <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
+        3D office theme
+        <select
+          className="rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100"
+          value={officeTheme}
+          onChange={(event) => {
+            const option = OFFICE_THEME_OPTIONS.find(({ id }) => id === event.target.value);
+            if (option) setOfficeTheme(option.id);
+          }}
+        >
+          {OFFICE_THEME_OPTIONS.map(({ id, label }) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+      </label>
       {graphicsQuality && onGraphicsQualityChange ? (
         <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
           <div className="text-[11px] font-medium text-white">Graphics quality</div>
