@@ -234,7 +234,7 @@ export const createPixelOfficeScene = (params: {
           image.on("pointerover", () => image.setTint(0xbfe8ff));
           image.on("pointerout", () => image.clearTint());
           image.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-            if (this.dragDistance > 6) return;
+            if (!this.dragStart || this.dragDistance > 6) return;
             if (pointer.rightButtonReleased()) return;
             bridge.callbacks.onStationInteract?.(stationKind);
           });
@@ -342,10 +342,13 @@ export const createPixelOfficeScene = (params: {
           this.dragStart.sy - dy / camera.zoom,
         );
       });
-      this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-        const wasDrag = this.dragDistance > 6;
+      this.input.on("gameout", () => {
         this.dragStart = null;
-        if (wasDrag) return;
+      });
+      this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
+        const isTap = this.dragStart !== null && this.dragDistance <= 6;
+        this.dragStart = null;
+        if (!isTap) return;
         const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const agentId = this.pickAgentAt(world.x, world.y);
         if (!agentId) return;

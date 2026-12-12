@@ -198,6 +198,8 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         parent: rootRef.current,
         backgroundColor: "#b5dc9c",
         scene: [scene],
+        // The studio controls are DOM siblings of the canvas and own their taps.
+        input: { windowEvents: false },
         render: {
           antialias: false,
           pixelArt: true,
