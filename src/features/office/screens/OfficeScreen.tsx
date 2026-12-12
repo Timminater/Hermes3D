@@ -215,6 +215,7 @@ import {
   buildOfficeDeskMonitor,
   type OfficeDeskMonitor,
 } from "@/lib/office/deskMonitor";
+import { getKanbanRunMonitor, type LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
 import { deriveSkillReadinessState } from "@/lib/skills/presentation";
 import type { StandupAgentSnapshot } from "@/lib/office/standup/types";
 import type { SkillStatusEntry } from "@/lib/skills/types";
@@ -887,6 +888,13 @@ export function OfficeScreen({
   const runtimeSupportsCron = supportsCapability("cron");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsRunLifecycle = supportsCapability("runtime-agent-events");
+  const monitorHello = status === "connected" ? client.getLastHello() : null;
+  const loadKanbanRunMonitor = useCallback<LoadKanbanRunMonitor>((agentId, selection) => {
+    if (!monitorHello?.features?.methods?.includes("tasks.runMonitor") || isRemoteOfficeAgentId(agentId)) {
+      return Promise.reject(new Error("Native Kanban monitoring is unavailable."));
+    }
+    return getKanbanRunMonitor(client, agentId, selection);
+  }, [client, monitorHello]);
   const { state, dispatch, hydrateAgents, setError, setLoading } =
     useAgentStore();
   const [agentsLoaded, setAgentsLoaded] = useState(false);
@@ -4614,6 +4622,12 @@ export function OfficeScreen({
           textMessageScenario={activeTextMessageScenario}
           monitorAgentId={monitorAgentId}
           monitorByAgentId={monitorByAgentId}
+          loadKanbanRunMonitor={
+            (activeAdapterType === "hermes-agent" || selectedAdapterType === "hermes-agent") &&
+            monitorAgentId && !isRemoteOfficeAgentId(monitorAgentId)
+              ? (monitorHello?.features?.methods?.includes("tasks.runMonitor") ? loadKanbanRunMonitor : null)
+              : undefined
+          }
           githubSkill={githubSkill}
           activeProject={activeProject.project}
           projectReady={activeProject.ready}

@@ -5,6 +5,7 @@ const {
 const { HermesHttpError } = require("./http");
 const { runOnce } = require("./replay");
 const { projectKanbanTaskDetail } = require("./task-detail");
+const { readKanbanMonitor } = require("./kanban-monitor");
 
 const isSlug = (value) => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
 const taskIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -81,6 +82,19 @@ const createNativeTasks = (request, backend) => {
       const target = taskTarget(id);
       const result = await request(target.path);
       return projectKanbanTaskDetail(result, id, target);
+    },
+    async monitor({ agentId, profile, selection, http, signal }) {
+      const currentBoard = requireBoard(board);
+      if (selection != null) {
+        const target = taskTarget(selection.id);
+        if (target.board !== currentBoard || typeof selection.runId !== "string" ||
+            !/^[1-9][0-9]{0,15}$/.test(selection.runId)) {
+          throw new Error("The requested run is outside the active Hermes Kanban board.");
+        }
+      }
+      return readKanbanMonitor({
+        kanban: request, http, board: currentBoard, agentId, profile, selected: selection, signal,
+      });
     },
     create(params) {
       const targetBoard = requireBoard(params.board);

@@ -305,6 +305,8 @@ function createHermesAgentUpstream(options) {
   const profileProbe = createHermesProfileApi((path, options) => profileRequest(path, { ...options, ...probeOptions }));
   const kanban = (path, options) => kanbanRequest({ ...apiOptions(), path, ...options });
   const tasks = createNativeTasks(kanban, backendIdentity(url, token));
+  const kanbanMonitorLifetime = new AbortController();
+  let readingKanbanMonitor = false;
   const cron = createNativeCron({
     api: profileApi, roster: () => agentRoster, requireAgent,
     receipts: createCronReceipts(url, cronStateDir), mapJobs: toHermes3dCronJobs,
@@ -848,6 +850,7 @@ function createHermesAgentUpstream(options) {
       ] : []),
     ])).flat());
     if (detected.has("tasks.list") && tasks.supportsDetail()) detected.add("tasks.detail");
+    if (detected.has("tasks.detail") && rosterKnown) detected.add("tasks.runMonitor");
     return detected;
   };
 
@@ -1369,6 +1372,21 @@ function createHermesAgentUpstream(options) {
         if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban activity is unavailable.");
         return resOk(id, await tasks.detail(p.id));
 
+      case "tasks.runMonitor": {
+        if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban monitoring is unavailable.");
+        if (readingKanbanMonitor) return resErr(id, "hermes_agent.monitor_busy", "A Kanban monitor read is already in progress.");
+        const agent = requireAgent(p.agentId);
+        readingKanbanMonitor = true;
+        try {
+          return resOk(id, await tasks.monitor({
+            agentId: agent.id, profile: agent.profile, selection: p.selection,
+            http: profileRequest, signal: kanbanMonitorLifetime.signal,
+          }));
+        } finally {
+          readingKanbanMonitor = false;
+        }
+      }
+
       case "tasks.create":
         if (!remoteCapabilities.has(method)) return resErr(id, "METHOD_NOT_FOUND", "Native Kanban creation is unavailable.");
         return resOk(id, await tasks.create(p));
@@ -1424,6 +1442,7 @@ function createHermesAgentUpstream(options) {
   upstream.close = (code, reason) => {
     closed = true;
     upstream.readyState = CLOSED;
+    kanbanMonitorLifetime.abort();
     stopOfficeSpeech();
     approvals.clear();
     client.close(code, reason);
@@ -1432,6 +1451,7 @@ function createHermesAgentUpstream(options) {
   upstream.terminate = () => {
     closed = true;
     upstream.readyState = CLOSED;
+    kanbanMonitorLifetime.abort();
     stopOfficeSpeech();
     approvals.clear();
     client.terminate();
@@ -1452,6 +1472,7 @@ function createHermesAgentUpstream(options) {
   client.on("close", (code, reason) => {
     closed = true;
     upstream.readyState = CLOSED;
+    kanbanMonitorLifetime.abort();
     stopOfficeSpeech();
     upstream.emit("close", code, Buffer.from(String(reason ?? "")));
   });

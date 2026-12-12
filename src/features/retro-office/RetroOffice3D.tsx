@@ -73,6 +73,7 @@ import type {
 } from "@/features/office/tasks/types";
 import { extractSpeechImage } from "@/lib/text/speech-image";
 import { MonitorImmersiveContent as MonitorImmersiveOverlay } from "@/features/retro-office/overlays/MonitorImmersiveContent";
+import type { LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
 import {
   BUMP_RECOVERY_MS,
   CANVAS_H,
@@ -2598,6 +2599,7 @@ export function RetroOffice3D({
   standupAutoOpenBoard = true,
   monitorAgentId = null,
   monitorByAgentId = EMPTY_MONITOR_MAP,
+  loadKanbanRunMonitor,
   githubSkill = null,
   activeProject = null,
   projectReady = true,
@@ -2715,6 +2717,7 @@ export function RetroOffice3D({
   standupAutoOpenBoard?: boolean;
   monitorAgentId?: string | null;
   monitorByAgentId?: OfficeDeskMonitorMap;
+  loadKanbanRunMonitor?: LoadKanbanRunMonitor | null;
   githubSkill?: SkillStatusEntry | null;
   activeProject?: string | null;
   projectReady?: boolean;
@@ -7192,17 +7195,17 @@ export function RetroOffice3D({
           <div className="absolute inset-[5.7vh_5.7vw_8.7vh_5.7vw] rounded-[18px] border border-white/8 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.03)]" />
           <div className="pointer-events-auto absolute inset-[5.8vh_5.8vw_8.8vh_5.8vw] overflow-hidden rounded-[16px] bg-black">
             {activeMonitor ? (
-              <MonitorImmersiveOverlay monitor={activeMonitor} />
+              <MonitorImmersiveOverlay key={activeMonitor.agentId} monitor={activeMonitor} loadRunMonitor={loadKanbanRunMonitor} />
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-emerald-300/6" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-emerald-300/6" />
             <div
-              className="absolute inset-0 opacity-[0.08]"
+              className="pointer-events-none absolute inset-0 opacity-[0.08]"
               style={{
                 backgroundImage:
                   "repeating-linear-gradient(to bottom, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, transparent 2px, transparent 4px)",
               }}
             />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,rgba(0,0,0,0.22)_100%)]" />
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_45%,rgba(0,0,0,0.22)_100%)]" />
           </div>
           <div className="absolute bottom-[3.1vh] left-1/2 h-[1.2vh] w-[12vw] -translate-x-1/2 rounded-full bg-[#0d0d0d] shadow-[0_0_0_1px_rgba(90,90,90,0.5)]" />
           <div className="absolute bottom-[1.1vh] left-1/2 h-[2vh] w-[20vw] -translate-x-1/2 rounded-[999px] bg-[#101010] shadow-[0_0_0_1px_rgba(82,82,82,0.5)]" />
