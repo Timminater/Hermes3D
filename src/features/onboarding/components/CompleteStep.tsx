@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 /**
  * CompleteStep — Final wizard screen before entering the office.
  */
@@ -15,6 +16,7 @@ export const CompleteStep = ({
   companyName?: string | null;
 }) => {
   const hasFiredConfettiRef = useRef(false);
+  const company = companyName?.trim() || t("Your company");
 
   useEffect(() => {
     if (!companyCreated || hasFiredConfettiRef.current) return;
@@ -57,13 +59,13 @@ export const CompleteStep = ({
       <div className="space-y-2 text-center">
         <p className="text-base font-semibold text-white">
           {companyCreated
-            ? `${companyName?.trim() || "Your company"} created successfully`
-            : "Welcome to your AI office"}
+            ? t("{company} created successfully", { company })
+            : t("Welcome to your AI office")}
         </p>
         <p className="max-w-sm text-sm text-white/60">
           {companyCreated
-            ? `${companyName?.trim() || "Your company"} is ready. Your new team has been created in the connected runtime and placed into the office.`
-            : "Your gateway is connected and your agents are ready. Step inside and explore the 3D workspace where your AI team operates."}
+            ? t("{company} is ready. Your new team has been created in the connected runtime and placed into the office.", { company })
+            : t("Your gateway is connected and your agents are ready. Step inside and explore the 3D workspace where your AI team operates.")}
         </p>
       </div>
 
@@ -72,19 +74,19 @@ export const CompleteStep = ({
           <Building2 className="h-4 w-4 shrink-0 text-amber-300" />
           <div>
             <p className="text-xs font-medium text-white">
-              {companyCreated ? "Meet Your New Team" : "Explore the Office"}
+              {companyCreated ? t("Meet Your New Team") : t("Explore the Office")}
             </p>
             <p className="text-[10px] text-white/45">
               {companyCreated
-                ? "Walk the office, inspect the new roles, and start delegating work."
-                : "Navigate rooms, watch agents, and interact"}
+                ? t("Walk the office, inspect the new roles, and start delegating work.")
+                : t("Navigate rooms, watch agents, and interact")}
             </p>
           </div>
         </div>
       </div>
 
       <p className="text-[11px] text-white/35">
-        You can always re-run onboarding from Studio settings.
+        {t("You can always re-run onboarding from Studio settings.")}
       </p>
     </div>
   );

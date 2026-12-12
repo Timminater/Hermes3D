@@ -1,3 +1,4 @@
+import { t, tError } from "@/i18n";
 import {
   formatThinkingMarkdown,
   isToolMarkdown,
@@ -8,7 +9,7 @@ import {
   stripTraceMarkdown,
 } from "@/lib/text/message-extract";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
-import type { TranscriptEntry } from "@/features/agents/state/transcript";
+import type { TranscriptEntry, TranscriptTerminalNotice } from "@/features/agents/state/transcript";
 
 type ItemMeta = {
   role: "user" | "assistant";
@@ -40,6 +41,7 @@ export type AgentChatRenderBlock =
 
 export type BuildAgentChatItemsInput = {
   outputLines: string[];
+  transcriptEntries?: TranscriptEntry[];
   streamText: string | null;
   liveThinkingTrace: string;
   showThinkingTraces: boolean;
@@ -56,6 +58,17 @@ const normalizeThinkingDisplayText = (value: string): string => {
   return normalized;
 };
 
+export const localizeTerminalTranscriptLine = (line: string, notice?: TranscriptTerminalNotice): string => {
+  if (notice === "aborted") return t("Run aborted.");
+  if (notice === "error") {
+    const prefix = "Error: ";
+    return line.startsWith(prefix)
+      ? t("Error: {errorMessage}", { errorMessage: tError(line.slice(prefix.length)) })
+      : t("Run error.");
+  }
+  return line;
+};
+
 export const buildFinalAgentChatItems = ({
   outputLines,
   showThinkingTraces,
@@ -63,8 +76,8 @@ export const buildFinalAgentChatItems = ({
   transcriptEntries,
 }: Pick<
   BuildAgentChatItemsInput,
-  "outputLines" | "showThinkingTraces" | "toolCallingEnabled"
-> & { transcriptEntries?: TranscriptEntry[] }): AgentChatItem[] => {
+  "outputLines" | "transcriptEntries" | "showThinkingTraces" | "toolCallingEnabled"
+>): AgentChatItem[] => {
   const items: AgentChatItem[] = [];
   let currentMeta: ItemMeta | null = null;
   const appendThinking = (text: string) => {
@@ -163,10 +176,10 @@ export const buildFinalAgentChatItems = ({
       }
       continue;
     }
-    const normalizedAssistant = normalizeAssistantDisplayText(line);
-    if (!normalizedAssistant) continue;
     const entry = transcriptEntries?.length === outputLines.length ? transcriptEntries[index] : undefined;
     const reply = entry?.kind === "assistant" && entry.text === line ? entry : undefined;
+    const normalizedAssistant = normalizeAssistantDisplayText(localizeTerminalTranscriptLine(line, reply?.terminalNotice));
+    if (!normalizedAssistant) continue;
     items.push({
       kind: "assistant",
       text: normalizedAssistant,
@@ -180,6 +193,7 @@ export const buildFinalAgentChatItems = ({
 
 export const buildAgentChatItems = ({
   outputLines,
+  transcriptEntries,
   streamText,
   liveThinkingTrace,
   showThinkingTraces,
@@ -217,7 +231,7 @@ export const buildAgentChatItems = ({
     if (live) previous.live = true;
   };
 
-  for (const line of outputLines) {
+  for (const [index, line] of outputLines.entries()) {
     if (!line) continue;
     if (isMetaMarkdown(line)) {
       const parsed = parseMetaMarkdown(line);
@@ -263,7 +277,9 @@ export const buildAgentChatItems = ({
       }
       continue;
     }
-    const normalizedAssistant = normalizeAssistantDisplayText(line);
+    const entry = transcriptEntries?.length === outputLines.length ? transcriptEntries[index] : undefined;
+    const notice = entry?.text === line ? entry.terminalNotice : undefined;
+    const normalizedAssistant = normalizeAssistantDisplayText(localizeTerminalTranscriptLine(line, notice));
     if (!normalizedAssistant) continue;
     items.push({
       kind: "assistant",
@@ -463,7 +479,7 @@ export const summarizeToolLabel = (
   const toolIsRead = toolName === "READ";
   if (toolIsRead && parsed.kind === "call" && argSummary) {
     return {
-      summaryText: `read ${argSummary}`,
+      summaryText: t("read {argSummary}", { argSummary }),
       body: "",
       inlineOnly: true,
     };

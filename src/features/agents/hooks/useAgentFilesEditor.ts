@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
@@ -74,7 +75,7 @@ export const useAgentFilesEditor = (params: {
     clearAgentFiles(true);
     const trimmedAgentId = agentId?.trim();
     if (!client || !trimmedAgentId) {
-      setAgentFilesError(client ? "Agent ID is missing for this agent." : "Gateway client is not available.");
+      setAgentFilesError(client ? t("Agent ID is missing for this agent.") : t("Gateway client is not available."));
       setAgentFilesLoading(false);
       return;
     }
@@ -91,13 +92,13 @@ export const useAgentFilesEditor = (params: {
         next[name] = result.value;
         readableFilesRef.current.add(name);
       } else {
-        failures[name] = result.reason instanceof Error ? result.reason.message : "Unable to read this profile file.";
+        failures[name] = result.reason instanceof Error ? result.reason.message : t("Unable to read this profile file.");
       }
     }
     savedAgentFilesRef.current = next;
     setAgentFiles(next);
     setAgentFileErrors(failures);
-    if (readableFilesRef.current.size === 0) setAgentFilesError("Unable to read files for the selected agent.");
+    if (readableFilesRef.current.size === 0) setAgentFilesError(t("Unable to read files for the selected agent."));
     setAgentFilesLoading(false);
   }, [agentId, clearAgentFiles, client]);
 
@@ -113,7 +114,7 @@ export const useAgentFilesEditor = (params: {
       for (const [name, content] of Object.entries(files)) {
         if (scope !== scopeRef.current) return false;
         if (!isAgentFileName(name) || typeof content !== "string") continue;
-        if (!readableFilesRef.current.has(name)) throw new Error(`Unable to edit ${name} for this profile.`);
+        if (!readableFilesRef.current.has(name)) throw new Error(t("Unable to edit {name} for this profile.", { name }));
         if (next[name].exists && next[name].content === content) continue;
         const saved = await writeGatewayAgentFile({ client, agentId: trimmedAgentId, name, content });
         if (scope !== scopeRef.current) return false;
@@ -126,7 +127,7 @@ export const useAgentFilesEditor = (params: {
       return true;
     } catch (error) {
       if (scope === scopeRef.current) {
-        setAgentFilesError(error instanceof Error ? error.message : "Failed to save agent files.");
+        setAgentFilesError(error instanceof Error ? error.message : t("Failed to save agent files."));
       }
       return false;
     } finally {
@@ -174,7 +175,7 @@ export const useAgentFilesEditor = (params: {
       } else {
         scopeRef.current += 1;
         clearAgentFiles(false);
-        setAgentFilesError("Connect to the gateway to read this profile's files.");
+        setAgentFilesError(t("Connect to the gateway to read this profile's files."));
       }
     });
     return () => {

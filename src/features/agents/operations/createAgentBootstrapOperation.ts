@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import {
   type AgentPermissionsDraft,
   resolvePresetDefaultsForRole,
@@ -24,9 +25,9 @@ export const CREATE_AGENT_DEFAULT_PERMISSIONS: Readonly<AgentPermissionsDraft> =
 
 const resolveBootstrapErrorMessage = (error: unknown): string => {
   if (error instanceof Error) {
-    return error.message || "Failed to apply default permissions.";
+    return error.message || t("Failed to apply default permissions.");
   }
-  return "Failed to apply default permissions.";
+  return t("Failed to apply default permissions.");
 };
 
 export async function applyCreateAgentBootstrapPermissions(params: {

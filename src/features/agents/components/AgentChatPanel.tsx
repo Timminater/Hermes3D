@@ -1,3 +1,4 @@
+import { formatLocale, getLocale, plural, t, tError } from "@/i18n";
 import {
   memo,
   useCallback,
@@ -38,15 +39,22 @@ import {
 } from "./chatItems";
 
 const formatChatTimestamp = (timestampMs: number): string => {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(formatLocale(), {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
+    hour12: getLocale() === "en",
   }).format(new Date(timestampMs));
 };
 
 const formatDurationLabel = (durationMs: number): string => {
   const seconds = durationMs / 1000;
+  if (getLocale() === "nl") {
+    const value = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    return `${value.toLocaleString("nl-NL", {
+      minimumFractionDigits: value < 10 ? 1 : 0,
+      maximumFractionDigits: value < 10 ? 1 : 0,
+    })} s`;
+  }
   if (!Number.isFinite(seconds) || seconds <= 0) return "0.0s";
   if (seconds < 10) return `${seconds.toFixed(1)}s`;
   return `${Math.round(seconds)}s`;
@@ -87,14 +95,14 @@ const stableStringHash = (value: string): number => {
 };
 
 const resolveEmptyChatIntroMessage = (agentId: string, sessionEpoch: number | undefined): string => {
-  if (EMPTY_CHAT_INTRO_MESSAGES.length === 0) return "How can I help you today?";
+  if (EMPTY_CHAT_INTRO_MESSAGES.length === 0) return t("How can I help you today?");
   const normalizedEpoch =
     typeof sessionEpoch === "number" && Number.isFinite(sessionEpoch)
       ? Math.max(0, Math.trunc(sessionEpoch))
       : 0;
   const offset = stableStringHash(agentId) % EMPTY_CHAT_INTRO_MESSAGES.length;
   const index = (offset + normalizedEpoch) % EMPTY_CHAT_INTRO_MESSAGES.length;
-  return EMPTY_CHAT_INTRO_MESSAGES[index];
+  return t(EMPTY_CHAT_INTRO_MESSAGES[index]);
 };
 
 const looksLikePath = (value: string): boolean => {
@@ -241,7 +249,7 @@ const ThinkingDetailsRow = memo(function ThinkingDetailsRow({
         <ChevronRight className="h-3 w-3 shrink-0 transition group-open:rotate-90" />
         <span className="flex min-w-0 items-center gap-2">
           <span className="font-mono text-[10px] font-medium tracking-[0.02em]">
-            Thinking (internal)
+            {t("Thinking (internal)")}
           </span>
           {typeof durationMs === "number" ? (
             <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium tracking-[0.02em] text-muted-foreground/80">
@@ -293,7 +301,7 @@ const UserMessageCard = memo(function UserMessageCard({
     <div className="ui-chat-user-card w-full max-w-[70ch] self-end overflow-hidden rounded-[var(--radius-small)] bg-[color:var(--chat-user-bg)]">
       <div className="flex items-center justify-between gap-3 bg-[color:var(--chat-user-header-bg)] px-3 py-2 dark:px-3.5 dark:py-2.5">
         <div className="type-meta min-w-0 truncate font-mono text-foreground/90">
-          You
+          {t("You")}
         </div>
         {typeof timestampMs === "number" ? (
           <time className="type-meta shrink-0 rounded-md bg-surface-3 px-2 py-0.5 font-mono text-muted-foreground/70">
@@ -378,7 +386,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
             data-testid="agent-typing-indicator"
           >
             <span className="font-mono text-[10px] font-medium tracking-[0.02em]">
-              Thinking
+              {t("Thinking")}
             </span>
             <span className="typing-dots" aria-hidden="true">
               <span />
@@ -396,7 +404,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
                 data-testid="agent-typing-indicator"
               >
                 <span className="font-mono text-[10px] font-medium tracking-[0.02em]">
-                  Thinking
+                  {t("Thinking")}
                 </span>
                 <span className="typing-dots" aria-hidden="true">
                   <span />
@@ -452,7 +460,9 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
             ) : null}
             {hasContent && typeof outputTokens === "number" ? (
               <div className="type-meta text-muted-foreground">
-                {outputTokens.toLocaleString()} {outputTokens === 1 ? "output token" : "output tokens"}
+                {getLocale() === "nl"
+                  ? plural(outputTokens, "{count} output token", "{count} output tokens")
+                  : `${outputTokens.toLocaleString()} ${outputTokens === 1 ? "output token" : "output tokens"}`}
               </div>
             ) : null}
           </div>
@@ -495,7 +505,7 @@ const AssistantIntroCard = memo(function AssistantIntroCard({
         <div className="ui-chat-assistant-card mt-2">
           <div className="text-[14px] leading-[1.65] text-foreground">{title}</div>
           <div className="mt-2 font-mono text-[10px] tracking-[0.03em] text-muted-foreground/80">
-            Try describing a task, bug, or question to get started.
+            {t("Try describing a task, bug, or question to get started.")}
           </div>
         </div>
       </div>
@@ -729,15 +739,17 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
           {historyMaybeTruncated && isAtTop ? (
             <div className="-mx-1 flex items-center justify-between gap-3 rounded-md bg-surface-2 px-3 py-2 shadow-2xs">
               <div className="type-meta min-w-0 truncate font-mono text-muted-foreground">
-                Showing most recent {typeof historyFetchedCount === "number" ? historyFetchedCount : "?"} messages
-                {typeof historyFetchLimit === "number" ? ` (limit ${historyFetchLimit})` : ""}
+                {t("Showing most recent {count} messages", {
+                  count: historyFetchedCount?.toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" }) ?? "?",
+                })}
+                {typeof historyFetchLimit === "number" ? t(" (limit {historyFetchLimit})", { historyFetchLimit: historyFetchLimit.toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" }) }) : ""}
               </div>
               <button
                 type="button"
                 className="shrink-0 rounded-md border border-border/70 bg-surface-3 px-3 py-1.5 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground transition hover:bg-surface-2"
                 onClick={onLoadMoreHistory}
               >
-                Load more
+                {t("Load more")}
               </button>
             </div>
           ) : null}
@@ -800,9 +812,9 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
             setPinned(true);
             scrollChatToBottom();
           }}
-          aria-label="Jump to latest"
+          aria-label={t("Jump to latest")}
         >
-          Jump to latest
+          {t("Jump to latest")}
         </button>
       ) : null}
     </div>
@@ -905,49 +917,49 @@ const AgentChatComposer = memo(function AgentChatComposer({
 }) {
   const stopReason = stopDisabledReason?.trim() ?? "";
   const stopDisabled = !canSend || stopBusy || Boolean(stopReason);
-  const stopAriaLabel = stopReason ? `Stop unavailable: ${stopReason}` : "Stop";
+  const stopAriaLabel = stopReason ? t("Stop unavailable: {stopReason}", { stopReason }) : t("Stop");
   const voiceBusy = voiceState === "requesting" || voiceState === "transcribing";
   const voiceRecording = voiceState === "recording";
   const voiceDisabled = voiceRecording ? false : !voiceEnabled || !voiceSupported || !canSend || voiceBusy;
   const voiceLabel =
     voiceState === "recording"
-      ? "Stop"
+      ? t("Stop")
       : voiceState === "transcribing"
         ? "..."
         : voiceState === "requesting"
-          ? "Mic..."
-          : "Mic";
+          ? t("Mic...")
+          : t("Mic");
   const voiceStatusText =
     voiceState === "recording"
-      ? "Recording. Tap stop to send."
+      ? t("Recording. Tap stop to send.")
       : voiceState === "transcribing"
-        ? "Transcribing your voice note."
+        ? t("Transcribing your voice note.")
         : voiceState === "requesting"
-          ? "Requesting microphone access."
+          ? t("Requesting microphone access.")
           : !voiceSupported && voiceEnabled
-            ? "This browser does not support microphone recording."
+            ? t("This browser does not support microphone recording.")
             : null;
   const modelSelectedLabel = useMemo(() => {
-    if (modelOptions.length === 0) return "No models found";
+    if (modelOptions.length === 0) return t("No models found");
     return modelOptions.find((option) => option.value === modelValue)?.label ?? modelValue;
   }, [modelOptions, modelValue]);
   const modelSelectWidthCh = Math.max(11, Math.min(44, modelSelectedLabel.length + 6));
   const thinkingSelectedLabel = useMemo(() => {
     switch (thinkingValue) {
       case "off":
-        return "Off";
+        return t("Off");
       case "minimal":
-        return "Minimal";
+        return t("Minimal");
       case "low":
-        return "Low";
+        return t("Low");
       case "medium":
-        return "Medium";
+        return t("Medium");
       case "high":
-        return "High";
+        return t("High");
       case "xhigh":
-        return "XHigh";
+        return t("XHigh");
       default:
-        return "Default";
+        return t("Default");
     }
   }, [thinkingValue]);
   const thinkingSelectWidthCh = Math.max(9, Math.min(22, thinkingSelectedLabel.length + 6));
@@ -955,10 +967,10 @@ const AgentChatComposer = memo(function AgentChatComposer({
     <>
       <div className="mobile-chat-secondary mb-1.5 flex items-center justify-between gap-2 px-1">
         <div className="flex min-w-0 items-center gap-2">
-          <InlineHoverTooltip text="Choose model">
+          <InlineHoverTooltip text={t("Choose model")}>
             <select
               className="ui-input ui-control-important h-6 min-w-0 rounded-md border-white/10 px-1.5 text-[10px] font-semibold text-white"
-              aria-label="Model"
+              aria-label={t("Model")}
               disabled={!canChangeModel || !canSend || running || modelOptions.length === 0}
               value={modelValue}
               style={{ ...CHAT_SELECT_STYLE, width: `${modelSelectWidthCh}ch` }}
@@ -969,7 +981,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
               }}
             >
               {modelOptions.length === 0 ? (
-                <option value="">No models found</option>
+                <option value="">{t("No models found")}</option>
               ) : null}
               {modelOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -979,10 +991,10 @@ const AgentChatComposer = memo(function AgentChatComposer({
             </select>
           </InlineHoverTooltip>
           {allowThinking ? (
-            <InlineHoverTooltip text="Select reasoning effort">
+            <InlineHoverTooltip text={t("Select reasoning effort")}>
               <select
                 className="ui-input ui-control-important h-6 rounded-md border-white/10 px-1.5 text-[10px] font-semibold text-white"
-                aria-label="Thinking"
+                aria-label={t("Thinking")}
                 value={thinkingValue}
                 style={{ ...CHAT_SELECT_STYLE, width: `${thinkingSelectWidthCh}ch` }}
                 onChange={(event) => {
@@ -990,23 +1002,23 @@ const AgentChatComposer = memo(function AgentChatComposer({
                   onThinkingChange(nextValue ? nextValue : null);
                 }}
               >
-                <option value="">Default</option>
-                <option value="off">Off</option>
-                <option value="minimal">Minimal</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="xhigh">XHigh</option>
+                <option value="">{t("Default")}</option>
+                <option value="off">{t("Off")}</option>
+                <option value="minimal">{t("Minimal")}</option>
+                <option value="low">{t("Low")}</option>
+                <option value="medium">{t("Medium")}</option>
+                <option value="high">{t("High")}</option>
+                <option value="xhigh">{t("XHigh")}</option>
               </select>
             </InlineHoverTooltip>
           ) : null}
         </div>
         <div className="hidden">
-          <span className="font-mono tracking-[0.02em]">Show</span>
+          <span className="font-mono tracking-[0.02em]">{t("Show")}</span>
           <button
             type="button"
             role="switch"
-            aria-label="Show tool calls"
+            aria-label={t("Show tool calls")}
             aria-checked={toolCallingEnabled}
             className={`inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-[10px] tracking-[0.01em] transition ${
               toolCallingEnabled
@@ -1015,12 +1027,12 @@ const AgentChatComposer = memo(function AgentChatComposer({
             }`}
             onClick={() => onToolCallingToggle(!toolCallingEnabled)}
           >
-            Tools
+            {t("Tools")}
           </button>
           <button
             type="button"
             role="switch"
-            aria-label="Show thinking"
+            aria-label={t("Show thinking")}
             aria-checked={showThinkingTraces}
             className={`inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-[10px] tracking-[0.01em] transition ${
               showThinkingTraces
@@ -1029,7 +1041,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             }`}
             onClick={() => onThinkingTracesToggle(!showThinkingTraces)}
           >
-            Thinking
+            {t("Thinking")}
           </button>
         </div>
       </div>
@@ -1043,7 +1055,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             <div
               className="min-w-0 max-w-full space-y-1 overflow-hidden"
               data-testid="queued-messages-bar"
-              aria-label="Queued messages"
+              aria-label={t("Queued messages")}
             >
               {queuedMessages.map((queuedMessage, index) => (
                 <div
@@ -1051,7 +1063,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
                   className="flex w-full min-w-0 max-w-full items-center gap-1 overflow-hidden rounded-md border border-border/70 bg-card/80 px-2 py-1 text-[11px] text-foreground"
                 >
                   <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
-                    Queued
+                    {t("Queued")}
                   </span>
                   <span
                     className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
@@ -1062,7 +1074,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
                   <button
                     type="button"
                     className="inline-flex h-4 w-4 flex-none items-center justify-center rounded-sm text-muted-foreground transition hover:bg-surface-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label={`Remove queued message ${index + 1}`}
+                    aria-label={t("Remove queued message {number}", { number: index + 1 })}
                     onClick={() => onRemoveQueuedMessage?.(index)}
                     disabled={!onRemoveQueuedMessage}
                   >
@@ -1079,7 +1091,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
                 disabled
                 className="invisible rounded-md border border-border/70 bg-surface-3 px-3 py-2 font-mono text-[12px] font-medium tracking-[0.02em] text-foreground"
               >
-                {stopBusy ? "Stopping" : "Stop"}
+                {stopBusy ? t("Stopping") : t("Stop")}
               </button>
             ) : null}
             <button
@@ -1089,7 +1101,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
               disabled
               className="ui-btn-primary ui-btn-send invisible px-3 py-2 font-mono text-[12px] font-medium tracking-[0.02em]"
             >
-              Send
+              {t("Send")}
             </button>
           </div>
         ) : null}
@@ -1110,13 +1122,13 @@ const AgentChatComposer = memo(function AgentChatComposer({
                     />
                   ) : (
                     <div className="flex h-16 w-16 items-center justify-center px-2 text-center font-mono text-[10px] text-muted-foreground">
-                      File
+                      {t("File")}
                     </div>
                   )}
                   <button
                     type="button"
                     className="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-black"
-                    aria-label={`Remove attachment ${attachment.name}`}
+                    aria-label={t("Remove attachment {name}", { name: attachment.name })}
                     onClick={() => onRemoveAttachment(attachment.id)}
                   >
                     <X className="h-3 w-3" />
@@ -1138,7 +1150,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             }`}
             data-testid="agent-voice-status"
           >
-            {voiceError ?? voiceStatusText ?? attachmentStatus}
+            {voiceError != null ? tError(voiceError) : voiceStatusText ?? (attachmentStatus != null ? tError(attachmentStatus) : null)}
           </div>
         ) : null}
         <div className={`flex items-end gap-2 ${mobile ? "flex-wrap [&>button:last-child]:ml-auto [&>button:last-child]:min-h-11" : ""}`}>
@@ -1160,19 +1172,19 @@ const AgentChatComposer = memo(function AgentChatComposer({
             onChange={onChange}
             onKeyDown={onKeyDown}
             enterKeyHint={mobile ? "enter" : undefined}
-            placeholder="type a message"
+            placeholder={t("type a message")}
           />
           <button
             className="rounded-md border border-border/70 bg-surface-3 px-2.5 py-2 font-mono text-[11px] font-medium tracking-[0.02em] text-white transition hover:bg-surface-2 hover:text-white disabled:cursor-not-allowed disabled:border-border/30 disabled:bg-muted/20 disabled:text-muted-foreground"
             type="button"
             onClick={() => attachmentInputRef.current?.click()}
             disabled={!canSend}
-            aria-label="Attach files"
-            title="Attach files"
+            aria-label={t("Attach files")}
+            title={t("Attach files")}
           >
             <span className="inline-flex items-center gap-1.5">
               <Paperclip className="h-3.5 w-3.5" />
-              <span className={mobile ? "sr-only" : undefined}>Attach</span>
+              <span className={mobile ? "sr-only" : undefined}>{t("Attach")}</span>
             </span>
           </button>
           {voiceEnabled ? (
@@ -1186,8 +1198,8 @@ const AgentChatComposer = memo(function AgentChatComposer({
               onClick={onVoiceToggle}
               disabled={voiceDisabled}
               data-testid="agent-voice-toggle"
-              aria-label={voiceRecording ? "Stop voice recording" : "Start voice recording"}
-              title={voiceRecording ? "Stop voice recording" : "Start voice recording"}
+              aria-label={voiceRecording ? t("Stop voice recording") : t("Start voice recording")}
+              title={voiceRecording ? t("Stop voice recording") : t("Start voice recording")}
             >
               <span className="inline-flex items-center gap-1.5">
                 {voiceRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -1204,7 +1216,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
                 disabled={stopDisabled}
                 aria-label={stopAriaLabel}
               >
-                {stopBusy ? "Stopping" : "Stop"}
+                {stopBusy ? t("Stopping") : t("Stop")}
               </button>
             </span>
           ) : null}
@@ -1214,7 +1226,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             onClick={onSend}
             disabled={sendDisabled}
           >
-            Send
+            {t("Send")}
           </button>
         </div>
       </div>
@@ -1452,7 +1464,7 @@ export const AgentChatPanel = ({
       const oversized = files.filter((file) => file.size > MAX_UPLOAD_BYTES);
       const supported = files.filter((file) => file.size <= MAX_UPLOAD_BYTES);
       if (supported.length === 0) {
-        setAttachmentStatus("All selected files exceeded the 10 MB upload limit.");
+        setAttachmentStatus(t("All selected files exceeded the 10 MB upload limit."));
         return;
       }
       try {
@@ -1469,7 +1481,7 @@ export const AgentChatPanel = ({
               const message =
                 typeof payload.error === "string"
                   ? payload.error
-                  : `Failed to upload ${file.name}.`;
+                  : t("Failed to upload {filename}.", { filename: file.name });
               throw new Error(message);
             }
             return {
@@ -1483,15 +1495,15 @@ export const AgentChatPanel = ({
           })
         );
         setAttachments((current) => [...current, ...uploaded]);
-        const statusParts = [`Uploaded ${uploaded.length} file${uploaded.length === 1 ? "" : "s"}.`];
+        const statusParts = [plural(uploaded.length, "Uploaded {count} file.", "Uploaded {count} files.")];
         if (oversized.length > 0) {
-          statusParts.push(`${oversized.length} oversized file${oversized.length === 1 ? "" : "s"} skipped.`);
+          statusParts.push(plural(oversized.length, "{count} oversized file skipped.", "{count} oversized files skipped."));
         }
         setAttachmentStatus(statusParts.join(" "));
         scrollToBottomNextOutputRef.current = true;
       } catch (error) {
         setAttachmentStatus(
-          error instanceof Error ? error.message : "Failed to read one or more attachments."
+          error instanceof Error ? error.message : t("Failed to read one or more attachments.")
         );
       }
     },
@@ -1543,7 +1555,7 @@ export const AgentChatPanel = ({
     const nextName = renameDraft.trim();
     const currentName = agent.name.trim();
     if (!nextName) {
-      setRenameError("Agent name is required.");
+      setRenameError(t("Agent name is required."));
       return;
     }
     if (nextName === currentName) {
@@ -1557,7 +1569,7 @@ export const AgentChatPanel = ({
     try {
       const ok = await onRename(nextName);
       if (!ok) {
-        setRenameError("Failed to rename agent.");
+        setRenameError(t("Failed to rename agent."));
         return;
       }
       setRenameEditing(false);
@@ -1612,7 +1624,7 @@ export const AgentChatPanel = ({
                 className="nodrag ui-btn-icon ui-btn-icon-xs agent-avatar-shuffle-btn absolute bottom-0 right-0"
                 style={{ "--ui-btn-icon-size": "1.1rem" } as React.CSSProperties}
                 type="button"
-                aria-label="Customize avatar"
+                aria-label={t("Customize avatar")}
                 data-testid="agent-avatar-customize"
                 onClick={(event) => {
                   event.preventDefault();
@@ -1632,7 +1644,7 @@ export const AgentChatPanel = ({
                       <input
                         ref={renameInputRef}
                         className="ui-input agent-rename-input h-8 min-w-0 flex-1 rounded-md px-2 text-[12px] font-semibold text-foreground"
-                        aria-label="Edit agent name"
+                        aria-label={t("Edit agent name")}
                         data-testid="agent-rename-input"
                         value={renameDraft}
                         disabled={renameSaving}
@@ -1645,7 +1657,7 @@ export const AgentChatPanel = ({
                       <button
                         className="ui-btn-icon ui-btn-icon-sm agent-rename-control"
                         type="button"
-                        aria-label="Save agent name"
+                        aria-label={t("Save agent name")}
                         data-testid="agent-rename-save"
                         onClick={() => {
                           void submitRename();
@@ -1657,7 +1669,7 @@ export const AgentChatPanel = ({
                       <button
                         className="ui-btn-icon ui-btn-icon-sm agent-rename-control"
                         type="button"
-                        aria-label="Cancel agent rename"
+                        aria-label={t("Cancel agent rename")}
                         data-testid="agent-rename-cancel"
                         onClick={cancelRename}
                         disabled={renameSaving}
@@ -1674,7 +1686,7 @@ export const AgentChatPanel = ({
                         <button
                           className="ui-btn-icon ui-btn-icon-xs agent-rename-control shrink-0"
                           type="button"
-                          aria-label="Rename agent"
+                          aria-label={t("Rename agent")}
                           data-testid="agent-rename-toggle"
                           onClick={beginRename}
                         >
@@ -1687,11 +1699,11 @@ export const AgentChatPanel = ({
               </div>
               {liveSubagentCount > 0 ? (
                 <div className="type-meta text-muted-foreground" role="status">
-                  {liveSubagentCount} active {liveSubagentCount === 1 ? "subagent" : "subagents"}
+                  {plural(liveSubagentCount, "{count} active subagent", "{count} active subagents")}
                 </div>
               ) : null}
               {renameError ? (
-                <div className="ui-text-danger mt-1 text-[11px]">{renameError}</div>
+                <div className="ui-text-danger mt-1 text-[11px]">{tError(renameError)}</div>
               ) : null}
             </div>
           </div>
@@ -1702,8 +1714,8 @@ export const AgentChatPanel = ({
                 className="nodrag ui-btn-icon ui-btn-icon-sm shrink-0"
                 type="button"
                 data-testid="agent-settings-toggle"
-                aria-label="Open behavior"
-                title="Open behavior"
+                aria-label={t("Open behavior")}
+                title={t("Open behavior")}
                 onClick={onOpenSettings}
               >
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1713,14 +1725,14 @@ export const AgentChatPanel = ({
               className="nodrag inline-flex items-center whitespace-nowrap rounded border border-[color:var(--status-approval-border)] bg-[color:var(--status-approval-bg)] px-2 py-0.5 font-mono text-[9px] font-medium tracking-[0.02em] text-white transition hover:bg-[color:var(--status-approval-bg)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               type="button"
               data-testid="agent-new-session-toggle"
-              aria-label="Start new session"
-              title="Start new session"
+              aria-label={t("Start new session")}
+              title={t("Start new session")}
               onClick={() => {
                 void handleNewSession();
               }}
               disabled={newSessionDisabled}
             >
-              {newSessionBusy ? "Starting..." : "New session"}
+              {newSessionBusy ? t("Starting...") : t("New session")}
             </button>
           </div>
         </div>

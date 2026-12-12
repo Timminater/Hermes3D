@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 /**
  * WelcomeStep — First onboarding screen introducing Hermes3D.
  */
@@ -30,14 +31,12 @@ export const WelcomeStep = () => (
   <div className="space-y-5">
     <div className="space-y-2">
       <p className="text-sm leading-relaxed text-white/80">
-        Hermes3D turns your AI automation into a{" "}
-        <span className="font-medium text-white">visual workplace</span> — an
-        office where your AI agents collaborate, code, test, and execute
-        tasks in a shared 3D environment.
+        {t("Hermes3D turns your AI automation into a")}{" "}
+        <span className="font-medium text-white">{t("visual workplace")}</span>{" "}
+        {t("— an office where your AI agents collaborate, code, test, and execute tasks in a shared 3D environment.")}
       </p>
       <p className="text-sm text-white/60">
-        This wizard will help you connect to your runtime gateway and get
-        started in about two minutes.
+        {t("This wizard will help you connect to your runtime gateway and get started in about two minutes.")}
       </p>
     </div>
 
@@ -49,10 +48,10 @@ export const WelcomeStep = () => (
         >
           <div className="flex items-center gap-2">
             <Icon className="h-4 w-4 shrink-0 text-amber-300" />
-            <span className="text-xs font-semibold text-white">{title}</span>
+            <span className="text-xs font-semibold text-white">{t(title)}</span>
           </div>
           <p className="mt-1.5 text-[11px] leading-snug text-white/55">
-            {description}
+            {t(description)}
           </p>
         </div>
       ))}

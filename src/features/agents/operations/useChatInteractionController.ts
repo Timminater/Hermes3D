@@ -1,3 +1,4 @@
+import { t, tError } from "@/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createRafBatcher } from "@/lib/dom";
@@ -231,7 +232,7 @@ export function useChatInteractionController(
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: "Error: Agent not found.",
+          line: t("Error: Agent not found."),
         });
         return;
       }
@@ -343,13 +344,13 @@ export function useChatInteractionController(
           sessionKey: stopIntent.sessionKey,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to stop run.";
+        const message = err instanceof Error ? err.message : t("Failed to stop run.");
         params.setError(message);
         console.error(message);
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: `Stop failed: ${message}`,
+          line: t("Stop failed: {message}", { message: tError(message) }),
         });
       } finally {
         setStopBusyAgentId((current) => {
@@ -393,12 +394,12 @@ export function useChatInteractionController(
         params.setInspectSidebarNull();
         params.setMobilePaneChat();
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to start new session.";
+        const message = err instanceof Error ? err.message : t("Failed to start new session.");
         params.setError(message);
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: `New session failed: ${message}`,
+          line: t("New session failed: {message}", { message: tError(message) }),
         });
       }
     },

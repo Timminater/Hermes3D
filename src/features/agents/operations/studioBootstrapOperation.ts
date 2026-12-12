@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { hydrateAgentFleetFromGateway } from "@/features/agents/operations/agentFleetHydration";
 import {
   planBootstrapSelection,
@@ -84,7 +85,7 @@ export async function runStudioBootstrapLoadOperation(params: {
 
     return commands;
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to load agents.";
+    const message = err instanceof Error ? err.message : t("Failed to load agents.");
     return [{ kind: "set-error", message }];
   }
 }

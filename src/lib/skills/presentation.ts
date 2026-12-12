@@ -1,3 +1,5 @@
+import { getLocale, t } from "@/i18n";
+
 import type {
   RemovableSkillSource,
   SkillInstallOption,
@@ -30,6 +32,20 @@ const GROUP_DEFINITIONS: Array<{ id: Exclude<SkillSourceGroupId, "other">; label
 ];
 
 const WORKSPACE_SOURCES = new Set(["hermes-workspace", "agents-skills-personal", "agents-skills-project"]);
+const SOURCE_LABELS: Record<string, string> = {
+  "hermes-bundled": "Built-in",
+  "hermes-managed": "Managed",
+  "hermes-workspace": "Workspace",
+  "hermes-extra": "Community",
+  "agents-skills-personal": "Personal skills",
+  "agents-skills-project": "Project skills",
+};
+
+export const formatSkillSource = (source: string): string => {
+  const label = Object.hasOwn(SOURCE_LABELS, source) ? SOURCE_LABELS[source] : null;
+  return label && getLocale() === "nl" ? t(label) : source;
+};
+
 const REMOVABLE_SOURCES = new Set<RemovableSkillSource>([
   "hermes-managed",
   "hermes-workspace",
@@ -96,9 +112,9 @@ const resolveGroupId = (skill: SkillStatusEntry): SkillSourceGroupId => {
 export const groupSkillsBySource = (skills: SkillStatusEntry[]): SkillSourceGroup[] => {
   const grouped = new Map<SkillSourceGroupId, SkillSourceGroup>();
   for (const def of GROUP_DEFINITIONS) {
-    grouped.set(def.id, { id: def.id, label: def.label, skills: [] });
+    grouped.set(def.id, { id: def.id, label: t(def.label), skills: [] });
   }
-  grouped.set("other", { id: "other", label: "Other Skills", skills: [] });
+  grouped.set("other", { id: "other", label: t("Other Skills"), skills: [] });
 
   for (const skill of skills) {
     const groupId = resolveGroupId(skill);
@@ -131,32 +147,37 @@ export const canRemoveSkill = (skill: SkillStatusEntry): boolean => {
   return canRemoveSkillSource(skill.source);
 };
 
+export const formatSkillOsRequirement = (skill: SkillStatusEntry): string | null => {
+  const systems = normalizeStringList(skill.missing.os);
+  return systems.length > 0
+    ? t("Requires OS: {systems}", { systems: systems.map(toOsLabel).join(", ") })
+    : null;
+};
+
 export const buildSkillMissingDetails = (skill: SkillStatusEntry): string[] => {
   const details: string[] = [];
   const bins = normalizeStringList(skill.missing.bins);
   if (bins.length > 0) {
-    details.push(`Missing tools: ${bins.join(", ")}`);
+    details.push(t("Missing tools: {tools}", { tools: bins.join(", ") }));
   }
 
   const anyBins = normalizeStringList(skill.missing.anyBins);
   if (anyBins.length > 0) {
-    details.push(`Missing one-of tools (install any): ${anyBins.join(" | ")}`);
+    details.push(t("Missing one-of tools (install any): {tools}", { tools: anyBins.join(" | ") }));
   }
 
   const env = normalizeStringList(skill.missing.env);
   if (env.length > 0) {
-    details.push(`Missing env vars (set in gateway env): ${env.join(", ")}`);
+    details.push(t("Missing env vars (set in gateway env): {variables}", { variables: env.join(", ") }));
   }
 
   const config = normalizeStringList(skill.missing.config);
   if (config.length > 0) {
-    details.push(`Missing config values (set in hermes.json): ${config.join(", ")}`);
+    details.push(t("Missing config values (set in hermes.json): {values}", { values: config.join(", ") }));
   }
 
-  const os = normalizeStringList(skill.missing.os);
-  if (os.length > 0) {
-    details.push(`Requires OS: ${os.map((value) => toOsLabel(value)).join(", ")}`);
-  }
+  const os = formatSkillOsRequirement(skill);
+  if (os) details.push(os);
 
   return details;
 };
@@ -164,25 +185,25 @@ export const buildSkillMissingDetails = (skill: SkillStatusEntry): string[] => {
 export const buildSkillReasons = (skill: SkillStatusEntry): string[] => {
   const reasons: string[] = [];
   if (skill.disabled) {
-    reasons.push("disabled");
+    reasons.push(t("disabled"));
   }
   if (skill.blockedByAllowlist) {
-    reasons.push("blocked by allowlist");
+    reasons.push(t("blocked by allowlist"));
   }
   if (normalizeStringList(skill.missing.bins).length > 0) {
-    reasons.push("missing tools");
+    reasons.push(t("missing tools"));
   }
   if (normalizeStringList(skill.missing.anyBins).length > 0) {
-    reasons.push("missing one-of tools");
+    reasons.push(t("missing one-of tools"));
   }
   if (normalizeStringList(skill.missing.env).length > 0) {
-    reasons.push("missing env vars");
+    reasons.push(t("missing env vars"));
   }
   if (normalizeStringList(skill.missing.config).length > 0) {
-    reasons.push("missing config values");
+    reasons.push(t("missing config values"));
   }
   if (normalizeStringList(skill.missing.os).length > 0) {
-    reasons.push("unsupported OS");
+    reasons.push(t("unsupported OS"));
   }
   return reasons;
 };

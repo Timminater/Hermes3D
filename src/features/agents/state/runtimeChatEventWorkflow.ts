@@ -370,6 +370,7 @@ export const planRuntimeChatEvent = (
         timestampMs: nowMs,
         role: "assistant",
         kind: "assistant",
+        terminalNotice: "error",
       },
     });
     commands.push({ kind: "applyPolicyIntents", intents: chatIntents });

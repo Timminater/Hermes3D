@@ -127,7 +127,7 @@ const collapseNonActiveRunAssistantDuplicates = (
       next.push(entry);
       continue;
     }
-    const runScopedKey = `${normalizedRunId}:${dedupeKey}`;
+    const runScopedKey = JSON.stringify([normalizedRunId, entry.terminalNotice, dedupeKey]);
     const existingIndex = byRunAssistantText.get(runScopedKey);
     if (existingIndex === undefined) {
       byRunAssistantText.set(runScopedKey, next.length);
@@ -245,12 +245,14 @@ export const runHistorySyncOperation = async (
         source: "history",
         startSequence: latest.transcriptSequenceCounter ?? existingEntries.length,
         confirmed: true,
+        terminalNotices: history.terminalNotices,
       });
       // History entry ids are session-scoped and occurrence-aware so repeated assistant/user text
       // can still merge deterministically when canonical history is replayed.
       const historyEntryOccurrenceByKey = new Map<string, number>();
       const historyEntries = rawHistoryEntries.map((entry) => {
-        const identityKey = `${entry.kind}:${entry.role}:${entry.timestampMs ?? "none"}:${entry.fingerprint}`;
+        const noticeKey = entry.terminalNotice ? `${entry.terminalNotice}:` : "";
+        const identityKey = `${entry.kind}:${entry.role}:${noticeKey}${entry.timestampMs ?? "none"}:${entry.fingerprint}`;
         const occurrence = historyEntryOccurrenceByKey.get(identityKey) ?? 0;
         historyEntryOccurrenceByKey.set(identityKey, occurrence + 1);
         return {
@@ -304,6 +306,7 @@ export const runHistorySyncOperation = async (
     const patch = buildHistorySyncPatch({
       messages: historyMessages,
       currentLines: latest.outputLines,
+      currentTranscript: { sessionKey: latest.sessionKey, entries: latest.transcriptEntries },
       loadedAt: requestIntent.loadedAt,
       status: latest.status,
       runId: latest.runId,

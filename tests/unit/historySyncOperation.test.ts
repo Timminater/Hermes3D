@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { buildFinalAgentChatItems } from "@/features/agents/components/chatItems";
 import {
   runHistorySyncOperation,
   type HistorySyncCommand,
 } from "@/features/agents/operations/historySyncOperation";
 import type { AgentState } from "@/features/agents/state/store";
+import { createTranscriptEntryFromLine } from "@/features/agents/state/transcript";
 
 type ChatHistoryMessage = Record<string, unknown>;
 
@@ -296,6 +298,52 @@ describe("historySyncOperation", () => {
     expect(patch.lastResult).toBe("Run aborted.");
     expect(patch.latestPreview).toBe("Run aborted.");
     expect(patch.lastAppliedHistoryRequestId).toBe("req-3d");
+  });
+
+  it.each([false, true])("reconciles Dutch terminal notices without rewriting replies (transcript v2: %s)", async (transcriptV2Enabled) => {
+    const line = "Error: Gateway token is invalid.";
+    const agent = createAgent({ outputLines: [line] });
+    const entry = createTranscriptEntryFromLine({
+      line,
+      sessionKey: agent.sessionKey,
+      source: "runtime-chat",
+      sequenceKey: 0,
+      timestampMs: 1_500,
+      terminalNotice: "error",
+    });
+    expect(entry).not.toBeNull();
+    agent.transcriptEntries = entry ? [entry] : [];
+
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = "nl";
+    try {
+      const commands = await runHistorySyncOperation({
+        client: { call: async <T>() => ({ messages: [
+          { role: "assistant", timestamp: 1_000, content: line },
+          { role: "assistant", timestamp: 1_500, stopReason: "error", errorMessage: "Gateway token is invalid." },
+        ] }) as T },
+        agentId: agent.agentId,
+        getAgent: () => agent,
+        inFlightSessionKeys: new Set<string>(),
+        requestId: "req-localized-terminal",
+        loadedAt: 2_000,
+        defaultLimit: 200,
+        maxLimit: 5000,
+        transcriptV2Enabled,
+      });
+      const patch = getCommandsByKind(commands, "dispatchUpdateAgent").at(-1)?.patch;
+      expect(patch?.outputLines?.filter((text) => text === line)).toHaveLength(2);
+      expect(patch?.transcriptEntries?.filter((item) => item.terminalNotice === "error")).toHaveLength(1);
+      const items = buildFinalAgentChatItems({
+        outputLines: patch?.outputLines ?? [],
+        transcriptEntries: patch?.transcriptEntries,
+        showThinkingTraces: false,
+        toolCallingEnabled: false,
+      });
+      expect(items.map((item) => item.text)).toEqual([line, "Fout: Ongeldig gatewaytoken."]);
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
   });
 
   it("returns legacy history sync patch command when transcript v2 is disabled", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { RefreshCcw, Shuffle } from "lucide-react";
 import {
@@ -55,8 +56,8 @@ export const AgentAvatarEditorPanel = forwardRef<
     onDraftChange,
     onCancel,
     onSaved,
-    cancelLabel = "Cancel",
-    saveLabel = "Save avatar",
+    cancelLabel = t("Cancel"),
+    saveLabel = t("Save avatar"),
     showActions = true,
   }: AgentAvatarEditorPanelProps,
   ref
@@ -100,11 +101,11 @@ export const AgentAvatarEditorPanel = forwardRef<
     <div className="grid h-full min-h-0 gap-0 xl:grid-cols-[360px_minmax(0,1fr)]">
       <div className="border-b border-border/45 p-5 xl:border-b-0 xl:border-r">
         <div className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-          Avatar creator
+          {t("Avatar creator")}
         </div>
         <div className="mt-1 text-lg font-semibold text-foreground">{agentName}</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          Personalize this office avatar locally on this machine.
+          {t("Personalize this office avatar locally on this machine.")}
         </div>
         <div className="mt-4 overflow-hidden rounded-xl border border-border/45 bg-[#070b16]">
           <AgentAvatarPreview3D profile={draft} className="h-[360px] w-full" />
@@ -117,7 +118,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             disabled={saving}
           >
             <RefreshCcw className="h-3.5 w-3.5" />
-            Reset
+            {t("Reset")}
           </button>
           <button
             type="button"
@@ -126,7 +127,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             disabled={saving}
           >
             <Shuffle className="h-3.5 w-3.5" />
-            Randomize
+            {t("Randomize")}
           </button>
         </div>
       </div>
@@ -150,12 +151,12 @@ export const AgentAvatarEditorPanel = forwardRef<
               }}
               disabled={saving}
             >
-              {saving ? "Saving..." : saveLabel}
+              {saving ? t("Saving...") : saveLabel}
             </button>
           </div>
         ) : null}
         <label className="mb-6 flex max-w-xs flex-col gap-2 text-sm font-medium">
-          3D avatar model
+          {t("3D avatar model")}
           <select
             className="rounded-md border border-border bg-background px-3 py-2 text-sm"
             value={draft.model ?? ""}
@@ -164,16 +165,16 @@ export const AgentAvatarEditorPanel = forwardRef<
               setDraft((current) => setAgentAvatarModel(current, model));
             }}
           >
-            <option value="">Classic</option>
+            <option value="">{t("Classic")}</option>
             {Object.entries(AGENT_AVATAR_MODELS).map(([id, model]) => (
-              <option key={id} value={id}>{model.label}</option>
+              <option key={id} value={id}>{t(model.label)}</option>
             ))}
           </select>
         </label>
         {!draft.model ? (
           <section className="mb-6 space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Female presets
+              {t("Female presets")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_FEMALE_PRESETS.map(({ label, hair, clothing }) => (
@@ -192,7 +193,7 @@ export const AgentAvatarEditorPanel = forwardRef<
         <div className="grid gap-6 xl:grid-cols-2">
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              {draft.model ? "Faceplate color" : "Skin tone"}
+              {draft.model ? t("Faceplate color") : t("Skin tone")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_SKIN_TONE_OPTIONS.map((option) => {
@@ -201,7 +202,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                   <button
                     key={option.id}
                     type="button"
-                    aria-label={option.label}
+                    aria-label={t(option.label)}
                     className={`${colorSwatchClassName} ${selected ? "border-white" : "border-white/15"}`}
                     style={{ backgroundColor: option.color }}
                     onClick={() =>
@@ -218,7 +219,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Hair style
+              {t("Hair style")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_HAIR_STYLE_OPTIONS.map((option) => {
@@ -239,7 +240,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                       }))
                     }
                   >
-                    {option.label}
+                    {t(option.label)}
                   </button>
                 );
               })}
@@ -248,7 +249,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              {draft.model ? "Trim color" : "Hair color"}
+              {draft.model ? t("Trim color") : t("Hair color")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_HAIR_COLOR_OPTIONS.map((option) => {
@@ -257,7 +258,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                   <button
                     key={option.id}
                     type="button"
-                    aria-label={option.label}
+                    aria-label={t(option.label)}
                     className={`${colorSwatchClassName} ${selected ? "border-white" : "border-white/15"}`}
                     style={{ backgroundColor: option.color }}
                     onClick={() =>
@@ -274,7 +275,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Top style
+              {t("Top style")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_TOP_STYLE_OPTIONS.map((option) => {
@@ -295,7 +296,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                       }))
                     }
                   >
-                    {option.label}
+                    {t(option.label)}
                   </button>
                 );
               })}
@@ -304,7 +305,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              {draft.model ? "Shell color" : "Top color"}
+              {draft.model ? t("Shell color") : t("Top color")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_CLOTHING_COLOR_OPTIONS.map((option) => {
@@ -313,7 +314,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                   <button
                     key={`top-${option.id}`}
                     type="button"
-                    aria-label={option.label}
+                    aria-label={t(option.label)}
                     className={`${colorSwatchClassName} ${selected ? "border-white" : "border-white/15"}`}
                     style={{ backgroundColor: option.color }}
                     onClick={() =>
@@ -330,7 +331,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Bottom style
+              {t("Bottom style")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_BOTTOM_STYLE_OPTIONS.map((option) => {
@@ -351,7 +352,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                       }))
                     }
                   >
-                    {option.label}
+                    {t(option.label)}
                   </button>
                 );
               })}
@@ -360,7 +361,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              {draft.model ? "Leg color" : "Bottom color"}
+              {draft.model ? t("Leg color") : t("Bottom color")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_CLOTHING_COLOR_OPTIONS.map((option) => {
@@ -369,7 +370,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                   <button
                     key={`bottom-${option.id}`}
                     type="button"
-                    aria-label={option.label}
+                    aria-label={t(option.label)}
                     className={`${colorSwatchClassName} ${selected ? "border-white" : "border-white/15"}`}
                     style={{ backgroundColor: option.color }}
                     onClick={() =>
@@ -386,7 +387,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              {draft.model ? "Boot color" : "Shoe color"}
+              {draft.model ? t("Boot color") : t("Shoe color")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_SHOE_COLOR_OPTIONS.map((option) => {
@@ -395,7 +396,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                   <button
                     key={`shoes-${option.id}`}
                     type="button"
-                    aria-label={option.label}
+                    aria-label={t(option.label)}
                     className={`${colorSwatchClassName} ${selected ? "border-white" : "border-white/15"}`}
                     style={{ backgroundColor: option.color }}
                     onClick={() =>
@@ -412,7 +413,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Hat
+              {t("Hat")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_HAT_STYLE_OPTIONS.map((option) => {
@@ -433,7 +434,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                       }))
                     }
                   >
-                    {option.label}
+                    {t(option.label)}
                   </button>
                 );
               })}
@@ -442,23 +443,23 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section hidden={Boolean(draft.model)} className="space-y-3 xl:col-span-2">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Accessories
+              {t("Accessories")}
             </h3>
             <div className="flex flex-wrap gap-2">
               {[
                 {
                   key: "glasses" as const,
-                  label: "Glasses",
+                  label: t("Glasses"),
                   enabled: draft.accessories.glasses,
                 },
                 {
                   key: "headset" as const,
-                  label: "Headset",
+                  label: t("Headset"),
                   enabled: draft.accessories.headset,
                 },
                 {
                   key: "backpack" as const,
-                  label: "Backpack",
+                  label: t("Backpack"),
                   enabled: draft.accessories.backpack,
                 },
               ].map((option) => (
@@ -480,7 +481,7 @@ export const AgentAvatarEditorPanel = forwardRef<
                     }))
                   }
                 >
-                  {option.label}
+                  {t(option.label)}
                 </button>
               ))}
             </div>

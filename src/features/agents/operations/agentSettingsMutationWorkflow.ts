@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import {
   resolveMutationStartGuard,
   type MutationStartGuardResult,
@@ -112,7 +113,7 @@ export const planAgentSettingsMutation = (
     return {
       kind: "deny",
       reason: "reserved-main-delete",
-      message: "The main agent cannot be deleted.",
+      message: t("The main agent cannot be deleted."),
     };
   }
 

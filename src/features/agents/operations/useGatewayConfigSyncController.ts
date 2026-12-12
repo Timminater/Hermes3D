@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { useCallback, useEffect, useRef } from "react";
 
 import {
@@ -102,7 +103,7 @@ export function useGatewayConfigSyncController(
     sandboxRepairAttemptedRef.current = true;
     void enqueueConfigMutation({
       kind: "repair-sandbox-tool-allowlist",
-      label: "Repair sandbox tool access",
+      label: t("Repair sandbox tool access"),
       run: async () => {
         for (const agentId of repairIntent.agentIds) {
           await updateGatewayAgentOverrides({
@@ -176,7 +177,7 @@ export function useGatewayConfigSyncController(
         setGatewayModelsError(null);
       } catch (err) {
         if (cancelled) return;
-        const message = err instanceof Error ? err.message : "Failed to load models.";
+        const message = err instanceof Error ? err.message : t("Failed to load models.");
         setGatewayModelsError(message);
         setGatewayModels([]);
         if (!isDisconnectLikeError(err)) {

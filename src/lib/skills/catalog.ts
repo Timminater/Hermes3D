@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type {
   RemovableSkillSource,
   SkillStatusEntry,
@@ -89,6 +90,16 @@ export const buildPackagedSkillStatusEntry = (
   configChecks: [],
   install: [],
 });
+
+const LEGACY_TASK_MANAGER_DESCRIPTION =
+  "Capture actionable user requests as persistent tasks, update task status as work progresses, and keep a shared task store in sync. Use when a user asks an agent to do work, check progress, block a task, complete a task, or manage the Kanban board.";
+
+export const formatPackagedSkillDescription = (skill: SkillStatusEntry): string => {
+  const definition = getPackagedSkillBySkillKey(skill.skillKey);
+  const knownDescription = skill.description === definition?.description ||
+    (definition?.packageId === "task-manager" && skill.description === LEGACY_TASK_MANAGER_DESCRIPTION);
+  return knownDescription ? t(skill.description) : skill.description;
+};
 
 export const appendPackagedSkillsToMarketplace = (
   skills: SkillStatusEntry[],

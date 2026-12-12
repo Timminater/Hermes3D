@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import { fetchJson as defaultFetchJson } from "@/lib/http";
 import {
@@ -91,8 +92,8 @@ export const deleteAgentViaStudio = async (params: {
   const adapterType = params.client.getLastHello?.()?.adapterType;
   if (adapterType === "hermes-agent" || adapterType === "hermes") {
     const result = await deleteGatewayAgent(params);
-    if (!result.removed) throw new Error(adapterType === "hermes-agent" ? "Hermes did not confirm profile deletion."
-      : "Hermes did not confirm standalone agent deletion.");
+    if (!result.removed) throw new Error(adapterType === "hermes-agent" ? t("Hermes did not confirm profile deletion.")
+      : t("Hermes did not confirm standalone agent deletion."));
     return { trashed: EMPTY_TRASH_RESULT, restored: null };
   }
   const fetchJson = params.fetchJson ?? defaultFetchJson;

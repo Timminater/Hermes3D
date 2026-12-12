@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { Environment, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -334,7 +335,7 @@ export const AgentAvatarPreview3D = ({
     <div className={`relative ${className}`}>
       {!isReady ? (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#070b16] text-white/70">
-          <RunningAvatarLoader size={26} trackWidth={72} label="Loading avatar..." />
+          <RunningAvatarLoader size={26} trackWidth={72} label={t("Loading avatar...")} />
         </div>
       ) : null}
       <Canvas camera={{ position: [0, 0.7, 2.5], fov: 34 }}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLocale, getLocale, t, tError } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -70,14 +71,14 @@ export type AgentSettingsPanelProps = {
 
 const formatCronStateLine = (job: CronJobSummary): string | null => {
   if (typeof job.state.runningAtMs === "number" && Number.isFinite(job.state.runningAtMs)) {
-    return "Running now";
+    return t("Running now");
   }
   if (typeof job.state.nextRunAtMs === "number" && Number.isFinite(job.state.nextRunAtMs)) {
-    return `Next: ${new Date(job.state.nextRunAtMs).toLocaleString()}`;
+    return t("Next: {date}", { date: new Date(job.state.nextRunAtMs).toLocaleString(formatLocale()) });
   }
   if (typeof job.state.lastRunAtMs === "number" && Number.isFinite(job.state.lastRunAtMs)) {
-    const status = job.state.lastStatus ? `${job.state.lastStatus} ` : "";
-    return `Last: ${status}${new Date(job.state.lastRunAtMs).toLocaleString()}`.trim();
+    const status = job.state.lastStatus ? `${t(job.state.lastStatus)} ` : "";
+    return t("Last: {status}{date}", { status, date: new Date(job.state.lastRunAtMs).toLocaleString(formatLocale()) }).trim();
   }
   return null;
 };
@@ -319,7 +320,7 @@ export const AgentSettingsPanel = ({
         await onUpdateAgentPermissions(draft);
         setPermissionsSaveState("saved");
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to save permissions.";
+        const message = err instanceof Error ? err.message : t("Failed to save permissions.");
         setPermissionsSaveState("error");
         setPermissionsSaveError(message);
       } finally {
@@ -420,7 +421,7 @@ export const AgentSettingsPanel = ({
       await onCreateCronJob(payload);
       closeCronCreate();
     } catch (err) {
-      setCronCreateError(err instanceof Error ? err.message : "Failed to create automation.");
+      setCronCreateError(err instanceof Error ? err.message : t("Failed to create automation."));
     }
   };
 
@@ -462,7 +463,7 @@ export const AgentSettingsPanel = ({
     >
       {showHeader ? (
         <AgentInspectHeader
-          label={panelLabel}
+          label={t(panelLabel)}
           title={agent.name}
           onClose={onClose}
           closeTestId="agent-settings-close"
@@ -475,11 +476,11 @@ export const AgentSettingsPanel = ({
             <div className="mt-2 flex flex-col gap-8">
               <div className="px-1 py-1">
                 <div className="sidebar-copy flex flex-col gap-1 text-[11px] text-muted-foreground">
-                  <span className="font-medium text-foreground/88">Run commands</span>
+                  <span className="font-medium text-foreground/88">{t("Run commands")}</span>
                   <div
                     className="ui-segment ui-segment-command-mode mt-2 grid-cols-3"
                     role="group"
-                    aria-label="Run commands"
+                    aria-label={t("Run commands")}
                   >
                     {(
                       [
@@ -493,7 +494,7 @@ export const AgentSettingsPanel = ({
                         <button
                           key={option.id}
                           type="button"
-                          aria-label={`Run commands ${option.label.toLowerCase()}`}
+                          aria-label={t("Run commands {mode}", { mode: t(option.label).toLowerCase() })}
                           aria-pressed={selected}
                           className="ui-segment-item px-3 py-2.5 text-center font-mono text-[11px] font-semibold tracking-[0.04em]"
                           data-active={selected ? "true" : "false"}
@@ -504,7 +505,7 @@ export const AgentSettingsPanel = ({
                             }))
                           }
                         >
-                          {option.label}
+                          {t(option.label)}
                         </button>
                       );
                     })}
@@ -516,7 +517,7 @@ export const AgentSettingsPanel = ({
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Web access"
+                    aria-label={t("Web access")}
                     aria-checked={permissionsDraftValue.webAccess}
                     className={`ui-switch self-center ${permissionsDraftValue.webAccess ? "ui-switch--on" : ""}`}
                     onClick={() =>
@@ -529,9 +530,9 @@ export const AgentSettingsPanel = ({
                     <span className="ui-switch-thumb" />
                   </button>
                   <div className="sidebar-copy flex flex-col">
-                    <span className="text-[11px] font-medium text-foreground/88">Web access</span>
+                    <span className="text-[11px] font-medium text-foreground/88">{t("Web access")}</span>
                     <span className="text-[10px] text-muted-foreground/70">
-                      Allows this agent to fetch live web results.
+                      {t("Allows this agent to fetch live web results.")}
                     </span>
                   </div>
                 </div>
@@ -542,7 +543,7 @@ export const AgentSettingsPanel = ({
                   <button
                     type="button"
                     role="switch"
-                    aria-label="File tools"
+                    aria-label={t("File tools")}
                     aria-checked={permissionsDraftValue.fileTools}
                     className={`ui-switch self-center ${permissionsDraftValue.fileTools ? "ui-switch--on" : ""}`}
                     onClick={() =>
@@ -555,9 +556,9 @@ export const AgentSettingsPanel = ({
                     <span className="ui-switch-thumb" />
                   </button>
                   <div className="sidebar-copy flex flex-col">
-                    <span className="text-[11px] font-medium text-foreground/88">File tools</span>
+                    <span className="text-[11px] font-medium text-foreground/88">{t("File tools")}</span>
                     <span className="text-[10px] text-muted-foreground/70">
-                      Lets this agent read and edit files in its workspace.
+                      {t("Lets this agent read and edit files in its workspace.")}
                     </span>
                   </div>
                 </div>
@@ -568,7 +569,7 @@ export const AgentSettingsPanel = ({
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Browser automation"
+                    aria-label={t("Browser automation")}
                     aria-checked="false"
                     className="ui-switch self-center"
                     disabled
@@ -576,19 +577,19 @@ export const AgentSettingsPanel = ({
                     <span className="ui-switch-thumb" />
                   </button>
                   <div className="sidebar-copy flex flex-col">
-                    <span className="text-[11px] font-medium text-foreground/88">Browser automation</span>
-                    <span className="text-[10px] text-muted-foreground/70">Coming soon</span>
+                    <span className="text-[11px] font-medium text-foreground/88">{t("Browser automation")}</span>
+                    <span className="text-[10px] text-muted-foreground/70">{t("Coming soon")}</span>
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground/55" aria-hidden="true" />
               </div>
             </div>
             <div className="sidebar-copy mt-3 text-[11px] text-muted-foreground">
-              {permissionsSaveState === "saving" ? "Saving..." : null}
-              {permissionsSaveState === "saved" ? "Saved." : null}
+              {permissionsSaveState === "saving" ? t("Saving...") : null}
+              {permissionsSaveState === "saved" ? t("Saved.") : null}
               {permissionsSaveState === "error" && permissionsSaveError ? (
                 <span>
-                  Couldn&apos;t save. {permissionsSaveError}{" "}
+                  {t("Couldn't save. ")}{tError(permissionsSaveError)}{" "}
                   <button
                     type="button"
                     className="underline underline-offset-2"
@@ -596,14 +597,14 @@ export const AgentSettingsPanel = ({
                       void runPermissionsSave(permissionsDraftValue);
                     }}
                   >
-                    Retry
+                    {t("Retry")}
                   </button>
                 </span>
               ) : null}
             </div>
             {permissionsSaveState === "error" && !permissionsSaveError ? (
               <div className="ui-alert-danger mt-3 rounded-md px-3 py-2 text-xs">
-                Couldn&apos;t save permissions.
+                {t("Couldn't save permissions.")}
               </div>
             ) : null}
           </section>
@@ -645,23 +646,23 @@ export const AgentSettingsPanel = ({
         {mode === "automations" ? (
           <section className="sidebar-section" data-testid="agent-settings-cron">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="sidebar-section-title">Timed automations</h3>
+              <h3 className="sidebar-section-title">{t("Timed automations")}</h3>
               {!cronLoading && !cronError && cronJobs.length > 0 ? (
                 <button
                   className="sidebar-btn-ghost px-2.5 py-1.5 font-mono text-[10px] font-semibold tracking-[0.06em] disabled:cursor-not-allowed disabled:opacity-60"
                   type="button"
                   onClick={openCronCreate}
                 >
-                  Create
+                  {t("Create")}
                 </button>
               ) : null}
             </div>
             {cronLoading ? (
-              <div className="mt-3 text-[11px] text-muted-foreground">Loading timed automations...</div>
+              <div className="mt-3 text-[11px] text-muted-foreground">{t("Loading timed automations...")}</div>
             ) : null}
             {!cronLoading && cronError ? (
               <div className="ui-alert-danger mt-3 rounded-md px-3 py-2 text-xs">
-                {cronError}
+                {tError(cronError)}
               </div>
             ) : null}
             {!cronLoading && !cronError && cronJobs.length === 0 ? (
@@ -672,14 +673,14 @@ export const AgentSettingsPanel = ({
                   data-testid="cron-empty-icon"
                 />
                 <div className="sidebar-copy text-[11px] text-muted-foreground/82">
-                  No timed automations for this agent.
+                  {t("No timed automations for this agent.")}
                 </div>
                 <button
                   className="sidebar-btn-primary mt-2 w-auto min-w-[116px] self-center px-4 py-2 font-mono text-[10px] font-semibold tracking-[0.06em] disabled:cursor-not-allowed disabled:opacity-60"
                   type="button"
                   onClick={openCronCreate}
                 >
-                  Create
+                  {t("Create")}
                 </button>
               </div>
             ) : null}
@@ -708,13 +709,13 @@ export const AgentSettingsPanel = ({
                           </div>
                           {!job.enabled ? (
                             <div className="shrink-0 rounded-md bg-muted/50 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground shadow-2xs">
-                              Disabled
+                              {t("Disabled")}
                             </div>
                           ) : null}
                         </div>
                         <div className="mt-1 text-[11px] text-muted-foreground">
                           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                            Frequency
+                            {t("Frequency")}
                           </span>
                           <div className="break-words">{scheduleText}</div>
                         </div>
@@ -727,7 +728,7 @@ export const AgentSettingsPanel = ({
                           <div className="mt-1 text-[11px] text-muted-foreground">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                                Task
+                                {t("Task")}
                               </span>
                               {payloadExpandable ? (
                                 <button
@@ -745,7 +746,7 @@ export const AgentSettingsPanel = ({
                                     });
                                   }}
                                 >
-                                  {expanded ? "Less" : "More"}
+                                  {expanded ? t("Less") : t("More")}
                                 </button>
                               ) : null}
                             </div>
@@ -759,7 +760,7 @@ export const AgentSettingsPanel = ({
                         <button
                           className="ui-btn-icon h-7 w-7 disabled:cursor-not-allowed disabled:opacity-60"
                           type="button"
-                          aria-label={`Run timed automation ${job.name} now`}
+                          aria-label={t("Run timed automation {name} now", { name: job.name })}
                           onClick={() => {
                             void onRunCronJob(job.id);
                           }}
@@ -770,7 +771,7 @@ export const AgentSettingsPanel = ({
                         <button
                           className="ui-btn-icon ui-btn-icon-danger h-7 w-7 bg-transparent disabled:cursor-not-allowed disabled:opacity-60"
                           type="button"
-                          aria-label={`Delete timed automation ${job.name}`}
+                          aria-label={t("Delete timed automation {name}", { name: job.name })}
                           onClick={() => {
                             void onDeleteCronJob(job.id);
                           }}
@@ -786,9 +787,9 @@ export const AgentSettingsPanel = ({
             ) : null}
             {isHermesRuntime ? (
               <section className="sidebar-section" data-testid="agent-settings-heartbeat-coming-soon">
-                <h3 className="sidebar-section-title">Heartbeats</h3>
+                <h3 className="sidebar-section-title">{t("Heartbeats")}</h3>
                 <div className="mt-3 text-[11px] text-muted-foreground">
-                  Heartbeat automation controls are coming soon.
+                  {t("Heartbeat automation controls are coming soon.")}
                 </div>
               </section>
             ) : null}
@@ -800,21 +801,21 @@ export const AgentSettingsPanel = ({
             {canDelete ? (
               <section className="sidebar-section mt-8">
                 <div className="text-[11px] text-muted-foreground/68">
-                  Removes the agent from the gateway config and deletes its scheduled automations.
+                  {t("Removes the agent from the gateway config and deletes its scheduled automations.")}
                 </div>
                 <button
                   className="sidebar-btn-ghost ui-btn-danger mt-3 inline-flex px-3 py-2 font-mono text-[10px] font-semibold tracking-[0.06em]"
                   type="button"
                   onClick={onDelete}
                 >
-                  Delete agent
+                  {t("Delete agent")}
                 </button>
               </section>
             ) : (
               <section className="sidebar-section mt-8">
-                <h3 className="sidebar-section-title">System agent</h3>
+                <h3 className="sidebar-section-title">{t("System agent")}</h3>
                 <div className="mt-3 text-[11px] text-muted-foreground">
-                  The main agent is reserved and cannot be deleted.
+                  {t("The main agent is reserved and cannot be deleted.")}
                 </div>
               </section>
             )}
@@ -827,7 +828,7 @@ export const AgentSettingsPanel = ({
           className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Create automation"
+          aria-label={t("Create automation")}
           onClick={closeCronCreate}
         >
           <div
@@ -837,10 +838,10 @@ export const AgentSettingsPanel = ({
             <div className="flex items-start justify-between gap-3 px-6 py-5">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium tracking-[0.01em] text-muted-foreground/80">
-                  Timed automation composer
+                  {t("Timed automation composer")}
                 </div>
                 <div className="mt-1 text-base font-semibold text-foreground">
-                  {timedAutomationStepMeta.title}
+                  {t(timedAutomationStepMeta.title)}
                 </div>
               </div>
               <button
@@ -848,19 +849,19 @@ export const AgentSettingsPanel = ({
                 className="sidebar-btn-ghost px-3 font-mono text-[10px] font-semibold tracking-[0.06em]"
                 onClick={closeCronCreate}
               >
-                Close
+                {t("Close")}
               </button>
             </div>
             <div className="space-y-4 px-5 py-5">
               {cronCreateError ? (
                 <div className="ui-alert-danger rounded-md px-3 py-2 text-xs">
-                  {cronCreateError}
+                  {tError(cronCreateError)}
                 </div>
               ) : null}
               {cronCreateStep === 0 ? (
                 <div className="space-y-3">
                   <div className="text-sm text-muted-foreground">
-                    Pick a template to start quickly, or choose Custom.
+                    {t("Pick a template to start quickly, or choose Custom.")}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {CRON_TEMPLATE_OPTIONS.map((option) => {
@@ -870,7 +871,7 @@ export const AgentSettingsPanel = ({
                         <button
                           key={option.id}
                           type="button"
-                          aria-label={option.title}
+                          aria-label={t(option.title)}
                           className={`ui-card px-3 py-3 text-left transition ${
                             active ? "ui-selected" : "bg-surface-2/60 hover:bg-surface-3/90"
                           }`}
@@ -879,11 +880,11 @@ export const AgentSettingsPanel = ({
                           <div className="flex items-center gap-2">
                             <Icon className="h-4 w-4 text-foreground" />
                             <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-foreground">
-                              {option.title}
+                              {t(option.title)}
                             </div>
                           </div>
                           <div className="mt-1 text-[11px] text-muted-foreground">
-                            {option.description}
+                            {t(option.description)}
                           </div>
                         </button>
                       );
@@ -894,14 +895,14 @@ export const AgentSettingsPanel = ({
               {cronCreateStep === 1 ? (
                 <div className="space-y-3">
                   <div className="text-sm text-muted-foreground">
-                    Name this automation and describe what it should do.
+                    {t("Name this automation and describe what it should do.")}
                   </div>
                   <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                     <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                      Automation name
+                      {t("Automation name")}
                     </span>
                     <input
-                      aria-label="Automation name"
+                      aria-label={t("Automation name")}
                       className="h-10 rounded-md border border-border bg-surface-3 px-3 text-sm text-foreground outline-none"
                       value={cronDraft.name}
                       onChange={(event) => updateCronDraft({ name: event.target.value })}
@@ -909,10 +910,10 @@ export const AgentSettingsPanel = ({
                   </label>
                   <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                     <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                      Task
+                      {t("Task")}
                     </span>
                     <textarea
-                      aria-label="Task"
+                      aria-label={t("Task")}
                       className="min-h-28 rounded-md border border-border bg-surface-3 px-3 py-2 text-sm text-foreground outline-none"
                       value={cronDraft.taskText}
                       onChange={(event) => updateCronDraft({ taskText: event.target.value })}
@@ -922,10 +923,10 @@ export const AgentSettingsPanel = ({
               ) : null}
               {cronCreateStep === 2 ? (
                 <div className="space-y-3">
-                  <div className="text-sm text-muted-foreground">Choose when this should run.</div>
+                  <div className="text-sm text-muted-foreground">{t("Choose when this should run.")}</div>
                   <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                     <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                      Schedule type
+                      {t("Schedule type")}
                     </span>
                     <select
                       className="h-10 rounded-md border border-border bg-surface-3 px-3 text-sm text-foreground outline-none"
@@ -936,15 +937,15 @@ export const AgentSettingsPanel = ({
                         })
                       }
                     >
-                      <option value="every">Every</option>
-                      <option value="at">One time</option>
+                      <option value="every">{t("Every")}</option>
+                      <option value="at">{t("One time")}</option>
                     </select>
                   </label>
                   {cronDraft.scheduleKind === "every" ? (
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                          Every
+                          {t("Every")}
                         </span>
                         <input
                           type="number"
@@ -961,7 +962,7 @@ export const AgentSettingsPanel = ({
                       </label>
                       <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                          Unit
+                          {t("Unit")}
                         </span>
                         <select
                           className="h-10 rounded-md border border-border bg-surface-3 px-3 text-sm text-foreground outline-none"
@@ -972,16 +973,16 @@ export const AgentSettingsPanel = ({
                             })
                           }
                         >
-                          <option value="minutes">Minutes</option>
-                          <option value="hours">Hours</option>
-                          <option value="days">Days</option>
+                          <option value="minutes">{t("Minutes")}</option>
+                          <option value="hours">{t("Hours")}</option>
+                          <option value="days">{t("Days")}</option>
                         </select>
                       </label>
                       {cronDraft.everyUnit === "days" ? (
                         <>
                           <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                              Time of day
+                              {t("Time of day")}
                             </span>
                             <input
                               type="time"
@@ -992,7 +993,7 @@ export const AgentSettingsPanel = ({
                           </label>
                           <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                              Timezone
+                              {t("Timezone")}
                             </span>
                             <input
                               className="h-10 rounded-md border border-border bg-surface-3 px-3 text-sm text-foreground outline-none"
@@ -1009,7 +1010,7 @@ export const AgentSettingsPanel = ({
                   {cronDraft.scheduleKind === "at" ? (
                     <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                       <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
-                        Run at
+                        {t("Run at")}
                       </span>
                       <input
                         type="datetime-local"
@@ -1023,23 +1024,28 @@ export const AgentSettingsPanel = ({
               ) : null}
               {cronCreateStep === 3 ? (
                 <div className="space-y-3 text-sm text-muted-foreground">
-                  <div>Review details before creating this automation.</div>
+                  <div>{t("Review details before creating this automation.")}</div>
                   <div className="ui-card px-3 py-2">
                     <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-foreground">
-                      {cronDraft.name || "Untitled automation"}
+                      {cronDraft.name || t("Untitled automation")}
                     </div>
                     <div className="mt-1 text-[11px]">
-                      {cronDraft.taskText || "No task provided."}
+                      {cronDraft.taskText || t("No task provided.")}
                     </div>
                     <div className="mt-2 text-[11px]">
-                      Schedule:{" "}
+                      {t("Schedule:")}{" "}
                       {cronDraft.scheduleKind === "every"
-                        ? `Every ${cronDraft.everyAmount ?? 0} ${cronDraft.everyUnit ?? "minutes"}${
-                            cronDraft.everyUnit === "days"
-                              ? ` at ${cronDraft.everyAtTime ?? ""} (${cronDraft.everyTimeZone ?? resolveLocalTimeZone()})`
-                              : ""
-                          }`
-                        : `At ${cronDraft.scheduleAt ?? ""}`}
+                        ? t("Every {amount} {unit}{time}", {
+                            amount: (cronDraft.everyAmount ?? 0).toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" }),
+                            unit: t(cronDraft.everyUnit ?? "minutes"),
+                            time: cronDraft.everyUnit === "days"
+                              ? t(" at {time} ({zone})", {
+                                  time: cronDraft.everyAtTime ?? "",
+                                  zone: cronDraft.everyTimeZone ?? resolveLocalTimeZone(),
+                                })
+                              : "",
+                          })
+                        : t("At {date}", { date: cronDraft.scheduleAt ?? "" })}
                     </div>
                   </div>
                 </div>
@@ -1047,7 +1053,7 @@ export const AgentSettingsPanel = ({
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-border/50 px-5 pb-4 pt-5">
               <div className="text-[11px] text-muted-foreground">
-                {timedAutomationStepMeta.indicator} · Step {cronCreateStep + 1} of 4
+                {t("{indicator} · Step {step} of 4", { indicator: t(timedAutomationStepMeta.indicator), step: cronCreateStep + 1 })}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1056,7 +1062,7 @@ export const AgentSettingsPanel = ({
                   onClick={moveCronCreateBack}
                   disabled={cronCreateStep === 0 || cronCreateBusy}
                 >
-                  Back
+                  {t("Back")}
                 </button>
                 {cronCreateStep < 3 ? (
                   <button
@@ -1069,7 +1075,7 @@ export const AgentSettingsPanel = ({
                       (cronCreateStep === 2 && !canMoveToReviewStep)
                     }
                   >
-                    Next
+                    {t("Next")}
                   </button>
                 ) : null}
                 {cronCreateStep === 3 ? (
@@ -1081,7 +1087,7 @@ export const AgentSettingsPanel = ({
                     }}
                     disabled={cronCreateBusy || !canSubmitCronCreate}
                   >
-                    Create automation
+                    {t("Create automation")}
                   </button>
                 ) : null}
               </div>

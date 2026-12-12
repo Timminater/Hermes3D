@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
 import { AgentAvatarEditorPanel } from "@/features/agents/components/AgentAvatarEditorPanel";
 
@@ -27,7 +28,7 @@ export const AgentAvatarCreatorModal = ({
       className="fixed inset-0 z-[140] flex items-center justify-center bg-background/85 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Customize avatar for ${agentName}`}
+      aria-label={t("Customize avatar for {agentName}", { agentName })}
       onClick={onClose}
     >
       <div

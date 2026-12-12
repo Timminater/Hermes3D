@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { AgentState } from "@/features/agents/state/store";
 import type { ExecApprovalDecision, PendingExecApproval } from "@/features/agents/approvals/types";
 import {
@@ -140,7 +141,7 @@ export const resolveExecApprovalViaStudio = async (params: {
       removeLocalApproval(id);
       return;
     }
-    const message = err instanceof Error ? err.message : "Failed to resolve exec approval.";
+    const message = err instanceof Error ? err.message : t("Failed to resolve exec approval.");
     setLocalApprovalState(false, message);
   }
 };

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import {
   buildCronJobCreateInput,
   type CronCreateDraft,
@@ -18,13 +19,13 @@ export const CRON_ACTION_BUSY_MESSAGE = "Please wait for the current cron action
 const resolveCreateAgentId = (agentId: string) => {
   const trimmed = agentId.trim();
   if (!trimmed) {
-    throw new Error("Failed to create cron job: missing agent id.");
+    throw new Error(t("Failed to create cron job: missing agent id."));
   }
   return trimmed;
 };
 
 const resolveCreateErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "Failed to create cron job.";
+  error instanceof Error ? error.message : t("Failed to create cron job.");
 
 export type CronBusyState = {
   createBusy: boolean;
@@ -94,7 +95,7 @@ export const performCronCreateFlow = async (params: {
     } catch (error) {
       // A confirmed creation is complete even if the follow-up refresh fails.
       if (!native || !created || typeof created !== "object" || !("id" in created)) throw error;
-      params.onError("Cron job created. Refresh the list to see updated jobs.");
+      params.onError(t("Cron job created. Refresh the list to see updated jobs."));
     }
     return "created";
   } catch (error) {

@@ -213,6 +213,7 @@ export function createGatewayRuntimeEventHandler(
               timestampMs: effect.timestampMs,
               role: "assistant",
               kind: "assistant",
+              terminalNotice: "aborted",
             },
           });
         }

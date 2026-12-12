@@ -1,3 +1,4 @@
+import { plural, t } from "@/i18n";
 import { buildCompanyAgentBlueprints } from "@/features/company-builder/planning";
 import {
   buildCompanyRolePermissionsDraft,
@@ -50,9 +51,7 @@ export async function runCompanyBootstrapOperation(params: {
 
   if (deletableAgentIds.length > 0 && params.deleteExistingAgent) {
     params.setStatusLine(
-      deletableAgentIds.length === 1
-        ? "Replacing your current agent."
-        : `Replacing your current ${deletableAgentIds.length} agents.`,
+      plural(deletableAgentIds.length, "Replacing your current agent.", "Replacing your current {count} agents."),
     );
     for (const agentId of deletableAgentIds) {
       await params.deleteExistingAgent(agentId);
@@ -66,10 +65,10 @@ export async function runCompanyBootstrapOperation(params: {
     const firstBlueprint = remainingBlueprints.shift();
     if (firstBlueprint) {
       if (params.clearReusedAgentState) {
-        params.setStatusLine("Clearing the previous main agent state.");
+        params.setStatusLine(t("Clearing the previous main agent state."));
         await params.clearReusedAgentState(reusableAgentId);
       }
-      params.setStatusLine(`Reconfiguring ${reusableAgentId} as ${firstBlueprint.agentName}.`);
+      params.setStatusLine(t("Reconfiguring {id} as {name}.", { id: reusableAgentId, name: firstBlueprint.agentName }));
       await params.renameAgent?.(reusableAgentId, firstBlueprint.agentName);
       await params.writeAgentFiles(reusableAgentId, firstBlueprint.files);
       params.saveAvatar(reusableAgentId);
@@ -81,7 +80,7 @@ export async function runCompanyBootstrapOperation(params: {
   }
 
   for (const blueprint of remainingBlueprints) {
-    params.setStatusLine(`Creating ${blueprint.agentName}.`);
+    params.setStatusLine(t("Creating {name}.", { name: blueprint.agentName }));
     const created = await params.createAgent(blueprint.agentName);
     createdAgents.push({
       agentId: created.id,
@@ -91,7 +90,7 @@ export async function runCompanyBootstrapOperation(params: {
     params.saveAvatar(created.id);
   }
 
-  params.setStatusLine("Syncing the new company into the office.");
+  params.setStatusLine(t("Syncing the new company into the office."));
   await params.loadAgents();
 
   for (const createdAgent of createdAgents) {
@@ -107,7 +106,7 @@ export async function runCompanyBootstrapOperation(params: {
   if (reusableAgentId && params.resetAgentSession) {
     const reusableAgent = params.findAgentById(reusableAgentId);
     if (reusableAgent?.sessionKey) {
-      params.setStatusLine("Refreshing the first role session.");
+      params.setStatusLine(t("Refreshing the first role session."));
       await params.resetAgentSession(reusableAgentId, reusableAgent.sessionKey);
     }
   }

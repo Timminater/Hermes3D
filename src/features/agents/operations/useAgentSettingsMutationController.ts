@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AgentPermissionsDraft } from "@/features/agents/operations/agentPermissionsOperation";
@@ -153,7 +154,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       if (!resolvedAgentId) {
         if (requestId === skillsLoadRequestIdRef.current) {
           setSettingsSkillsReport(null);
-          setSettingsSkillsError("Failed to load skills: missing agent id.");
+          setSettingsSkillsError(t("Failed to load skills: missing agent id."));
         }
         return;
       }
@@ -169,7 +170,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         if (requestId !== skillsLoadRequestIdRef.current) {
           return;
         }
-        const message = err instanceof Error ? err.message : "Failed to load skills.";
+        const message = err instanceof Error ? err.message : t("Failed to load skills.");
         setSettingsSkillsReport(null);
         setSettingsSkillsError(message);
         if (!isGatewayDisconnectLikeError(err)) {
@@ -229,7 +230,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       const resolvedAgentId = agentId.trim();
       if (!resolvedAgentId) {
         setSettingsCronJobs([]);
-        setSettingsCronError("Failed to load schedules: missing agent id.");
+        setSettingsCronError(t("Failed to load schedules: missing agent id."));
         return;
       }
       setSettingsCronLoading(true);
@@ -239,7 +240,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         const filtered = filterCronJobsForAgent(result.jobs, resolvedAgentId);
         setSettingsCronJobs(sortCronJobsByUpdatedAt(filtered));
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to load schedules.";
+        const message = err instanceof Error ? err.message : t("Failed to load schedules.");
         setSettingsCronJobs([]);
         setSettingsCronError(message);
         if (!isGatewayDisconnectLikeError(err)) {
@@ -335,8 +336,8 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           executeMutation: async () => {
             const timeoutLabel =
               input.kind === "delete-agent"
-                ? "Delete agent request timed out."
-                : "Rename agent request timed out.";
+                ? t("Delete agent request timed out.")
+                : t("Rename agent request timed out.");
             await Promise.race([
               input.executeMutation(),
               new Promise<never>((_, reject) => {
@@ -344,7 +345,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
                   () =>
                     reject(
                       new Error(
-                        `${timeoutLabel} The gateway did not respond in time.`
+                        t("{timeoutLabel} The gateway did not respond in time.", { timeoutLabel })
                       )
                     ),
                   REMOTE_MUTATION_EXEC_TIMEOUT_MS
@@ -376,8 +377,8 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
     onTimeout: () => {
       const timeoutMessage =
         restartingMutationBlock?.kind === "delete-agent"
-          ? "Gateway restart timed out after deleting the agent."
-          : "Gateway restart timed out after renaming the agent.";
+          ? t("Gateway restart timed out after deleting the agent.")
+          : t("Gateway restart timed out after renaming the agent.");
       setRestartingMutationBlock(null);
       params.setError(timeoutMessage);
     },
@@ -449,7 +450,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       const agent = params.agents.find((entry) => entry.agentId === decision.normalizedAgentId);
       if (!agent) return;
       const confirmed = window.confirm(
-        `Delete ${agent.name}? This removes the agent record from Hermes and clears its scheduled automations. Hermes3D will not touch workspace files.`
+        t("Delete {name}? This removes the agent record from Hermes and clears its scheduled automations. Hermes3D will not touch workspace files.", { name: agent.name })
       );
       if (!confirmed) return;
 
@@ -457,7 +458,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         kind: "delete-agent",
         agentId: decision.normalizedAgentId,
         agentName: agent.name,
-        label: `Delete ${agent.name}`,
+        label: t("Delete {name}", { name: agent.name }),
         executeMutation: async () => {
           await deleteAgentRecordViaStudio({
             client: params.client,
@@ -504,7 +505,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           onJobs: setSettingsCronJobs,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to create automation.";
+        const message = err instanceof Error ? err.message : t("Failed to create automation.");
         if (!isGatewayDisconnectLikeError(err)) {
           console.error(message);
         }
@@ -546,7 +547,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         await runCronJobNow(params.client, resolvedJobId, resolvedAgentId);
         await loadCronJobsForSettingsAgent(resolvedAgentId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to run schedule.";
+        const message = err instanceof Error ? err.message : t("Failed to run schedule.");
         setSettingsCronError(message);
         console.error(message);
       } finally {
@@ -584,7 +585,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         }
         await loadCronJobsForSettingsAgent(resolvedAgentId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to delete schedule.";
+        const message = err instanceof Error ? err.message : t("Failed to delete schedule.");
         setSettingsCronError(message);
         console.error(message);
       } finally {
@@ -613,7 +614,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         kind: "rename-agent",
         agentId: decision.normalizedAgentId,
         agentName: name,
-        label: `Rename ${agent.name}`,
+        label: t("Rename {name}", { name: agent.name }),
         executeMutation: async () => {
           await renameGatewayAgent({
             client: params.client,
@@ -645,7 +646,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
 
       await params.enqueueConfigMutation({
         kind: "update-agent-permissions",
-        label: `Update permissions for ${agent.name}`,
+        label: t("Update permissions for {name}", { name: agent.name }),
         run: async () => {
           await updateAgentPermissionsViaStudio({
             client: params.client,
@@ -719,7 +720,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       try {
         await params.enqueueConfigMutation({
           kind: "update-agent-skills",
-          label: `Update skills for ${agent?.name ?? decision.normalizedAgentId}`,
+          label: t("Update skills for {name}", { name: agent?.name ?? decision.normalizedAgentId }),
           run: async () => {
             await input.run(decision.normalizedAgentId);
             await params.loadAgents();
@@ -728,7 +729,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           },
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to update skills.";
+        const message = err instanceof Error ? err.message : t("Failed to update skills.");
         setSettingsSkillsError(message);
         if (!isGatewayDisconnectLikeError(err)) {
           console.error(message);
@@ -808,7 +809,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
             )
           );
           if (normalizedSkillNames.length === 0) {
-            throw new Error("Cannot set selected skills mode: choose at least one skill.");
+            throw new Error(t("Cannot set selected skills mode: choose at least one skill."));
           }
           await updateGatewayAgentSkillsAllowlist({
             client: params.client,
@@ -882,7 +883,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           },
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to update skill setup.";
+        const message = err instanceof Error ? err.message : t("Failed to update skill setup.");
         setSettingsSkillsError(message);
         setSkillMessage(normalizedSkillKey, {
           kind: "error",
@@ -904,7 +905,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         agentId,
         decisionKind: "install-skill",
         skillKey,
-        label: `Install dependencies for ${name.trim() || skillKey.trim()}`,
+        label: t("Install dependencies for {name}", { name: name.trim() || skillKey.trim() }),
         run: async () => {
           const result = await installSkill(params.client, {
             name,
@@ -912,7 +913,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
             timeoutMs: SKILL_INSTALL_TIMEOUT_MS,
           });
           return {
-            successMessage: result.message || "Installed",
+            successMessage: result.message || t("Installed"),
           };
         },
       });
@@ -928,12 +929,12 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       const report = settingsSkillsReport;
       const normalizedSkillKey = skill.skillKey.trim();
       if (!normalizedSkillKey) {
-        const message = "Skill key is required to remove the skill.";
+        const message = t("Skill key is required to remove the skill.");
         setSettingsSkillsError(message);
         return;
       }
       if (!report) {
-        const message = "Cannot remove skill: skills are not loaded.";
+        const message = t("Cannot remove skill: skills are not loaded.");
         setSettingsSkillsError(message);
         setSkillMessage(normalizedSkillKey, {
           kind: "error",
@@ -943,7 +944,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       }
       const normalizedSource = skill.source.trim();
       if (!canRemoveSkillSource(normalizedSource)) {
-        const message = `Skill source cannot be removed from Studio: ${normalizedSource || "unknown"}.`;
+        const message = t("Skill source cannot be removed from Studio: {source}.", { source: normalizedSource || t("unknown") });
         setSettingsSkillsError(message);
         setSkillMessage(normalizedSkillKey, {
           kind: "error",
@@ -956,7 +957,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         agentId,
         decisionKind: "remove-skill",
         skillKey: normalizedSkillKey,
-        label: `Remove ${normalizedSkillKey}`,
+        label: t("Remove {normalizedSkillKey}", { normalizedSkillKey }),
         run: async () => {
           const result = await removeSkillFromGateway({
             client: params.client,
@@ -968,8 +969,8 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           });
           return {
             successMessage: result.removed
-              ? "Skill removed from gateway files"
-              : "Skill files were already removed",
+              ? t("Skill removed from gateway files")
+              : t("Skill files were already removed"),
           };
         },
       });
@@ -982,7 +983,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
       const normalizedSkillKey = skillKey.trim();
       const apiKey = (settingsSkillApiKeyDrafts[normalizedSkillKey] ?? "").trim();
       if (!apiKey) {
-        const message = "API key cannot be empty.";
+        const message = t("API key cannot be empty.");
         setSettingsSkillsError(message);
         setSkillMessage(normalizedSkillKey, {
           kind: "error",
@@ -994,7 +995,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         agentId,
         decisionKind: "save-skill-api-key",
         skillKey: normalizedSkillKey,
-        label: `Save API key for ${normalizedSkillKey}`,
+        label: t("Save API key for {normalizedSkillKey}", { normalizedSkillKey }),
         refreshConfigSnapshot: true,
         run: async () => {
           await updateSkill(params.client, {
@@ -1003,7 +1004,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
             apiKey,
           });
           return {
-            successMessage: "API key saved",
+            successMessage: t("API key saved"),
           };
         },
       });
@@ -1018,7 +1019,7 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
         agentId,
         decisionKind: "set-skill-global-enabled",
         skillKey: normalizedSkillKey,
-        label: `${enabled ? "Enable" : "Disable"} ${normalizedSkillKey}`,
+        label: t(enabled ? "Enable {skill}" : "Disable {skill}", { skill: normalizedSkillKey }),
         refreshConfigSnapshot: true,
         run: async () => {
           await updateSkill(params.client, {
@@ -1028,8 +1029,8 @@ export function useAgentSettingsMutationController(params: UseAgentSettingsMutat
           });
           return {
             successMessage: params.client.getLastHello?.()?.adapterType === "hermes-agent"
-              ? `Skill ${enabled ? "enabled" : "disabled"} for this profile`
-              : `Skill ${enabled ? "enabled" : "disabled"} globally`,
+              ? t(enabled ? "Skill enabled for this profile" : "Skill disabled for this profile")
+              : t(enabled ? "Skill enabled globally" : "Skill disabled globally"),
           };
         },
       });

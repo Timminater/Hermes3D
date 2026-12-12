@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { GatewayStatus } from "@/features/agents/operations/gatewayRestartPolicy";
 import type { AgentCreateModalSubmitPayload } from "@/features/agents/creation/types";
 import type { ConfigMutationKind } from "@/features/agents/operations/useConfigMutationQueue";
@@ -319,14 +320,14 @@ export const runCreateAgentMutationLifecycle = async (
   });
   if (guard.kind === "deny") {
     if (guard.reason === "not-connected") {
-      deps.setCreateAgentModalError("Connect to gateway before creating an agent.");
+      deps.setCreateAgentModalError(t("Connect to gateway before creating an agent."));
     }
     return false;
   }
 
   const name = params.payload.name.trim();
   if (!name) {
-    deps.setCreateAgentModalError("Agent name is required.");
+    deps.setCreateAgentModalError(t("Agent name is required."));
     return false;
   }
 
@@ -338,7 +339,7 @@ export const runCreateAgentMutationLifecycle = async (
   try {
     const queuedMutation = deps.enqueueConfigMutation({
       kind: "create-agent",
-      label: `Create ${name}`,
+      label: t("Create {name}", { name }),
       run: async () => {
         deps.setCreatingBlock(name);
         const created = await deps.createAgent(name, avatarSeed);
@@ -351,7 +352,7 @@ export const runCreateAgentMutationLifecycle = async (
     await queuedMutation;
     return true;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to create agent.";
+    const message = error instanceof Error ? error.message : t("Failed to create agent.");
     deps.clearCreateBlock();
     deps.setCreateAgentModalError(message);
     deps.onError(message);
@@ -403,17 +404,17 @@ export const resolveConfigMutationStatusLine = (params: {
   const { block, status } = params;
   if (!block) return null;
   if (block.phase === "queued") {
-    return "Waiting for active runs to finish";
+    return t("Waiting for active runs to finish");
   }
   if (block.phase === "mutating") {
-    return params.mutatingLabel ?? "Submitting config change";
+    return params.mutatingLabel ?? t("Submitting config change");
   }
   if (!block.sawDisconnect) {
-    return "Waiting for gateway to restart";
+    return t("Waiting for gateway to restart");
   }
   return status === "connected"
-    ? "Gateway is back online, syncing agents"
-    : "Gateway restart in progress";
+    ? t("Gateway is back online, syncing agents")
+    : t("Gateway restart in progress");
 };
 
 export const buildAwaitingRestartPatch = (): AwaitingRestartPatch => {
