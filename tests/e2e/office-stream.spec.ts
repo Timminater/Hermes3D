@@ -40,7 +40,7 @@ test("renders camera-only frames and recovers without mutating the studio", asyn
     socket.onMessage((data) => {
       const { id, method } = JSON.parse(String(data)) as { id: string; method: string };
       rpc.push(method);
-      let payload: unknown = {};
+      let payload: unknown;
       if (method === "connect") {
         payload = { type: "hello-ok", protocol: 3, adapterType: "hermes-agent", features: { methods: ["agents.list", "sessions.list"] } };
       } else if (method === "agents.list") {
@@ -49,6 +49,12 @@ test("renders camera-only frames and recovers without mutating the studio", asyn
           defaultId: "fixture", mainKey: "main",
           agents: [{ id: "fixture", identity: { name: "Fixture Agent" } }],
         };
+      } else if (method === "sessions.list") {
+        // If a display tries to bootstrap chat, it will find an existing main session.
+        payload = { sessions: [{ key: "agent:fixture:main", displayName: "Studio main", updatedAt: 1 }] };
+      } else {
+        socket.send(JSON.stringify({ type: "res", id, ok: false, error: { code: "fixture.read_only", message: "Unexpected display RPC" } }));
+        return;
       }
       socket.send(JSON.stringify({ type: "res", id, ok: true, payload }));
     });
@@ -122,7 +128,7 @@ test("renders camera-only frames and recovers without mutating the studio", asyn
   await expect.poll(() => rosterReads, { timeout: 30_000 }).toBeGreaterThan(firstRosterReads);
   expect(await canvas.evaluate((current, initial) => current === initial, original)).toBe(true);
   expect(writes).toEqual([]);
-  expect(rpc.every((method) => ["connect", "config.get", "exec.approvals.get", "agents.list", "sessions.list"].includes(method))).toBe(true);
+  expect(rpc.every((method) => ["connect", "agents.list"].includes(method))).toBe(true);
 
   await page.keyboard.press("r");
   await expect.poll(() => canvas.evaluate((current, initial) => current === initial, original)).toBe(false);

@@ -19,6 +19,7 @@ type UseRemoteOfficePresenceParams = {
   presenceUrl: string;
   gatewayUrl: string;
   pollIntervalMs?: number;
+  readOnly?: boolean;
 };
 
 type UseRemoteOfficePresenceResult = {
@@ -50,6 +51,7 @@ export const useRemoteOfficePresence = ({
   presenceUrl,
   gatewayUrl,
   pollIntervalMs = 5_000,
+  readOnly = false,
 }: UseRemoteOfficePresenceParams): UseRemoteOfficePresenceResult => {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,8 +72,9 @@ export const useRemoteOfficePresence = ({
     const searchParams = new URLSearchParams({
       source: sourceKind === "presence_endpoint" ? "remote" : "remote_gateway",
     });
+    if (readOnly) searchParams.set("roster", "1");
     return `/api/office/presence?${searchParams.toString()}`;
-  }, [active, sourceKind]);
+  }, [active, readOnly, sourceKind]);
 
   useEffect(() => {
     if (!active) return;
@@ -199,7 +202,7 @@ export const useRemoteOfficePresence = ({
           buildAgentMainSessionKey(agentId, agentsResult.mainKey?.trim() || "main"),
         );
         const previewSnapshot =
-          sessionKeys.length > 0
+          !readOnly && sessionKeys.length > 0
             ? ((await gatewayClient.call("sessions.preview", {
                 keys: sessionKeys,
                 limit: 8,
@@ -266,7 +269,7 @@ export const useRemoteOfficePresence = ({
         window.clearInterval(intervalId);
       }
     };
-  }, [active, normalizedGatewayUrl, pollIntervalMs, presenceUrl, requestUrl, sourceKind]);
+  }, [active, normalizedGatewayUrl, pollIntervalMs, presenceUrl, readOnly, requestUrl, sourceKind]);
 
   return {
     error: active ? error : null,

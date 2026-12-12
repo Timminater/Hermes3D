@@ -116,6 +116,59 @@ export const resolveAgentsListFromHelloSnapshot = (snapshot: unknown): AgentsLis
   };
 };
 
+async function readAgentsList(client: GatewayClientLike, helloSnapshot: unknown): Promise<AgentsListResult> {
+  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(helloSnapshot);
+  let agentsResult: AgentsListResult;
+  try {
+    agentsResult = (await client.call("agents.list", {})) as AgentsListResult;
+  } catch (err) {
+    if (helloSnapshotFallback) {
+      agentsResult = helloSnapshotFallback;
+    } else {
+      throw err;
+    }
+  }
+  if (!Array.isArray(agentsResult?.agents)) {
+    if (helloSnapshotFallback) return helloSnapshotFallback;
+    throw new Error("Gateway returned an invalid agent list.");
+  }
+  return agentsResult.agents.length === 0 && helloSnapshotFallback ? helloSnapshotFallback : agentsResult;
+}
+
+/** A display-only roster uses agent metadata without opening runtime sessions. */
+export async function loadReadOnlyAgentRoster({
+  client,
+  gatewayUrl,
+  loadStudioSettings,
+}: {
+  client: GatewayClientLike;
+  gatewayUrl: string;
+  loadStudioSettings: () => Promise<StudioSettings | StudioSettingsPublic | null>;
+}): Promise<AgentStoreSeed[]> {
+  const [roster, settings] = await Promise.all([
+    readAgentsList(client, client.getLastHello?.()?.snapshot),
+    gatewayUrl.trim() ? loadStudioSettings().catch(() => null) : Promise.resolve(null),
+  ]);
+  const agentsResult = {
+    ...roster,
+    agents: roster.agents.flatMap((agent) => {
+      if (!isTemporarySkillAgentName(agent.name ?? agent.identity?.name)) return [agent];
+      const identityName = agent.identity?.name?.trim();
+      return identityName && !isTemporarySkillAgentName(identityName) ? [{ ...agent, name: identityName }] : [];
+    }),
+  };
+  return deriveHydrateAgentFleetResult({
+    gatewayUrl,
+    settings,
+    agentsResult,
+    configSnapshot: null,
+    execApprovalsSnapshot: null,
+    mainSessionByAgentId: new Map(),
+    statusSummary: null,
+    previewResult: null,
+  }).seeds;
+}
+
 export type HydrateAgentFleetResult = {
   seeds: AgentStoreSeed[];
   sessionCreatedAgentIds: string[];
@@ -174,22 +227,7 @@ export async function hydrateAgentFleetFromGateway(params: {
     }
   }
 
-  const helloSnapshotFallback = resolveAgentsListFromHelloSnapshot(hello?.snapshot);
-  let agentsResult: AgentsListResult;
-  try {
-    agentsResult = (await params.client.call("agents.list", {})) as AgentsListResult;
-  } catch (err) {
-    if (helloSnapshotFallback) {
-      agentsResult = helloSnapshotFallback;
-    } else {
-      throw err;
-    }
-  }
-  if (!Array.isArray(agentsResult?.agents) || agentsResult.agents.length === 0) {
-    if (helloSnapshotFallback) {
-      agentsResult = helloSnapshotFallback;
-    }
-  }
+  let agentsResult = await readAgentsList(params.client, hello?.snapshot);
   agentsResult = {
     ...agentsResult,
     agents: await Promise.all(
