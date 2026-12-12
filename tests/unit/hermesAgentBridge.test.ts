@@ -128,7 +128,8 @@ const startFakeHermesAgent = async (
         const result = await handler((request.params ?? {}) as Frame, emit);
         send({ jsonrpc: "2.0", id: request.id, result: result ?? {} });
       } catch (error) {
-        send({ jsonrpc: "2.0", id: request.id, error: { code: 4001, message: (error as Error).message } });
+        const failure = error as Error & { data?: Record<string, unknown> };
+        send({ jsonrpc: "2.0", id: request.id, error: { code: 4001, message: failure.message, data: failure.data } });
       }
     });
   });
@@ -532,8 +533,19 @@ describe("hermes-agent bridge", () => {
   it("surfaces stored hermes-agent sessions alongside the main key", async () => {
     const agent = await startFakeHermesAgent({
       "session.list": () => ({
-        sessions: [{ id: "20260409_abc", title: "Yesterday's chat", started_at: 1000 }],
+        sessions: [
+          { id: "20260409_abc", title: "Yesterday's chat", started_at: 1000 },
+          { id: "studio-root", resolved_id: "studio-tip", title: "Hermes3D", source: "desktop" },
+        ],
       }),
+      "session.resume": (params) => {
+        expect(params.session_id).toBe("studio-tip");
+        return { session_id: "studio-runtime", stored_session_id: "studio-tip" };
+      },
+      "session.history": (params) => {
+        expect(params.session_id).toBe("studio-runtime");
+        return { messages: [{ role: "assistant", content: "Stored Studio history" }] };
+      },
     });
     const bridge = await openBridge(agent.url);
 
@@ -542,8 +554,11 @@ describe("hermes-agent bridge", () => {
 
     const sessions = at(res, "payload.sessions") as { key: string }[];
     expect(sessions.map((session) => session.key)).toEqual(
-      expect.arrayContaining(["agent:hermes:main", "agent:hermes:20260409_abc"]),
+      expect.arrayContaining(["agent:hermes:main", "agent:hermes:20260409_abc", "agent:hermes:studio-root"]),
     );
+    const history = await bridge.call("history", "chat.history", { sessionKey: "agent:hermes:main" });
+    expect(at(history, "payload.messages.0.content")).toBe("Stored Studio history");
+    expect(agent.received.some((frame) => at(frame, "params.title") === "Hermes3D")).toBe(true);
   });
 
   it("reports an unavailable model catalog explicitly", async () => {
@@ -578,7 +593,7 @@ describe("Hermes canonical sessions", () => {
       "profiles.list": () => ({ profiles: nativeProfiles }),
       "session.list": (params) => ({ sessions: [{ id: `${params.profile}-stored`, title: "Hermes3D" }] }),
       "session.resume": (params) => {
-        if (params.session_id !== `${params.profile}-stored`) throw new Error("profile mismatch");
+        if (params.title !== "Hermes3D" && params.session_id !== `${params.profile}-stored`) throw new Error("profile mismatch");
         return nativeSnapshot(params.profile);
       },
     }, true);
@@ -705,6 +720,50 @@ describe("Hermes canonical sessions", () => {
     await bridge.waitFor((frame) => frame.event === "exec.approval.resolved" && at(frame, "payload.id") === firstId, "withdrawn approval");
     expect(at(await bridge.call("late", "exec.approval.resolve", { id: firstId, decision: "deny" }), "error.code")).toBe("hermes_agent.approval_not_pending");
   });
+});
+
+it.each(["legacy", "canonical"])("keeps unrelated stored conversations out of the %s Studio main session", async (dialect) => {
+  const canonical = dialect === "canonical";
+  const externalId = "second-external";
+  const external = {
+    session_id: "external-runtime", stored_session_id: externalId,
+    ...(canonical ? { subscription_id: "external-subscription" } : {}),
+    messages: [{ role: "assistant", content: "External history" }],
+  };
+  const agent = await startFakeHermesAgent({
+    "profiles.list": () => ({ profiles: nativeProfiles }),
+    "session.list": () => ({ sessions: [{ id: externalId, title: "Telegram conversation", source: "telegram" }] }),
+    "session.resume": (params) => {
+      expect(params.profile).toBe("second");
+      if (params.title) throw Object.assign(new Error("No Studio session"), { data: { reason: "not_found" } });
+      expect(params.session_id).toBe(externalId);
+      return external;
+    },
+    "session.create": (params) => {
+      expect(params).toMatchObject({ title: "Hermes3D", profile: "second" });
+      return canonical ? nativeSnapshot("second") : { session_id: "studio-runtime", stored_session_id: "studio-stored" };
+    },
+    "prompt.submit": (params) => {
+      expect(params.session_id).toBe(canonical ? "second-stored" : "studio-runtime");
+      return canonical ? { status: "started", admission_id: "studio-run" } : { status: "streaming" };
+    },
+    "session.history": () => ({ messages: external.messages }),
+  }, canonical);
+  const bridge = await openBridge(agent.url);
+  expect((await bridge.call("hello", "connect")).ok).toBe(true);
+  const sessionKey = "agent:second:main";
+  const explicitKey = `agent:second:${externalId}`;
+
+  const listed = await bridge.call("list", "sessions.list", { agentId: "second" });
+  expect(at(listed, "payload.sessions")).toEqual([expect.objectContaining({ key: explicitKey })]);
+  const history = await bridge.call("history", "chat.history", { sessionKey });
+  expect(at(history, "payload.messages")).toEqual([]);
+  expect(agent.received.some((frame) => frame.method === "session.create" || at(frame, "params.session_id") === externalId)).toBe(false);
+
+  const sent = await bridge.call("send", "chat.send", { sessionKey, message: "Studio message", idempotencyKey: "studio-message" });
+  expect(sent.ok).toBe(true);
+  const externalHistory = await bridge.call("external", "chat.history", { sessionKey: explicitKey });
+  expect(at(externalHistory, "payload.messages.0.content")).toBe("External history");
 });
 
 describe("native approval reconnect", () => {

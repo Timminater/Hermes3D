@@ -396,8 +396,9 @@ function createHermesAgentUpstream(options) {
     return profile ? { profile } : {};
   };
 
-  const listStoredSessions = async (agentId, limit) => {
-    const result = await client.request("session.list", { ...scopeForAgent(agentId), ...(canonicalSessions ? { scope: "stored" } : {}), limit });
+  const listStoredSessions = async (agentId, limit, title) => {
+    const selection = title ? { title } : { limit, ...(canonicalSessions ? { scope: "stored" } : {}) };
+    const result = await client.request("session.list", { ...scopeForAgent(agentId), ...selection });
     if (!Array.isArray(result?.sessions)) throw new Error("Hermes returned an invalid session list.");
     return result.sessions.filter((row) => asString(row?.id || row?.session_id));
   };
@@ -407,7 +408,8 @@ function createHermesAgentUpstream(options) {
     ...(canonicalSessions ? { request_id: requestId, source: "gui" } : { idempotency_key: requestId, source: "desktop" }),
   }, SESSION_RPC_TIMEOUT_MS);
 
-  const pickMainSession = (rows) => rows.find((row) => row.title === MAIN_SESSION_TITLE) || rows[0];
+  const findTitledMain = (rows) => rows.find((row) => row.title === MAIN_SESSION_TITLE &&
+    (!row.source || ["desktop", "gui", "local"].includes(row.source)));
   const resumeOwnedMain = async (scope) => {
     try {
       return await client.request("session.resume", { title: MAIN_SESSION_TITLE, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
@@ -430,16 +432,19 @@ function createHermesAgentUpstream(options) {
     const load = (async () => {
       const { agentId, tail } = parseSessionKey(sessionKey);
       const scope = scopeForAgent(agentId);
-      const main = tail === MAIN_KEY;
-      const rows = main ? await listStoredSessions(agentId, 100) : [];
-      const row = pickMainSession(rows);
-      if (main && canonicalSessions && row?.title !== MAIN_SESSION_TITLE) {
-        // A reset draft is omitted from the stored picker. Resolve the persisted
-        // logical conversation by title before choosing a fallback transcript.
-        const owned = await resumeOwnedMain(scope);
-        if (owned) return rememberSession(sessionKey, owned);
+      let storedId = tail;
+      if (tail === MAIN_KEY) {
+        // The stored picker also lists messaging and other clients' histories.
+        // Use the profile's Studio title, which also resolves hidden reset drafts.
+        if (canonicalSessions) {
+          const owned = await resumeOwnedMain(scope);
+          if (owned) return rememberSession(sessionKey, owned);
+          storedId = "";
+        } else {
+          const row = findTitledMain(await listStoredSessions(agentId, 100, MAIN_SESSION_TITLE));
+          storedId = asString(row?.resolved_id) || storedRowId(row);
+        }
       }
-      const storedId = main ? storedRowId(row) : tail;
       if (storedId) {
         const result = await client.request("session.resume", { session_id: storedId, omit_messages: true, ...scope }, SESSION_RPC_TIMEOUT_MS);
         return rememberSession(sessionKey, { stored_session_id: storedId, ...result });
@@ -953,7 +958,7 @@ function createHermesAgentUpstream(options) {
         const perAgent = await Promise.all(roster.map(async (agent) => {
           const rows = await listStoredSessions(agent.id, 100);
           const mainKey = `agent:${agent.id}:${MAIN_KEY}`;
-          const main = sessions.get(mainKey) ?? pickMainSession(rows);
+          const main = sessions.get(mainKey) ?? findTitledMain(rows);
           const origin = { label: agent.name, provider: "hermes" };
           const toSessionRow = (row, key, fallback) => ({
             key, agentId: agent.id, origin,
