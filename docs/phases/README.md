@@ -1,5 +1,7 @@
 # Three follow-up phases
 
+See also the [HR manager and staffing guide](hr.md) for the subsequent standalone extension (R99–R130).
+
 This guide covers the 18 additions to the [original integration](../fork-consolidation.md). The [register](status.json) links each implementation to its source. See [validation](validation.md) for what was exercised and the limits of each check.
 
 Open **HQ** from the right edge of the office. Some panels require capabilities from the connected runtime. The amber count is a shortcut to pending decisions. Use the Left and Right Arrow keys to move between tabs. In Analytics, select **Back To HQ** to return.
