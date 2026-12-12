@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/i18n";
 import type { GatewayClient, GatewayStatus } from "@/lib/gateway/GatewayClient";
 import { GatewayResponseError } from "@/lib/gateway/errors";
 import { randomUUID } from "@/lib/uuid";
@@ -33,7 +34,7 @@ function activeHello(client: HrClient, url: string) {
 }
 
 function parseSnapshot(value: unknown): HrSnapshot {
-  if (!isHrSnapshot(value)) throw new Error("The gateway returned an invalid HR snapshot.");
+  if (!isHrSnapshot(value)) throw new Error(t("The gateway returned an invalid HR snapshot."));
   return value;
 }
 
@@ -82,7 +83,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
         setRecord({ scope, snapshot, error: null });
       } catch (reason) {
         if (isCurrent() && generation === scope.generation) {
-          const error = reason instanceof Error ? reason.message : "Studio could not load HR.";
+          const error = reason instanceof Error ? reason.message : t("Studio could not load HR.");
           setRecord({ scope, snapshot: scope.snapshot, error });
         }
       }
@@ -104,13 +105,13 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
   }, [client, refresh, scope]);
 
   const act = useCallback(async (action: HrAction, revision?: number) => {
-    if (!scope || !isCurrent() || !scope.snapshot) throw new Error("Reconnect to load this HR office before making changes.");
-    if (scope.busy) throw new Error("Wait for the current HR action to finish.");
+    if (!scope || !isCurrent() || !scope.snapshot) throw new Error(t("Reconnect to load this HR office before making changes."));
+    if (scope.busy) throw new Error(t("Wait for the current HR action to finish."));
     const body = JSON.stringify(action);
     const retry = submissionFor(scope, outstanding.current);
-    if (retry && retry.body !== body) throw new Error("Confirm the previous HR action before submitting another change.");
+    if (retry && retry.body !== body) throw new Error(t("Confirm the previous HR action before submitting another change."));
     const requestedRevision = revision ?? scope.snapshot.revision;
-    if (!retry && requestedRevision !== scope.snapshot.revision) throw new Error("HR changed. Review the latest records before confirming your action.");
+    if (!retry && requestedRevision !== scope.snapshot.revision) throw new Error(t("HR changed. Review the latest records before confirming your action."));
     const pending = retry ?? { action, body, revision: requestedRevision, idempotencyKey: randomUUID(), client: scope.client,
       url: scope.url, backendScope: scope.backendScope };
     outstanding.current = pending;
@@ -132,7 +133,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
         revision: pending.revision,
         idempotencyKey: pending.idempotencyKey,
       }));
-      if (!isCurrent()) throw new Error("The HR connection changed during the action.");
+      if (!isCurrent()) throw new Error(t("The HR connection changed during the action."));
       settle();
       if (snapshot.revision >= scope.snapshot.revision) {
         scope.snapshot = snapshot;
@@ -145,7 +146,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
         settle();
         throw error;
       }
-      throw new Error("The gateway did not confirm the action. Retry to check the same submission.");
+      throw new Error(t("The gateway did not confirm the action. Retry to check the same submission."));
     } finally {
       scope.busy = false;
       setBusyScope((current) => current === scope ? null : current);

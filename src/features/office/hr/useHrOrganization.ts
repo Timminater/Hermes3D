@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/i18n";
 import type { DeskPlacement, OfficeDesk } from "@/features/office/organization/deskAllocation";
 import type { OfficeOrganization } from "@/features/office/organization/organizationState";
 import { planHrDesks, planHrOrganization, type HrOrganizationEmployee } from "./hrOrganization";
@@ -46,7 +47,7 @@ export function useHrOrganization({ scope, isCurrent, employees, dismissedAgentI
     try {
       await save();
     } catch (reason) {
-      if (isCurrent()) setErrorRecord({ scope, message: reason instanceof Error ? reason.message : "Studio could not sync HR." });
+      if (isCurrent()) setErrorRecord({ scope, message: reason instanceof Error ? reason.message : t("Studio could not sync HR.") });
     } finally {
       saving.current = false;
       setSyncScope(null);

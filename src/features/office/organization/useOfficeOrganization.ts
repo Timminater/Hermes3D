@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { t, tError } from "@/i18n";
 import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
 import { normalizeGatewayKey, resolveOfficeOrganization } from "@/lib/studio/settings";
 import { EMPTY_ORGANIZATION, type OfficeOrganization } from "./organizationState";
@@ -12,24 +13,24 @@ export function useOfficeOrganization(gatewayUrl: string, connected: boolean, se
     let mounted = true;
     void settings.loadSettings({ force: true }).then((result) => {
       if (!mounted) return;
-      if (!result) throw new Error("Studio returned no settings.");
+      if (!result) throw new Error(t("Studio returned no settings."));
       setRecord({ key, organization: resolveOfficeOrganization(result, key) });
     }).catch((cause: unknown) => {
       if (!mounted) return;
-      setRecord({ key, error: cause instanceof Error ? cause.message : "Could not load the organization." });
+      setRecord({ key, error: cause instanceof Error ? tError(cause.message) : t("Could not load the organization.") });
     });
     return () => { mounted = false; };
   }, [key, refresh, settings]);
 
   const save = useCallback(async (next: OfficeOrganization) => {
-    if (!key) throw new Error("Connect to a gateway to edit its organization.");
+    if (!key) throw new Error(t("Connect to a gateway to edit its organization."));
     await settings.applyPatchNow({ organizations: { [key]: { expectedRevision: next.revision, next } } });
     const result = await settings.loadSettings();
-    if (!result) throw new Error("Studio could not confirm the saved organization.");
+    if (!result) throw new Error(t("Studio could not confirm the saved organization."));
     const organization = resolveOfficeOrganization(result, key);
     setRecord((current) => current?.key === key ? { key, organization } : current);
     if (JSON.stringify(organization) !== JSON.stringify({ ...next, revision: next.revision + 1 })) {
-      throw new Error("The saved organization changed. Cancel your draft to load the latest version.");
+      throw new Error(t("The saved organization changed. Cancel your draft to load the latest version."));
     }
   }, [key, settings]);
 

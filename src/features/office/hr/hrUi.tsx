@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatLocale } from "@/i18n";
 import type { HrEmployee, HrSnapshot } from "./hrTypes";
 
 export const hrSurface = "min-w-0 rounded-xl border border-white/10 bg-[#101b20] p-3 sm:p-4";
@@ -40,8 +41,12 @@ export function HrFacts({ items }: { items: { label: string; value: ReactNode }[
   </dl>;
 }
 
-export const hrDate = (at: number | null) => at === null ? "—" : new Date(at).toLocaleDateString();
-export const hrDateTime = (at: number) => new Date(at).toLocaleString();
+export const hrDate = (at: number | null) => at === null ? "—" : new Date(at).toLocaleDateString(formatLocale());
+export const hrDateTime = (at: number) => new Date(at).toLocaleString(formatLocale());
+export function hrNumber(value: number) {
+  const locale = formatLocale();
+  return locale ? value.toLocaleString(locale) : String(value);
+}
 export const hrMatch = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 export const hrName = (employee: HrEmployee) => employee.name || employee.agentId;
 export const isProtectedEmployee = (employee: HrEmployee) => employee.protected || employee.agentId === "hermes" || employee.agentId === "hr-manager";

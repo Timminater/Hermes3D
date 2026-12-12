@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { t, tError } from "@/i18n";
 import { randomUUID } from "@/lib/uuid";
 import { planDeskAllocation, type DeskAllocationAgent, type DeskPlacement, type OfficeDesk } from "./deskAllocation";
 import {
@@ -48,8 +49,8 @@ function ReportingChart({ agents, organization }: Pick<Props, "agents" | "organi
               <div className="rounded border border-white/10 bg-white/5 px-2 py-1.5">
                 <div className="break-words text-sm text-slate-100">{agent.name}</div>
                 <div className="break-words text-xs text-slate-400">
-                  {[member?.role, department?.name, department?.leadId === agent.agentId ? "Department lead" : ""]
-                    .filter(Boolean).join(" · ") || "Unassigned"}
+                  {[member?.role, department?.name, department?.leadId === agent.agentId ? t("Department lead") : ""]
+                    .filter(Boolean).join(" · ") || t("Unassigned")}
                 </div>
               </div>
               {renderReports(agent.agentId, depth + 1)}
@@ -59,7 +60,7 @@ function ReportingChart({ agents, organization }: Pick<Props, "agents" | "organi
       </ul>
     );
   };
-  return <section className="grid gap-2" aria-label="Reporting chart">{renderReports(null)}</section>;
+  return <section className="grid gap-2" aria-label={t("Reporting chart")}>{renderReports(null)}</section>;
 }
 
 export function OrganizationPanel({ organization, agents, deskAgentIds, desks, deskAssignments, onSaveOrganization, onSaveDeskAssignments }: Props) {
@@ -85,7 +86,7 @@ export function OrganizationPanel({ organization, agents, deskAgentIds, desks, d
   function addDepartment() {
     const name = newDepartment.trim();
     if (!name || draft.departments.some((department) => department.name.trim().toLowerCase() === name.toLowerCase())) {
-      setError("Enter a unique department name.");
+      setError(t("Enter a unique department name."));
       return;
     }
     if (draft.departments.length >= MAX_DEPARTMENTS) return;
@@ -105,7 +106,7 @@ export function OrganizationPanel({ organization, agents, deskAgentIds, desks, d
       await change();
       setStatus(success);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Studio could not save the change.");
+      setError(reason instanceof Error ? tError(reason.message) : t("Studio could not save the change."));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -116,14 +117,14 @@ export function OrganizationPanel({ organization, agents, deskAgentIds, desks, d
     <div className="grid gap-4 p-3 text-slate-100">
       {error && <p role="alert" className="rounded border border-rose-400/30 p-2 text-sm text-rose-200">{error}</p>}
       {status && <p role="status" className="text-sm text-emerald-200">{status}</p>}
-      <section className="grid gap-3" aria-label="Organization">
+      <section className="grid gap-3" aria-label={t("Organization")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Organization</h2>
+          <h2 className="font-semibold">{t("Organization")}</h2>
           {!editing && <button type="button" className={button} onClick={() => {
             setDraft(organization); setEditing(true); setPreview(undefined); setStatus(""); setError("");
-          }}>Edit organization</button>}
+          }}>{t("Edit organization")}</button>}
         </div>
-        <p className="text-xs text-slate-400">Departments and reporting lines organize Studio profiles. Gateway permissions are managed separately.</p>
+        <p className="text-xs text-slate-400">{t("Departments and reporting lines organize Studio profiles. Gateway permissions are managed separately.")}</p>
         {editing ? <>
           <fieldset disabled={busy} className="grid min-w-0 gap-4">
             {draft.departments.map((department, index) => {
@@ -132,61 +133,61 @@ export function OrganizationPanel({ organization, agents, deskAgentIds, desks, d
                 departments: current.departments.map((entry) => entry.id === department.id ? { ...entry, ...patch } : entry),
               }));
               return <div key={department.id} className="grid gap-2 rounded-md border border-white/10 p-2">
-                <label className={field}>Department {index + 1} name
+                <label className={field}>{t("Department {number} name", { number: index + 1 })}
                   <input className={input} value={department.name} maxLength={MAX_ORGANIZATION_LABEL}
                     onChange={(event) => update({ name: event.target.value })} />
                 </label>
-                <label className={field}>Department {index + 1} lead
+                <label className={field}>{t("Department {number} lead", { number: index + 1 })}
                   <select className={input} value={department.leadId ?? ""}
                     onChange={(event) => update({ leadId: event.target.value || null })}>
-                    <option value="">No lead</option>
+                    <option value="">{t("No lead")}</option>
                     {department.leadId && !agentNames.has(department.leadId) &&
-                      <option value={department.leadId}>Unavailable profile</option>}
+                      <option value={department.leadId}>{t("Unavailable profile")}</option>}
                     {roster.filter((agent) => getOrganizationMember(draft, agent.agentId).departmentId === department.id)
                       .map((agent) => <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
                   </select>
                 </label>
                 <button className={`${button} justify-self-start`} type="button"
                   onClick={() => setDraft((current) => removeOrganizationDepartment(current, department.id))}>
-                  Remove department
+                  {t("Remove department")}
                 </button>
               </div>;
             })}
-            <label className={field}>New department
+            <label className={field}>{t("New department")}
               <input className={input} value={newDepartment} maxLength={MAX_ORGANIZATION_LABEL}
                 onChange={(event) => setNewDepartment(event.target.value)} />
             </label>
             <button type="button" className={`${button} justify-self-start`} onClick={addDepartment}
-              disabled={!newDepartment.trim() || draft.departments.length >= MAX_DEPARTMENTS}>Add department</button>
+              disabled={!newDepartment.trim() || draft.departments.length >= MAX_DEPARTMENTS}>{t("Add department")}</button>
             {agentId && <div className="grid gap-2 border-t border-white/10 pt-3">
-              <label className={field}>Profile
+              <label className={field}>{t("Profile")}
                 <select className={input} value={agentId} onChange={(event) => setSelectedAgentId(event.target.value)}>
                   {roster.map((agent) => <option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
                 </select>
               </label>
-              <label className={field}>Department
+              <label className={field}>{t("Department")}
                 <select className={input} value={member.departmentId ?? ""} onChange={(event) => {
                   const departmentId = event.target.value || null;
                   setDraft((current) => updateOrganizationMember(current, agentId, { departmentId }));
                 }}>
-                  <option value="">No department</option>
+                  <option value="">{t("No department")}</option>
                   {draft.departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
                 </select>
               </label>
-              <label className={field}>Role
+              <label className={field}>{t("Role")}
                 <input className={input} maxLength={MAX_ORGANIZATION_LABEL} value={member.role} onChange={(event) => {
                   const role = event.target.value;
                   setDraft((current) => updateOrganizationMember(current, agentId, { role }));
                 }} />
               </label>
-              <label className={field}>Reports to
+              <label className={field}>{t("Reports to")}
                 <select className={input} value={member.managerId ?? ""} onChange={(event) => {
                   const managerId = event.target.value || null;
                   setDraft((current) => updateOrganizationMember(current, agentId, { managerId }));
                 }}>
-                  <option value="">No manager</option>
+                  <option value="">{t("No manager")}</option>
                   {member.managerId && !agentNames.has(member.managerId) &&
-                    <option value={member.managerId}>Unavailable profile</option>}
+                    <option value={member.managerId}>{t("Unavailable profile")}</option>}
                   {roster.filter((agent) => agent.agentId !== agentId).map((agent) =>
                     <option key={agent.agentId} value={agent.agentId}
                       disabled={wouldCreateReportingCycle(draft.members, agentId, agent.agentId)}>{agent.name}</option>)}
@@ -194,44 +195,44 @@ export function OrganizationPanel({ organization, agents, deskAgentIds, desks, d
               </label>
             </div>}
           </fieldset>
-          {!normalizedDraft && <p className="text-xs text-amber-200">Use a unique, nonempty name for each department.</p>}
+          {!normalizedDraft && <p className="text-xs text-amber-200">{t("Use a unique, nonempty name for each department.")}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={button} disabled={busy || !normalizedDraft || draft.revision !== organization.revision} onClick={() => {
-              if (normalizedDraft) void save(async () => { await onSaveOrganization(normalizedDraft); setEditing(false); }, "Organization saved.");
-            }}>Save organization</button>
+              if (normalizedDraft) void save(async () => { await onSaveOrganization(normalizedDraft); setEditing(false); }, t("Organization saved."));
+            }}>{t("Save organization")}</button>
             <button type="button" className={button} disabled={busy} onClick={() => {
               setEditing(false); setError(""); setNewDepartment("");
-            }}>Cancel changes</button>
+            }}>{t("Cancel changes")}</button>
           </div>
         </> : (roster.length ? <ReportingChart agents={roster} organization={organization} /> :
-          <p className="text-sm text-slate-400">No local profiles.</p>)}
+          <p className="text-sm text-slate-400">{t("No local profiles.")}</p>)}
       </section>
-      {!editing && <section className="grid gap-2 border-t border-white/10 pt-3" aria-label="Desk allocation">
-        <h2 className="font-semibold">Automatic desk allocation</h2>
-        <p className="text-xs text-slate-400">Uses open desks in Standard 3D and groups profiles by department and role. Existing desk assignments take priority.</p>
-        {desks === null && <p className="text-xs text-amber-200">Open Standard 3D and finish saving the layout to preview desk assignments.</p>}
+      {!editing && <section className="grid gap-2 border-t border-white/10 pt-3" aria-label={t("Desk allocation")}>
+        <h2 className="font-semibold">{t("Automatic desk allocation")}</h2>
+        <p className="text-xs text-slate-400">{t("Uses open desks in Standard 3D and groups profiles by department and role. Existing desk assignments take priority.")}</p>
+        {desks === null && <p className="text-xs text-amber-200">{t("Open Standard 3D and finish saving the layout to preview desk assignments.")}</p>}
         <button type="button" className={`${button} justify-self-start`} disabled={busy || desks === null || !allocationAgents.length}
           onClick={() => {
             if (desks === null) return;
             setStatus(""); setError("");
             setPreview({ ...planDeskAllocation({ desks, agents: allocationAgents, assignments: deskAssignments, organization }), basis });
-          }}>Preview desk assignments</button>
-        {preview && !previewCurrent && <p className="text-xs text-amber-200">The office or organization changed. Preview the assignments again.</p>}
+          }}>{t("Preview desk assignments")}</button>
+        {preview && !previewCurrent && <p className="text-xs text-amber-200">{t("The office or organization changed. Preview the assignments again.")}</p>}
         {preview && previewCurrent && <>
           {preview.placements.length > 0 ? <ul className="grid gap-1 rounded border border-white/10 p-2 text-sm">
             {preview.placements.map((entry) => <li key={entry.deskUid} className="flex justify-between gap-3">
-              <span>{agentNames.get(entry.agentId)}</span><span className="shrink-0 text-slate-400">Desk {entry.deskNumber}</span>
+              <span>{agentNames.get(entry.agentId)}</span><span className="shrink-0 text-slate-400">{t("Desk {number}", { number: entry.deskNumber })}</span>
             </li>)}
-          </ul> : <p className="text-sm text-slate-400">No new desk assignments available.</p>}
+          </ul> : <p className="text-sm text-slate-400">{t("No new desk assignments available.")}</p>}
           {preview.unassigned.length > 0 && <p className="break-words text-xs text-amber-200">
-            No desk available for {preview.unassigned.map((id) => agentNames.get(id)).join(", ")}.
+            {t("No desk available for {names}.", { names: preview.unassigned.map((id) => agentNames.get(id)).join(", ") })}
           </p>}
           <button type="button" className={`${button} justify-self-start`} disabled={busy || !preview.placements.length} onClick={() => {
             void save(async () => {
               await onSaveDeskAssignments(preview.placements, organization.revision);
               setPreview(undefined);
-            }, "Desk assignments saved.");
-          }}>Confirm and save desks</button>
+            }, t("Desk assignments saved."));
+          }}>{t("Confirm and save desks")}</button>
         </>}
       </section>}
     </div>
