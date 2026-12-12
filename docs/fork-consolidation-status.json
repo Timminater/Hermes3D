@@ -15,14 +15,14 @@
     {
       "id": "R02",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "669be4c7d12ce8d76ed2865ab14245ceaa55131e",
         "64a70029f8c40a5698938a349a6ae3226af2511b",
         "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
         "350bd7205c37d2b22a689e01aed54c3d056b64c0"
       ],
-      "remaining": "Actual ticketed bridge restored an allow-once approval after reconnect. A complete named-profile live matrix for always, deny, timeout and late cancellation remains outside that fixture."
+      "remaining": ""
     },
     {
       "id": "R03",
@@ -44,7 +44,8 @@
         "64a70029f8c40a5698938a349a6ae3226af2511b",
         "6bbeb2e5e309b0ea73b01daa13b111a6ce4d0b86",
         "5090718769cb60108e565650df06b14f2354c0be",
-        "350bd7205c37d2b22a689e01aed54c3d056b64c0"
+        "350bd7205c37d2b22a689e01aed54c3d056b64c0",
+        "71391e5625bf5773564e1d961fd519535e403b26"
       ],
       "remaining": "Legacy sessions lack the canonical durable admission receipt."
     },
@@ -61,12 +62,12 @@
     {
       "id": "R06",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
         "2810e9db83c6546d5d122333ab34914767d950bf"
       ],
-      "remaining": "Real native worker endpoint and watcher passed with a seeded active-worker record and dispatch disabled. A complete independently executing worker process was outside this fixture."
+      "remaining": ""
     },
     {
       "id": "R07",
@@ -86,7 +87,8 @@
       "implementationCommits": [
         "b2d6b5edfcfd364751b74f82a6df809039ffc955",
         "8b586b16aa7d6cf8c1e09203841950a3af81b1fa",
-        "449af6e72c74f514ead535b51a3125b4790f91aa"
+        "449af6e72c74f514ead535b51a3125b4790f91aa",
+        "c48ca4023e91951852e8712296ec4334ab032935"
       ],
       "remaining": "Ownership is checked before mutation. Atomicity against an independent concurrent native profile migration is outside the upstream contract."
     },
@@ -101,7 +103,8 @@
         "a242670f31da642e3e35db3cb7c02d835356b778",
         "bedd9cc5838a61d84dffd67dc24deb4d9abbfa69",
         "4d956efc742c2c6a7c1a1d20d0b4ed45d6abf95d",
-        "f48316308d1c636a16e3702b1c70186844e79599"
+        "f48316308d1c636a16e3702b1c70186844e79599",
+        "1ab0be31484860ad6a9ac45f049484e6b61076f0"
       ],
       "remaining": "Linux amd64 production image and private sibling containers were exercised. An external deployment was outside this smoke."
     },
@@ -123,7 +126,8 @@
       "validation": "passed",
       "implementationCommits": [
         "9f2f50cab4e8402d17b04841ce0d735e1bedacf5",
-        "2e61ff91cee9bdded5575bbaab91bf4099824b2c"
+        "2e61ff91cee9bdded5575bbaab91bf4099824b2c",
+        "6c5452680647e422cff92a197c24d90db970c113"
       ],
       "remaining": ""
     },
@@ -199,7 +203,8 @@
         "18e1c4a1ac36a637949800fedbb888f261c2529b",
         "c96a92c574b4105c6f732136ecbfba7259b94669",
         "bedd9cc5838a61d84dffd67dc24deb4d9abbfa69",
-        "f48316308d1c636a16e3702b1c70186844e79599"
+        "f48316308d1c636a16e3702b1c70186844e79599",
+        "6c5452680647e422cff92a197c24d90db970c113"
       ],
       "remaining": ""
     },
@@ -305,7 +310,8 @@
       "status": "implemented",
       "validation": "passed",
       "implementationCommits": [
-        "c1d183c4e9938865083d6498483daae839945c08"
+        "c1d183c4e9938865083d6498483daae839945c08",
+        "1ab0be31484860ad6a9ac45f049484e6b61076f0"
       ],
       "remaining": ""
     },

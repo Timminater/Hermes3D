@@ -2,7 +2,36 @@
 
 The observations below identify the source revision tested. Native upstream checks and Studio browser or bridge checks exercise different parts of the connection. The [package register](fork-consolidation-status.json) tracks remaining validation per package.
 
-## Final integrated checkpoint
+## December 12 closeout
+
+### Runtime dependencies
+
+At `39d3ad3`, `npm audit --omit=dev` identified **nine affected production packages**, including two rated critical. `1ab0be3` updates the lockfile and direct pins. A clean `npm ci --ignore-scripts --omit=dev` followed by the same audit reported **zero**. The wider `npm audit` that includes development and build tools still reported 16 affected packages, one critical, five high, nine moderate and one low. The table records the paths reviewed.
+
+| Package | Old → patched | Application path |
+| --- | --- | --- |
+| Next.js and matching environment loader | 16.1.7 → 16.4.5 | HTTP requests enter the App Router, server component handling and local image optimization. |
+| ws | 8.19.0 → 8.23.0 | Used by the Studio gateway, upstream connection and adapters. |
+| sharp | 0.34.5 → 0.35.6 | Next.js local image processing on Linux. A production-only install converted a fixture PNG to WebP. |
+| postcss | 8.4.31 → 8.5.23 | Repository styles during builds and development. |
+| nanoid | 3.3.11 → 3.3.20 | PostCSS uses a constant length for generated names. |
+| source-map-js | 1.2.1 → 1.3.0 | CSS source maps during builds and development. |
+| cross-spawn | 7.0.6 → 7.1.2 | Installed through Drei and cross-env. Windows process handling, indirect dependency. Studio invokes Node child processes directly. |
+| baseline-browser-mapping | 2.10.11 → 2.11.44 | Browser compatibility metadata for Next.js and build tooling. |
+| fflate | 0.8.2 → 0.8.4 and 0.6.10 → 0.6.11 | Included with Three tooling and loaders for archive formats. Studio uses GLB and HDR resources. |
+
+The initial dev smoke detected a changed HMR upgrade URL in Next.js. `6c54526` routes `/_next/hmr` only in development. A signed-in Chromium session kept React state through Fast Refresh. The dev smoke rejects an unauthenticated upgrade and a mismatched origin. Production returned 404 on this path.
+
+### Approval and worker checks
+
+- **R02** used two named profiles on native Hermes Agent `9c2fd4d5c0dd36e9c31ede2bb1bae7f05b1bb132`, each with its own local model ID and disposable configuration. At `71391e5`, reconnect replayed each pending prompt on a fresh ticket. Both profiles exercised allow-once, deny, cancellation, native timeout and allow-always. Ten requests settled with six native decision RPCs. Duplicate responses and late clicks sent no extra decisions. A permanent grant in one profile left the other pending. After resetting the sessions, each reused its own saved grant. The test intercepted command execution, with approvals and profile persistence verified separately from execution.
+- **R06** used a clean `39d3ad3` archive and the same native revision. In an isolated test board, the native CLI dispatched one worker with a loopback model instructed to complete only its own test card. Studio observed the live submitter, bound executor and matching run through the worker endpoint. A second tab and reconnect saw the same leased activity, then a matching end with a zero lease. The worker exited successfully, two control cards retained their histories and the bridge issued no task mutations. Polling stopped on last disconnect. A replay of the actual events through the presentation reducer and task guard passed alongside the existing regressions.
+
+### Review outcome
+
+The pre-merge review reproduced two blockers on `39d3ad3`. `c48ca40` keeps a cron reservation if a successful write is followed by a failed readback. A completed one-shot job can be replayed after its native record disappears. `71391e5` resolves the Studio main session within its profile and preserves explicit access to other saved conversations. It prevents the most recent unrelated transcript from becoming the default. Both corrections include regressions. The existing main-branch publish workflow would publish an image on merge. The change remains a draft pending an explicit decision about publication.
+
+## December 11 integration checkpoint
 
 | Check | Result |
 | --- | --- |
@@ -18,7 +47,7 @@ The full run at `8e35165` found two old assertions for trimming and immediately 
 
 ![Mobile 2D office with the runtime offline and connection settings available](images/fork-consolidation-mobile.png)
 
-The [draft PR](https://github.com/Timminater/Hermes3D/pull/1) records the exact final documentation commit, its GitHub checks and its matching production image smoke.
+See the [draft PR](https://github.com/Timminater/Hermes3D/pull/1) for the latest integrated checks.
 
 ## Clean baseline and checkpoints
 
