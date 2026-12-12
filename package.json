@@ -20,7 +20,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@next/env": "16.1.7",
+    "@next/env": "16.4.5",
     "@noble/ed25519": "^3.0.0",
     "@react-three/drei": "^10.7.8",
     "@react-three/fiber": "^9.7.0",
@@ -29,7 +29,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.563.0",
-    "next": "16.1.7",
+    "next": "16.4.5",
     "phaser": "^3.90.0",
     "postprocessing": "6.39.4",
     "react": "19.2.3",
@@ -40,7 +40,7 @@
     "selfsigned": "^5.5.0",
     "tailwind-merge": "^3.4.0",
     "three": "^0.185.1",
-    "ws": "^8.18.3",
+    "ws": "8.23.0",
     "zustand": "5.0.11"
   },
   "devDependencies": {
