@@ -6,7 +6,7 @@ import {
   Suspense,
   type ReactNode,
   type RefObject,
-  useLayoutEffect,
+  useEffect,
   useRef,
 } from "react";
 import type { Group, Object3D } from "three";
@@ -40,7 +40,8 @@ function GlbScene({ url, profile, limbTargets, onLoaded }: GlbModelProps & { url
   const mount = useRef<Group>(null);
   const instance = useRef<ReturnType<typeof createAvatarGlbInstance>>(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    // A cached model can mount before later sibling limb refs attach.
     const target = mount.current;
     if (!target) return;
 
@@ -72,7 +73,7 @@ function GlbScene({ url, profile, limbTargets, onLoaded }: GlbModelProps & { url
     };
   }, [limbTargets, onLoaded, scene]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     instance.current?.updateColors(profile);
   }, [profile, limbTargets, scene]);
 
