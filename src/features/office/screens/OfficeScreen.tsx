@@ -165,6 +165,8 @@ import { KanbanDisabledPanel } from "@/features/office/components/panels/KanbanD
 import { PlaybooksPanel } from "@/features/office/components/panels/PlaybooksPanel";
 import { SkillsMarketplaceModal } from "@/features/office/components/panels/SkillsMarketplaceModal";
 import { TaskBoardPanel } from "@/features/office/components/panels/TaskBoardPanel";
+import { ProjectsPanel } from "@/features/office/components/panels/ProjectsPanel";
+import { useOfficeProject } from "@/features/office/hooks/useOfficeProject";
 import { JukeboxPanel } from "@/features/spotify-jukebox/components/JukeboxPanel";
 import { JukeboxDisabledPanel } from "@/features/spotify-jukebox/components/JukeboxDisabledPanel";
 import { executeBrowserJukeboxCommand } from "@/features/spotify-jukebox/agentBridge";
@@ -2890,6 +2892,7 @@ export function OfficeScreen({
     agents: standupAgentSnapshots,
     hiddenProfileIds,
   });
+  const activeProject = useOfficeProject(gatewayUrl, settingsCoordinator);
   const taskBoard = useTaskBoardController({
     gatewayUrl,
     settingsCoordinator,
@@ -2897,6 +2900,8 @@ export function OfficeScreen({
     status,
     cronEnabled: runtimeSupportsCron,
     nativeKanban: activeAdapterType === "hermes-agent" || selectedAdapterType === "hermes-agent",
+    activeProject: activeProject.project,
+    projectReady: activeProject.ready,
     agents: state.agents,
     runLog,
     standup: standupController,
@@ -4606,6 +4611,8 @@ export function OfficeScreen({
           monitorAgentId={monitorAgentId}
           monitorByAgentId={monitorByAgentId}
           githubSkill={githubSkill}
+          activeProject={activeProject.project}
+          projectReady={activeProject.ready}
           taskManagerEnabled={kanbanDeskEnabled}
           soundhermesEnabled={soundhermesReady}
           officeTitle={officeTitle}
@@ -4814,6 +4821,7 @@ export function OfficeScreen({
         {officeRenderMode === "2d" && pixelKanbanOpen ? (
           <KanbanImmersiveScreen
             agents={state.agents}
+            project={activeProject.project}
             cardsByStatus={taskBoard.cardsByStatus}
             selectedCard={taskBoard.selectedCard}
             loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}
@@ -4899,6 +4907,22 @@ export function OfficeScreen({
           activeTab={activeSidebarTab}
           inboxCount={unseenInboxCount}
           operationsPanels={{
+            projects: {
+              label: "Projects",
+              content: (
+                <ProjectsPanel
+                  key={`${activeProject.key}:${activeProject.ready}`}
+                  preference={activeProject}
+                  tasks={taskBoard.visibleCards}
+                  tasksLoading={taskBoard.loading || taskBoard.sharedTasksLoading}
+                  tasksError={taskBoard.sharedTasksError}
+                  onOpenTask={(cardId) => {
+                    taskBoard.selectCard(cardId);
+                    setActiveSidebarTab("kanban");
+                  }}
+                />
+              ),
+            },
             decisions: {
               label: "Decisions",
               count: decisionQueue.length,
@@ -4943,6 +4967,7 @@ export function OfficeScreen({
           kanbanPanel={
             <TaskBoardPanel
               agents={state.agents}
+              project={activeProject.project}
               cardsByStatus={taskBoard.cardsByStatus}
               selectedCard={taskBoard.selectedCard}
               loadNativeTaskDetail={taskBoard.loadNativeTaskDetail}

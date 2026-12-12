@@ -36,6 +36,8 @@ export type TaskBoardSource = (typeof TASK_BOARD_SOURCES)[number];
 export type TaskBoardCard = {
   id: string;
   title: string;
+  /** Repository associated with a Studio-owned task. Old cards may have no project. */
+  project?: string | null;
   description: string;
   status: TaskBoardStatus;
   source: TaskBoardSource;

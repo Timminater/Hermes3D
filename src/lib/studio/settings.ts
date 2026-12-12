@@ -19,6 +19,7 @@ import {
   resolveActiveOfficeFloorId,
 } from "@/lib/office/floors";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
+import { normalizeGitHubProject } from "@/lib/office/githubProject";
 import { normalizeAgentAvatarProfile } from "@/lib/avatars/profile";
 import {
   defaultTaskBoardPreference,
@@ -148,6 +149,7 @@ export type StudioVoiceRepliesPreferencePatch = Partial<StudioVoiceRepliesPrefer
 
 export type StudioOfficePreference = {
   title: string;
+  activeProject: string | null;
   remoteOfficeEnabled: boolean;
   remoteOfficeSourceKind: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel: string;
@@ -165,6 +167,7 @@ export type StudioOfficePreference = {
 
 export type StudioOfficePreferencePublic = {
   title: string;
+  activeProject: string | null;
   remoteOfficeEnabled: boolean;
   remoteOfficeSourceKind: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel: string;
@@ -182,6 +185,7 @@ export type StudioOfficePreferencePublic = {
 
 export type StudioOfficePreferencePatch = {
   title?: string | null;
+  activeProject?: string | null;
   remoteOfficeEnabled?: boolean;
   remoteOfficeSourceKind?: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel?: string | null;
@@ -499,6 +503,7 @@ const normalizeTaskBoardCard = (
   return {
     id: coerceString(record.id) || fallback?.id || "",
     title: coerceString(record.title) || fallback?.title || "Untitled task",
+    project: record.project === undefined ? fallback?.project ?? null : normalizeGitHubProject(record.project),
     description: coerceString(record.description) || fallback?.description || "",
     status: normalizeTaskBoardStatus(record.status) ?? fallback?.status ?? "inbox",
     source: isTaskBoardSource(record.source)
@@ -625,6 +630,7 @@ const normalizeCompanyRoleTitles = (value: unknown, fallback: string[] = []) => 
 
 export const defaultStudioOfficePreference = (): StudioOfficePreference => ({
   title: DEFAULT_OFFICE_TITLE,
+  activeProject: null,
   remoteOfficeEnabled: false,
   remoteOfficeSourceKind: DEFAULT_REMOTE_OFFICE_SOURCE_KIND,
   remoteOfficeLabel: DEFAULT_REMOTE_OFFICE_LABEL,
@@ -643,6 +649,7 @@ export const defaultStudioOfficePreference = (): StudioOfficePreference => ({
 export const defaultStudioOfficePreferencePublic =
   (): StudioOfficePreferencePublic => ({
     title: DEFAULT_OFFICE_TITLE,
+    activeProject: null,
     remoteOfficeEnabled: false,
     remoteOfficeSourceKind: DEFAULT_REMOTE_OFFICE_SOURCE_KIND,
     remoteOfficeLabel: DEFAULT_REMOTE_OFFICE_LABEL,
@@ -662,6 +669,7 @@ export const sanitizeStudioOfficePreference = (
   value: StudioOfficePreference
 ): StudioOfficePreferencePublic => ({
   title: value.title,
+  activeProject: value.activeProject,
   remoteOfficeEnabled: value.remoteOfficeEnabled,
   remoteOfficeSourceKind: value.remoteOfficeSourceKind,
   remoteOfficeLabel: value.remoteOfficeLabel,
@@ -1175,6 +1183,7 @@ const normalizeOfficePreference = (
   if (!isRecord(value)) return fallback;
   return {
     title: normalizeOfficeTitle(value.title, fallback.title),
+    activeProject: value.activeProject === undefined ? fallback.activeProject : normalizeGitHubProject(value.activeProject),
     remoteOfficeEnabled:
       typeof value.remoteOfficeEnabled === "boolean"
         ? value.remoteOfficeEnabled

@@ -8,6 +8,7 @@ import type { CronJobSummary } from "@/lib/cron/types";
 
 export function TaskBoardPanel({
   agents,
+  project,
   cardsByStatus,
   selectedCard,
   loadNativeTaskDetail,
@@ -25,6 +26,7 @@ export function TaskBoardPanel({
   onRefreshCronJobs,
 }: {
   agents: AgentState[];
+  project?: string | null;
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
   loadNativeTaskDetail?: ComponentProps<typeof TaskBoardView>["loadNativeTaskDetail"];
@@ -43,8 +45,10 @@ export function TaskBoardPanel({
 }) {
   return (
     <TaskBoardView
+      id="office-task-board"
       title="Hermes Tasks"
       subtitle="The Hermes agent task lifecycle at a glance."
+      project={project}
       agents={agents}
       cardsByStatus={cardsByStatus}
       selectedCard={selectedCard}

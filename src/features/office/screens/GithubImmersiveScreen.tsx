@@ -39,6 +39,8 @@ import {
 
 type GithubImmersiveScreenProps = {
   agentName?: string | null;
+  project?: string | null;
+  projectReady?: boolean;
   githubSkill?: SkillStatusEntry | null;
   onOpenSetup?: () => void;
 };
@@ -46,8 +48,16 @@ type GithubImmersiveScreenProps = {
 const isSamePullRequest = (left: GitHubPullRequestSummary, right: GitHubPullRequestSummary) =>
   left.number === right.number && left.repo.toLowerCase() === right.repo.toLowerCase();
 
-export function GithubImmersiveScreen({
+export function GithubImmersiveScreen(props: GithubImmersiveScreenProps) {
+  if (props.projectReady === false) {
+    return <p className="p-6 text-sm text-white/70">Project settings are unavailable. Check Projects in the HQ sidebar.</p>;
+  }
+  return <GithubReviewDashboard key={props.project ?? ""} {...props} />;
+}
+
+function GithubReviewDashboard({
   agentName,
+  project = null,
   githubSkill = null,
   onOpenSetup,
 }: GithubImmersiveScreenProps) {
@@ -58,7 +68,7 @@ export function GithubImmersiveScreen({
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"queue" | "repo">("queue");
+  const [activeTab, setActiveTab] = useState<"queue" | "repo">(project ? "repo" : "queue");
   const [selectedPr, setSelectedPr] = useState<GitHubPullRequestSummary | null>(
     null,
   );
@@ -101,7 +111,8 @@ export function GithubImmersiveScreen({
     setReviewMessage(null);
     setError(null);
     try {
-      const response = await fetch("/api/office/github", { cache: "no-store" });
+      const params = project ? `?${new URLSearchParams({ project })}` : "";
+      const response = await fetch(`/api/office/github${params}`, { cache: "no-store" });
       const payload = (await response.json()) as GitHubDashboardResponse & {
         error?: string;
       };
@@ -113,13 +124,13 @@ export function GithubImmersiveScreen({
       if (requestIdRef.current !== requestId) return;
       setDashboard(payload);
       const entries = [
-        ...payload.reviewRequests,
         ...payload.currentRepoPullRequests,
+        ...payload.reviewRequests,
         ...payload.authoredPullRequests,
       ];
       setSelectedPr((current) => {
         const match = current && entries.find((entry) => isSamePullRequest(entry, current));
-        return match || entries[0] || null;
+        return match || (project ? entries[0] : payload.reviewRequests[0] ?? entries[0]) || null;
       });
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
@@ -135,7 +146,7 @@ export function GithubImmersiveScreen({
         setLoading(false);
       }
     }
-  }, []);
+  }, [project]);
 
   useEffect(() => {
     void refreshDashboard();
@@ -225,11 +236,12 @@ export function GithubImmersiveScreen({
       ? queueEntries
       : (dashboard?.currentRepoPullRequests ?? []);
   const currentRepoLabel = useMemo(() => {
-    const slug = dashboard?.currentRepoSlug?.trim();
+    const slug = project ?? dashboard?.currentRepoSlug?.trim();
     if (!slug) return "No git remote";
+    if (project) return maskGitHubRecordingText(slug);
     const segments = slug.split("/").filter(Boolean);
     return maskGitHubRecordingText(segments.at(-1) ?? slug);
-  }, [dashboard?.currentRepoSlug]);
+  }, [dashboard?.currentRepoSlug, project]);
   const isInitialLoading = loading && dashboard === null && !error;
   const selectedFile = useMemo(
     () => detail?.files.find((file) => file.path === selectedFilePath) ?? null,

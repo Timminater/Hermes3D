@@ -11,6 +11,7 @@ import type { CronJobSummary } from "@/lib/cron/types";
 
 export function KanbanImmersiveScreen({
   agents,
+  project,
   cardsByStatus,
   selectedCard,
   loadNativeTaskDetail,
@@ -29,6 +30,7 @@ export function KanbanImmersiveScreen({
   onClose,
 }: {
   agents: AgentState[];
+  project?: string | null;
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
   loadNativeTaskDetail?: ComponentProps<typeof TaskBoardView>["loadNativeTaskDetail"];
@@ -111,6 +113,7 @@ export function KanbanImmersiveScreen({
           <TaskBoardView
             title="Hermes Task Board"
             subtitle="Inbox, schedules, live runs, approvals, and learned skills."
+            project={project}
             agents={agents}
             cardsByStatus={cardsByStatus}
             selectedCard={selectedCard}

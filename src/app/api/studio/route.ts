@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { validateGitHubProject } from "@/lib/office/github";
 import {
   sanitizeStudioGatewaySettings,
   sanitizeStudioSettings,
@@ -51,6 +52,15 @@ export async function PUT(request: Request) {
     }
     if (!isPatch(body)) {
       return NextResponse.json({ error: "Invalid settings payload." }, { status: 400 });
+    }
+    for (const preference of Object.values(body.office ?? {})) {
+      if (preference?.activeProject === null || preference?.activeProject === undefined) continue;
+      try {
+        validateGitHubProject(preference.activeProject);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Invalid GitHub project.";
+        return NextResponse.json({ error: message }, { status: 400 });
+      }
     }
     const settings = applyStudioSettingsPatch(body);
     return NextResponse.json(

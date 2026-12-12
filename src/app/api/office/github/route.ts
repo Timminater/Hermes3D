@@ -40,7 +40,7 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json(loadGitHubDashboard(), {
+    return NextResponse.json(loadGitHubDashboard(searchParams.get("project")), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

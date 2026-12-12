@@ -18,7 +18,7 @@ const pullRequest = (repo: string) => ({
 const detail = (repo: string) => GET(new Request(`${url}?${new URLSearchParams({ repo, number: "12" })}`));
 const submit = (body: object) => POST(new Request(url, { method: "POST", body: JSON.stringify(body) }));
 
-function fakeGh({ remote = denied, canonical = allowed, canonicalStatus = 0, githubStatus = 0 } = {}) {
+function fakeGh({ remote = denied, canonical = allowed, canonicalStatus = 0, githubStatus = 0, repoRows = [pullRequest(remote)] } = {}) {
   const result = (stdout = "", status = 0, stderr = "") => ({ status, stdout, stderr });
   spawnSync.mockImplementation((command: string, args: string[]) => {
     if (command === "git" && args[0] === "remote") return result(`https://github.com/${remote}.git\n`);
@@ -32,7 +32,7 @@ function fakeGh({ remote = denied, canonical = allowed, canonicalStatus = 0, git
       pullRequest(denied),
       { ...pullRequest(allowed), url: pullRequest(denied).url },
     ]));
-    if (noun === "pr" && verb === "list") return result(JSON.stringify([pullRequest(remote)]));
+    if (noun === "pr" && verb === "list") return result(JSON.stringify(repoRows));
     if (noun === "pr" && verb === "view") {
       if (args.includes("--jq")) return result("abcdef\n");
       return result(JSON.stringify(pullRequest(allowed)));
@@ -165,5 +165,42 @@ describe("Studio GitHub owner allowlist", () => {
     const lookups = ghCalls().filter(([noun, verb]) => noun === "api" && verb === "graphql");
     expect(lookups).toHaveLength(3);
     expect(lookups.every((args) => args.join(" ").includes("followRenames: false"))).toBe(true);
+  });
+
+  it("uses the active repository for every project query and filters unexpected output", async () => {
+    const otherAllowed = "team2/app";
+    fakeGh({
+      repoRows: [pullRequest(allowed), pullRequest(otherAllowed), {
+        ...pullRequest(allowed), url: pullRequest(otherAllowed).url,
+      }],
+    });
+    const response = await GET(new Request(`${url}?project=${allowed}`));
+    expect(response.ok).toBe(true);
+    const dashboard = await response.json();
+    expect(dashboard).toMatchObject({
+      currentRepoSlug: allowed.toLowerCase(),
+      currentRepoPullRequests: [{ repo: allowed }],
+      reviewRequests: [{ repo: allowed }],
+      authoredPullRequests: [{ repo: allowed }],
+    });
+    expect(spawnSync.mock.calls.every(([command]) => command !== "git")).toBe(true);
+    const repositoryCalls = ghCalls().filter(([noun]) => noun === "pr" || noun === "search");
+    expect(repositoryCalls).toHaveLength(3);
+    for (const call of repositoryCalls) {
+      expect(call[call.indexOf("--repo") + 1]).toBe(allowed.toLowerCase());
+    }
+  });
+
+  it("refuses a forbidden project or invalid slug before any subprocess", async () => {
+    for (const project of [denied, "example-org/..", ""]) {
+      expect((await GET(new Request(`${url}?project=${project}`))).status).toBe(400);
+    }
+    expect(spawnSync).not.toHaveBeenCalled();
+  });
+
+  it("rejects a project alias and never falls back to a different repository", async () => {
+    fakeGh({ canonical: denied });
+    expect((await GET(new Request(`${url}?project=${allowed}`))).status).toBe(400);
+    expect(ghCalls().every(([noun]) => noun !== "pr" && noun !== "search")).toBe(true);
   });
 });

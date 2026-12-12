@@ -14,6 +14,7 @@ import {
   sortTaskBoardCards,
   taskBoardReducer,
 } from "@/features/office/tasks/taskBoardState";
+import { isTaskVisibleForProject } from "@/features/office/tasks/taskProject";
 import {
   defaultTaskBoardPreference,
   normalizeTaskBoardStatus,
@@ -159,6 +160,7 @@ const makeCard = (
   return {
     id: input.id,
     title: input.title.trim() ? input.title : "Untitled task",
+    project: input.project ?? null,
     description: input.description ?? "",
     status: input.status ?? "inbox",
     source: input.source ?? "hermes3d_manual",
@@ -307,6 +309,7 @@ const buildCardFromSharedTaskRecord = (
     ...(existing ?? {}),
     id: task.id,
     title: task.title,
+    project: task.project === undefined ? existing?.project ?? null : task.project,
     description: task.description ?? existing?.description ?? "",
     status: task.status,
     source: task.source ?? existing?.source ?? "hermes3d_manual",
@@ -790,6 +793,8 @@ export const useTaskBoardController = ({
   status,
   cronEnabled = true,
   nativeKanban = false,
+  activeProject = null,
+  projectReady = true,
   agents,
   runLog,
   standup,
@@ -800,6 +805,8 @@ export const useTaskBoardController = ({
   status: GatewayStatus;
   cronEnabled?: boolean;
   nativeKanban?: boolean;
+  activeProject?: string | null;
+  projectReady?: boolean;
   agents: AgentState[];
   runLog: RunRecord[];
   standup: OfficeStandupController;
@@ -815,7 +822,8 @@ export const useTaskBoardController = ({
   const nativeRevisionRef = useRef(0);
   const nativeCreateBusyRef = useRef(false);
   const recoveredAgentRequestKeyRef = useRef<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [loadedGatewayUrl, setLoadedGatewayUrl] = useState<string | null>(null);
+  const loading = loadedGatewayUrl !== gatewayUrl;
   const [cronJobs, setCronJobs] = useState<CronJobSummary[]>([]);
   const [cronLoading, setCronLoading] = useState(false);
   const [cronError, setCronError] = useState<string | null>(null);
@@ -977,7 +985,7 @@ export const useTaskBoardController = ({
   useEffect(() => {
     let cancelled = false;
     hydratedRef.current = false;
-    setLoading(true);
+    setLoadedGatewayUrl(null);
     const task = async () => {
       const settings = await settingsCoordinator.loadSettings({ maxAgeMs: 0 });
       const preference: StudioTaskBoardPreference = settings
@@ -986,14 +994,14 @@ export const useTaskBoardController = ({
       if (cancelled) return;
       dispatch({ type: "hydrate", preference });
       hydratedRef.current = true;
-      setLoading(false);
+      setLoadedGatewayUrl(gatewayUrl);
     };
     void task().catch((error) => {
       if (cancelled) return;
       console.error("Failed to load task board settings.", error);
       dispatch({ type: "hydrate", preference: defaultTaskBoardPreference() });
       hydratedRef.current = true;
-      setLoading(false);
+      setLoadedGatewayUrl(gatewayUrl);
     });
     return () => {
       cancelled = true;
@@ -1001,7 +1009,7 @@ export const useTaskBoardController = ({
   }, [gatewayUrl, settingsCoordinator]);
 
   useEffect(() => {
-    if (!hydratedRef.current || !gatewayUrl.trim()) return;
+    if (loading || !hydratedRef.current || !gatewayUrl.trim()) return;
     const nextSnapshot = JSON.stringify({
       gatewayUrl,
       cards: state.cards,
@@ -1022,7 +1030,7 @@ export const useTaskBoardController = ({
       },
       150,
     );
-  }, [gatewayUrl, settingsCoordinator, state.cards, state.selectedCardId]);
+  }, [gatewayUrl, loading, settingsCoordinator, state.cards, state.selectedCardId]);
 
   const refreshCronJobs = useCallback(async () => {
     if (!cronEnabled || status !== "connected") {
@@ -1261,9 +1269,11 @@ export const useTaskBoardController = ({
           nativeCreateBusyRef.current = false;
         }
       }
+      if (loading || !projectReady) return null;
       const card = makeCard({
         id: `manual:${randomUUID()}`,
         title,
+        project: activeProject,
         description,
         status: taskStatus,
         source: "hermes3d_manual",
@@ -1294,7 +1304,7 @@ export const useTaskBoardController = ({
         return card;
       }
     },
-    [applyGatewayTaskRecord, applySharedTaskRecord, client, gatewayUrl, nativeKanban, status],
+    [activeProject, applyGatewayTaskRecord, applySharedTaskRecord, client, gatewayUrl, loading, nativeKanban, projectReady, status],
   );
 
   const updateCard = useCallback(
@@ -1529,8 +1539,11 @@ export const useTaskBoardController = ({
     [agents, archiveMatchingInferredCards, persistLiveSessionTask, updateCard],
   );
 
+  const projectScope = projectReady ? activeProject : undefined;
+  const visibleCards = useMemo(() => loading ? [] : state.cards.filter((card) =>
+    !card.isArchived && isTaskVisibleForProject(card, projectScope)), [loading, projectScope, state.cards]);
   const selected = state.selectedCardId
-    ? (state.cards.find((card) => card.id === state.selectedCardId) ?? null)
+    ? (visibleCards.find((card) => card.id === state.selectedCardId) ?? null)
     : null;
   const draftKey = selected && isKanbanManagedTaskId(selected.id) ? `${gatewayUrl}\n${selected.id}` : selected?.id;
   const selectedText = draftKey ? textDrafts.get(draftKey) : undefined;
@@ -1548,12 +1561,11 @@ export const useTaskBoardController = ({
       needs_attention: [] as TaskBoardCard[],
       done: [] as TaskBoardCard[],
     };
-    for (const card of state.cards) {
-      if (card.isArchived) continue;
+    for (const card of visibleCards) {
       grouped[card.status].push(card);
     }
     return grouped;
-  }, [state.cards]);
+  }, [visibleCards]);
 
   const activeRuns = useMemo(() => buildActiveRunOptions(runLog), [runLog]);
 
@@ -1596,7 +1608,7 @@ export const useTaskBoardController = ({
     return getGatewayKanbanTaskDetail(client, id);
   }, [client, gatewayUrl]);
   const writeCapabilities = {
-    create: nativeKanban ? nativeMethods.includes("tasks.create") : sharedTasksSupported,
+    create: nativeKanban ? nativeMethods.includes("tasks.create") : !loading && projectReady && sharedTasksSupported,
     updateNative: nativeMethods.includes("tasks.update"),
     deleteNative: nativeMethods.includes("tasks.delete"),
   };
@@ -1613,6 +1625,7 @@ export const useTaskBoardController = ({
     cronLoading,
     cronError,
     cardsByStatus,
+    visibleCards,
     selectedCard,
     loadNativeTaskDetail: nativeMethods.includes("tasks.detail") ? loadNativeTaskDetail : undefined,
     writeCapabilities,

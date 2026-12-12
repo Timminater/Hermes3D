@@ -1,5 +1,7 @@
 import * as childProcess from "node:child_process";
 
+import { GITHUB_OWNER_PATTERN, githubPullRequestSource, normalizeGitHubProject } from "@/lib/office/githubProject";
+
 export type GitHubAuthState = "ready" | "missing-gh" | "unauthenticated";
 
 export type GitHubPullRequestSummary = {
@@ -93,15 +95,13 @@ export type GitHubInlineCommentSide = "LEFT" | "RIGHT";
 
 const DEFAULT_MAX_BUFFER = 8 * 1024 * 1024;
 const DIFF_PREVIEW_LIMIT = 80_000;
-const GITHUB_OWNER = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-const GITHUB_REPO_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
 
 const readGitHubOwnerAllowlist = (): ReadonlySet<string> | null => {
   const raw = process.env.STUDIO_GITHUB_OWNERS;
   if (raw === undefined) return null;
 
   const owners = raw.split(",").map((owner) => owner.trim());
-  if (owners.some((owner) => owner.length > 39 || !GITHUB_OWNER.test(owner))) {
+  if (owners.some((owner) => owner.length > 39 || !GITHUB_OWNER_PATTERN.test(owner))) {
     throw new Error("STUDIO_GITHUB_OWNERS must contain comma-separated GitHub owner names.");
   }
   return new Set(owners.map((owner) => owner.toLowerCase()));
@@ -109,20 +109,21 @@ const readGitHubOwnerAllowlist = (): ReadonlySet<string> | null => {
 
 const isGitHubRepoAllowed = (repo: string, owners: ReadonlySet<string> | null): boolean => {
   if (!owners) return true;
-  const [owner, name, extra] = repo.split("/");
-  return extra === undefined &&
-    typeof name === "string" &&
-    GITHUB_OWNER.test(owner) &&
-    owners.has(owner.toLowerCase()) &&
-    GITHUB_REPO_NAME.test(name) &&
-    name !== "." &&
-    name !== "..";
+  const project = normalizeGitHubProject(repo);
+  return project !== null && owners.has(project.split("/")[0]);
 };
 
 const assertGitHubRepoAllowed = (repo: string, owners: ReadonlySet<string> | null) => {
   if (!isGitHubRepoAllowed(repo, owners)) {
     throw new Error("Repository is outside the allowed GitHub owners (STUDIO_GITHUB_OWNERS).");
   }
+};
+
+export const validateGitHubProject = (value: unknown): string => {
+  const project = normalizeGitHubProject(value);
+  if (!project) throw new Error("Enter a GitHub repository as owner/repo.");
+  assertGitHubRepoAllowed(project, readGitHubOwnerAllowlist());
+  return project;
 };
 
 const trimText = (value: unknown): string | null => {
@@ -257,8 +258,7 @@ const resolveAllowedCurrentRepoSlug = (owners: ReadonlySet<string> | null): stri
   return repo && isGitHubRepoAllowed(repo, owners) ? repo : null;
 };
 
-const assertCurrentGitHubRepo = (repo: string, owners: ReadonlySet<string> | null) => {
-  if (!owners) return;
+const assertCurrentGitHubRepo = (repo: string) => {
   // GitHub can redirect old names after a rename or transfer. Check the current
   // repository without following aliases before using a repo-scoped CLI command.
   const [owner, name] = repo.split("/");
@@ -407,18 +407,24 @@ const isSummaryAllowed = (entry: GitHubPullRequestSummary, owners: ReadonlySet<s
     urlRepo?.toLowerCase() === entry.repo.toLowerCase();
 };
 
-const loadSearchResults = (args: string[], owners: ReadonlySet<string> | null): GitHubPullRequestSummary[] => {
-  const ownerArgs = owners ? [...owners].flatMap((owner) => ["--owner", owner]) : [];
-  const payload = runJsonCommand<unknown[]>("gh", [...args, ...ownerArgs], "gh search prs");
-  return payload.map((entry) => normalizeSummary(entry)).filter((entry) => isSummaryAllowed(entry, owners));
+const isSummaryInProject = (entry: GitHubPullRequestSummary, project: string) => {
+  const source = githubPullRequestSource(project, entry.number);
+  return source !== null && normalizeGitHubProject(entry.repo) === project &&
+    entry.url.toLowerCase() === source;
 };
 
-const loadRepoPullRequests = (repo: string, owners: ReadonlySet<string> | null): GitHubPullRequestSummary[] | null => {
-  try {
-    assertCurrentGitHubRepo(repo, owners);
-  } catch {
-    return null;
-  }
+const loadSearchResults = (
+  args: string[],
+  owners: ReadonlySet<string> | null,
+  project: string | null,
+): GitHubPullRequestSummary[] => {
+  const scope = project ? ["--repo", project] : [...(owners ?? [])].flatMap((owner) => ["--owner", owner]);
+  const payload = runJsonCommand<unknown[]>("gh", [...args, ...scope], "gh search prs");
+  return payload.map((entry) => normalizeSummary(entry)).filter((entry) =>
+    isSummaryAllowed(entry, owners) && (!project || isSummaryInProject(entry, project)));
+};
+
+const loadRepoPullRequests = (repo: string, owners: ReadonlySet<string> | null): GitHubPullRequestSummary[] => {
   const payload = runJsonCommand<unknown[]>(
     "gh",
     [
@@ -472,7 +478,7 @@ const loadPullRequestFiles = (repo: string, number: number): GitHubFileEntry[] =
 };
 
 const loadPullRequestDetail = (repo: string, number: number, owners: ReadonlySet<string> | null): GitHubPullRequestDetail => {
-  assertCurrentGitHubRepo(repo, owners);
+  if (owners) assertCurrentGitHubRepo(repo);
   const payload = runJsonCommand<Record<string, unknown>>(
     "gh",
     [
@@ -508,10 +514,13 @@ const loadPullRequestDetail = (repo: string, number: number, owners: ReadonlySet
   };
 };
 
-export const loadGitHubDashboard = (): GitHubDashboardResponse => {
+export const loadGitHubDashboard = (requestedProject: string | null = null): GitHubDashboardResponse => {
   const owners = readGitHubOwnerAllowlist();
+  const project = requestedProject === null ? null : normalizeGitHubProject(requestedProject);
+  if (requestedProject !== null && !project) throw new Error("Enter a GitHub repository as owner/repo.");
+  if (project) assertGitHubRepoAllowed(project, owners);
   const auth = getGitHubAuthState();
-  const currentRepoSlug = resolveAllowedCurrentRepoSlug(owners);
+  let currentRepoSlug = project ?? resolveAllowedCurrentRepoSlug(owners);
   if (auth.authState !== "ready") {
     return {
       ready: false,
@@ -525,13 +534,24 @@ export const loadGitHubDashboard = (): GitHubDashboardResponse => {
     };
   }
 
-  const currentRepoPullRequests = currentRepoSlug ? loadRepoPullRequests(currentRepoSlug, owners) : null;
+  if (project) {
+    assertCurrentGitHubRepo(project);
+  } else if (currentRepoSlug && owners) {
+    try {
+      assertCurrentGitHubRepo(currentRepoSlug);
+    } catch {
+      currentRepoSlug = null;
+    }
+  }
+  const currentRepoPullRequests = currentRepoSlug ? loadRepoPullRequests(currentRepoSlug, owners) : [];
   return {
     ready: true,
     authState: auth.authState,
     viewerLogin: auth.viewerLogin,
-    currentRepoSlug: currentRepoPullRequests === null ? null : currentRepoSlug,
-    currentRepoPullRequests: currentRepoPullRequests ?? [],
+    currentRepoSlug,
+    currentRepoPullRequests: project
+      ? currentRepoPullRequests.filter((entry) => isSummaryInProject(entry, project))
+      : currentRepoPullRequests,
     reviewRequests: loadSearchResults([
       "search",
       "prs",
@@ -543,7 +563,7 @@ export const loadGitHubDashboard = (): GitHubDashboardResponse => {
       "25",
       "--json",
       "number,title,url,author,repository,updatedAt,isDraft,labels",
-    ], owners),
+    ], owners, project),
     authoredPullRequests: loadSearchResults([
       "search",
       "prs",
@@ -555,7 +575,7 @@ export const loadGitHubDashboard = (): GitHubDashboardResponse => {
       "25",
       "--json",
       "number,title,url,author,repository,updatedAt,isDraft,labels",
-    ], owners),
+    ], owners, project),
     message: null,
   };
 };
@@ -600,7 +620,7 @@ export const submitGitHubPullRequestReview = (params: {
   if (auth.authState !== "ready") {
     throw new Error(auth.message ?? "GitHub CLI is not ready.");
   }
-  assertCurrentGitHubRepo(params.repo, owners);
+  if (owners) assertCurrentGitHubRepo(params.repo);
 
   const args = ["pr", "review", String(params.number), "--repo", params.repo];
   if (params.action === "APPROVE") {
@@ -687,7 +707,7 @@ export const submitGitHubInlineComment = (params: {
     throw new Error("Comment body is required.");
   }
 
-  assertCurrentGitHubRepo(params.repo, owners);
+  if (owners) assertCurrentGitHubRepo(params.repo);
   const commitId = params.commitId?.trim() || resolvePullRequestHeadOid(params.repo, params.number);
   const result = runCommand(
     "gh",

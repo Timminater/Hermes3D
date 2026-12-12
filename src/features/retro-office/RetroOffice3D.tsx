@@ -2599,6 +2599,8 @@ export function RetroOffice3D({
   monitorAgentId = null,
   monitorByAgentId = EMPTY_MONITOR_MAP,
   githubSkill = null,
+  activeProject = null,
+  projectReady = true,
   taskManagerEnabled = false,
   soundhermesEnabled = false,
   officeTitle = DEFAULT_OFFICE_TITLE,
@@ -2714,6 +2716,8 @@ export function RetroOffice3D({
   monitorAgentId?: string | null;
   monitorByAgentId?: OfficeDeskMonitorMap;
   githubSkill?: SkillStatusEntry | null;
+  activeProject?: string | null;
+  projectReady?: boolean;
   taskManagerEnabled?: boolean;
   soundhermesEnabled?: boolean;
   officeTitle?: string;
@@ -7228,6 +7232,7 @@ export function RetroOffice3D({
       {kanbanImmersive ? (
         <KanbanImmersiveScreen
           agents={taskBoardAgents}
+          project={activeProject}
           cardsByStatus={taskBoardCardsByStatus}
           selectedCard={taskBoardSelectedCard}
           activeRuns={taskBoardActiveRuns}
@@ -7259,6 +7264,8 @@ export function RetroOffice3D({
           <div className="absolute inset-[5.8vh_5.6vw_7.8vh_5.6vw] rounded-[26px] border border-cyan-300/12 bg-[#050d1d] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[6vh_5.8vw_8vh_5.8vw] overflow-hidden rounded-[24px] bg-[#040a15]">
             <GithubImmersiveScreen
+              project={activeProject}
+              projectReady={projectReady}
               agentName={
                 githubReviewAgentId
                   ? (agents.find((agent) => agent.id === githubReviewAgentId)

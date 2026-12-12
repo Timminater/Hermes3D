@@ -162,11 +162,13 @@ function CardChip({
 }
 
 export function TaskBoardView({
+  id,
   title,
   subtitle,
   agents,
   cardsByStatus,
   selectedCard,
+  project,
   loadNativeTaskDetail,
   activeRuns,
   cronJobs,
@@ -181,8 +183,10 @@ export function TaskBoardView({
   onDeleteCard,
   onRefreshCronJobs,
 }: {
+  id?: string;
   title: string;
   subtitle: string;
+  project?: string | null;
   agents: AgentState[];
   cardsByStatus: Record<TaskBoardStatus, TaskBoardCard[]>;
   selectedCard: TaskBoardCard | null;
@@ -224,7 +228,7 @@ export function TaskBoardView({
   );
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-transparent text-white">
+    <section id={id} className="flex h-full min-h-0 flex-col bg-transparent text-white">
       <div className="border-b border-emerald-500/10 bg-[#070b09]/25 px-4 py-3 backdrop-blur-[1px]">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -262,6 +266,7 @@ export function TaskBoardView({
             </button>
           </div>
         </div>
+        {project ? <p className="mt-2 break-all text-xs text-sky-200">Studio project · {project}</p> : null}
         {cronError ? (
           <div className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-100">
             {cronError}
@@ -705,6 +710,7 @@ export function TaskBoardView({
 
               <div className="space-y-2 rounded border border-white/8 bg-white/[0.03] px-3 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-white/38">
                 <div>Source: {selectedCard.source.replaceAll("_", " ")}.</div>
+                {!selectedIsNative && selectedCard.project ? <div className="break-all">Project · {selectedCard.project}</div> : null}
                 {selectedCard.subagentCount > 0 ? (
                   <div>Subagents spawned: {selectedCard.subagentCount}.</div>
                 ) : null}
