@@ -2768,6 +2768,7 @@ function RetroOfficeScene({
   onAgentDelete,
   onDeskAssignmentChange,
   onDeskAssignmentsReset,
+  onStandardDeskInventoryChange,
   onGithubReviewDismiss,
   onPhoneCallComplete,
   onPhoneCallSpeak,
@@ -2893,6 +2894,7 @@ function RetroOfficeScene({
   onAgentDelete?: (agentId: string) => void;
   onDeskAssignmentChange?: (deskUid: string, agentId: string | null) => void;
   onDeskAssignmentsReset?: (deskUids: string[]) => void;
+  onStandardDeskInventoryChange?: (desks: readonly FurnitureItem[] | null) => void;
   onGithubReviewDismiss?: () => void;
   onPhoneCallComplete?: (agentId: string) => void;
   onPhoneCallSpeak?: (payload: {
@@ -3961,6 +3963,13 @@ function RetroOfficeScene({
   const [layoutSaving, setLayoutSaving] = useState(false);
   const layoutSaveErrorRef = useRef<string | null>(null);
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!onStandardDeskInventoryChange) return;
+    const ready = !courtyard && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
+      lastFurnitureSavedRef.current === furniture;
+    onStandardDeskInventoryChange(ready ? deskItems : null);
+    return () => onStandardDeskInventoryChange(null);
+  }, [courtyard, deskItems, editMode, furniture, layoutSaveError, layoutSaving, onStandardDeskInventoryChange, readOnly, sharedFurnitureHydrated]);
   const reportLayoutSaveError = useCallback((error: string | null) => {
     layoutSaveErrorRef.current = error;
     setLayoutSaveError(error);

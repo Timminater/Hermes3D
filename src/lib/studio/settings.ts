@@ -1,4 +1,9 @@
 import {
+  EMPTY_ORGANIZATION,
+  parseOfficeOrganization,
+  type OfficeOrganization,
+} from "@/features/office/organization/organizationState";
+import {
   DEFAULT_VOICE_PROVIDER,
   isVoiceReplyProvider,
   normalizeVoiceSpeed,
@@ -264,6 +269,7 @@ export type StudioSettings = {
   office: Record<string, StudioOfficePreference>;
   standup?: Record<string, StudioStandupPreference>;
   taskBoard?: Record<string, StudioTaskBoardPreference>;
+  organizations?: Record<string, OfficeOrganization>;
 };
 
 export type StudioSettingsPublic = Omit<StudioSettings, "gateway" | "office" | "standup"> & {
@@ -285,6 +291,8 @@ export type StudioSettingsPatch = {
   office?: Record<string, StudioOfficePreferencePatch | null>;
   standup?: Record<string, StudioStandupPreferencePatch | null>;
   taskBoard?: Record<string, StudioTaskBoardPreferencePatch | null>;
+  organizations?: Record<string, { expectedRevision: number; next: OfficeOrganization }>;
+  deskAllocations?: Record<string, { organizationRevision: number; assignments: Record<string, string> }>;
 };
 
 const SETTINGS_VERSION = 1 as const;
@@ -1290,6 +1298,7 @@ export const defaultStudioSettings = (): StudioSettings => ({
   office: {},
   standup: {},
   taskBoard: {},
+  organizations: {},
 });
 
 const gatewayUrlForBrowser = (value: string): string => {
@@ -1390,6 +1399,14 @@ export const normalizeStudioSettings = (raw: unknown): StudioSettings => {
   const office = normalizeOffice(raw.office);
   const standup = normalizeStandup(raw.standup);
   const taskBoard = normalizeTaskBoard(raw.taskBoard);
+  const organizations: Record<string, OfficeOrganization> = Object.create(null);
+  if (isRecord(raw.organizations)) {
+    for (const [rawKey, rawOrganization] of Object.entries(raw.organizations)) {
+      const key = normalizeGatewayKey(rawKey);
+      const organization = parseOfficeOrganization(rawOrganization);
+      if (key && organization) organizations[key] = organization;
+    }
+  }
   return {
     version: SETTINGS_VERSION,
     gateway,
@@ -1403,6 +1420,7 @@ export const normalizeStudioSettings = (raw: unknown): StudioSettings => {
     office,
     standup,
     taskBoard,
+    organizations,
   };
 };
 
@@ -1425,6 +1443,7 @@ export const mergeStudioSettings = (
   const nextOffice = { ...current.office };
   const nextStandup = { ...(current.standup ?? {}) };
   const nextTaskBoard = { ...(current.taskBoard ?? {}) };
+  const nextOrganizations: Record<string, OfficeOrganization> = Object.assign(Object.create(null), current.organizations);
   if (patch.officeFloors) {
     for (const floor of OFFICE_FLOORS) {
       const floorPatch = patch.officeFloors[floor.id];
@@ -1502,9 +1521,44 @@ export const mergeStudioSettings = (
           delete existing[deskUid];
           continue;
         }
+        for (const [otherDeskUid, occupant] of Object.entries(existing)) {
+          if (otherDeskUid !== deskUid && occupant === agentId) delete existing[otherDeskUid];
+        }
         existing[deskUid] = agentId;
       }
       nextDeskAssignments[gatewayKey] = existing;
+    }
+  }
+  if (isRecord(patch.organizations)) {
+    for (const [rawKey, rawUpdate] of Object.entries(patch.organizations)) {
+      const key = normalizeGatewayKey(rawKey);
+      if (!key || !isRecord(rawUpdate)) continue;
+      const revision = nextOrganizations[key]?.revision ?? 0;
+      const organization = parseOfficeOrganization(rawUpdate.next);
+      if (organization && rawUpdate.expectedRevision === revision && organization.revision === revision) {
+        nextOrganizations[key] = { ...organization, revision: revision + 1 };
+      }
+    }
+  }
+  if (isRecord(patch.deskAllocations)) {
+    for (const [rawKey, rawUpdate] of Object.entries(patch.deskAllocations)) {
+      const key = normalizeGatewayKey(rawKey);
+      if (!key || !isRecord(rawUpdate) || !isRecord(rawUpdate.assignments) ||
+        rawUpdate.organizationRevision !== (nextOrganizations[key]?.revision ?? 0)) continue;
+      const existing = nextDeskAssignments[key] ?? {};
+      const assignedAgents = new Set(Object.values(existing));
+      const proposed = new Map<string, string>();
+      const rows = Object.entries(rawUpdate.assignments);
+      if (rows.length === 0 || rows.length > 500) continue;
+      for (const [rawDeskUid, rawAgentId] of rows) {
+        const deskUid = coerceString(rawDeskUid);
+        const agentId = coerceString(rawAgentId);
+        if (!deskUid || deskUid.length > 128 || !agentId || agentId.length > 160 || proposed.has(deskUid) ||
+          Object.hasOwn(existing, deskUid) || assignedAgents.has(agentId)) break;
+        proposed.set(deskUid, agentId);
+        assignedAgents.add(agentId);
+      }
+      if (proposed.size === rows.length) nextDeskAssignments[key] = { ...existing, ...Object.fromEntries(proposed) };
     }
   }
   if (patch.analytics) {
@@ -1649,6 +1703,7 @@ export const mergeStudioSettings = (
     office: nextOffice,
     standup: nextStandup,
     taskBoard: nextTaskBoard,
+    organizations: nextOrganizations,
   };
 };
 
@@ -1689,6 +1744,15 @@ export const resolveAgentAvatarProfile = (
   const agentKey = coerceString(agentId);
   if (!agentKey) return null;
   return settings.avatars[gatewayKey]?.[agentKey] ?? null;
+};
+
+export const resolveOfficeOrganization = (
+  settings: StudioSettings | StudioSettingsPublic,
+  gatewayUrl: string,
+): OfficeOrganization => {
+  const key = normalizeGatewayKey(gatewayUrl);
+  return key && settings.organizations && Object.hasOwn(settings.organizations, key)
+    ? settings.organizations[key] : EMPTY_ORGANIZATION;
 };
 
 export const resolveDeskAssignments = (

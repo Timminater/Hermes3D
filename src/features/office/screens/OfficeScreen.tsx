@@ -37,6 +37,7 @@ import {
   type StudioSettingsLoadOptions,
 } from "@/lib/studio/coordinator";
 import {
+  normalizeGatewayKey,
   resolveDeskAssignments,
   resolveOfficePreferencePublic,
 } from "@/lib/studio/settings";
@@ -144,6 +145,10 @@ import {
   type HQSidebarTab,
 } from "@/features/office/components/HQSidebar";
 import { TeamRunPanel } from "@/features/office/components/TeamRunPanel";
+import { OrganizationPanel } from "@/features/office/organization/OrganizationPanel";
+import { getDepartmentAgentIds } from "@/features/office/organization/organizationState";
+import { useOfficeOrganization } from "@/features/office/organization/useOfficeOrganization";
+import type { DeskPlacement, OfficeDesk } from "@/features/office/organization/deskAllocation";
 import { CompanyBuilderModal } from "@/features/company-builder/components/CompanyBuilderModal";
 import {
   buildGenerateCompanyPlanPrompt,
@@ -893,6 +898,14 @@ export function OfficeScreen({
   const runtimeSupportsSkills = supportsCapability("skills");
   const runtimeSupportsApprovals = supportsCapability("approvals");
   const { hiddenProfileIds, setProfileVisible } = useOfficeProfileVisibility(gatewayUrl);
+  const officeOrganization = useOfficeOrganization(gatewayUrl, status === "connected", settingsCoordinator);
+  const [teamDepartment, setTeamDepartment] = useState<{ key: string; id: string } | null>(null);
+  const [standardDeskInventory, setStandardDeskInventory] = useState<readonly OfficeDesk[] | null>(null);
+  const departmentId = teamDepartment && teamDepartment.key === officeOrganization.key &&
+    officeOrganization.organization.departments.some(({ id }) => id === teamDepartment.id) ? teamDepartment.id : "";
+  const departmentTeamIds = useMemo(() => departmentId
+    ? getDepartmentAgentIds(officeOrganization.organization, departmentId) : undefined,
+    [departmentId, officeOrganization.organization]);
   const runtimeSupportsCron = supportsCapability("cron");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsRunLifecycle = supportsCapability("runtime-agent-events");
@@ -1023,6 +1036,9 @@ export function OfficeScreen({
   const [deskAssignmentByDeskUid, setDeskAssignmentByDeskUid] = useState<
     Record<string, string>
   >({});
+  const [deskAssignmentsLoadedKey, setDeskAssignmentsLoadedKey] = useState<string | null>(null);
+  const activeOrganizationKey = useRef<string | null>(null);
+  useEffect(() => { activeOrganizationKey.current = officeOrganization.key; }, [officeOrganization.key]);
   // The office has a single floor — Hermes.
   const activeFloorId = DEFAULT_ACTIVE_FLOOR_ID;
   const [gatewayModelCatalog, setGatewayModelCatalog] = useState<{
@@ -1115,6 +1131,35 @@ export function OfficeScreen({
   }, [saveWorkspacePreferences]);
   const [forceShowOnboarding, setForceShowOnboarding] = useState(false);
   const activeFloor = getOfficeFloor();
+  const visibleLocalDeskAgentIds = useMemo(() => new Set(state.agents.flatMap((agent) =>
+    hiddenProfileIds.has(agent.agentId) ? [] : [agent.agentId])), [hiddenProfileIds, state.agents]);
+  const availableDeskInventory = officeRenderMode === "3d" && deskAssignmentsLoadedKey === officeOrganization.key
+    ? standardDeskInventory : null;
+  const saveDeskAllocation = useCallback(async (placements: DeskPlacement[], organizationRevision: number) => {
+    const key = officeOrganization.key;
+    if (!key || !availableDeskInventory || organizationRevision !== officeOrganization.organization.revision ||
+      placements.some(({ deskUid, agentId }) => !visibleLocalDeskAgentIds.has(agentId) ||
+        !availableDeskInventory.some((desk) => desk._uid === deskUid))) {
+      throw new Error("The office changed. Preview the assignments again.");
+    }
+    const assignments = Object.fromEntries(placements.map(({ deskUid, agentId }) => [deskUid, agentId]));
+    await settingsCoordinator.applyPatchNow({ deskAllocations: { [key]: { organizationRevision, assignments } } });
+    const settings = await settingsCoordinator.loadSettings();
+    if (!settings) throw new Error("Studio could not confirm the desk assignments.");
+    const saved = resolveDeskAssignments(settings, key);
+    const confirmed = Object.entries(assignments).every(([deskUid, agentId]) => saved[deskUid] === agentId);
+    if (activeOrganizationKey.current !== key) return;
+    setDeskAssignmentByDeskUid((previous) => {
+      if (previous === deskAssignmentByDeskUid) return saved;
+      if (!confirmed) return previous;
+      const occupied = new Set(Object.values(previous));
+      const additions = Object.entries(assignments).filter(([deskUid, agentId]) =>
+        !Object.hasOwn(previous, deskUid) && !occupied.has(agentId));
+      return { ...previous, ...Object.fromEntries(additions) };
+    });
+    if (!confirmed) throw new Error("The organization or an assignment changed. Preview the desks again.");
+  }, [availableDeskInventory, deskAssignmentByDeskUid, officeOrganization.key, officeOrganization.organization.revision,
+    settingsCoordinator, visibleLocalDeskAgentIds]);
 
   useEffect(() => {
     initJukeboxStore();
@@ -1408,21 +1453,22 @@ export function OfficeScreen({
 
   useEffect(() => {
     let cancelled = false;
-    const key = gatewayUrl.trim();
+    const key = normalizeGatewayKey(gatewayUrl);
     if (!key) {
       setDeskAssignmentByDeskUid({});
+      setDeskAssignmentsLoadedKey(null);
       return;
     }
     void (async () => {
       try {
         const settings = await loadStudioSettings();
         if (cancelled) return;
-        setDeskAssignmentByDeskUid(
-          settings ? resolveDeskAssignments(settings, key) : {},
-        );
+        setDeskAssignmentByDeskUid(settings ? resolveDeskAssignments(settings, key) : {});
+        setDeskAssignmentsLoadedKey(settings ? key : null);
       } catch {
         if (cancelled) return;
         setDeskAssignmentByDeskUid({});
+        setDeskAssignmentsLoadedKey(null);
       }
     })();
     return () => {
@@ -4757,6 +4803,7 @@ export function OfficeScreen({
           onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
           onDeskAssignmentChange={handleDeskAssignmentChange}
           onDeskAssignmentsReset={handleDeskAssignmentsReset}
+          onStandardDeskInventoryChange={setStandardDeskInventory}
           onGithubReviewDismiss={() => {
             handleGithubReviewDismiss();
           }}
@@ -4991,9 +5038,48 @@ export function OfficeScreen({
                 />
               ),
             },
+            organization: {
+              label: "Organization",
+              content: officeOrganization.key && !officeOrganization.loading && !officeOrganization.error ? (
+                <OrganizationPanel
+                  key={officeOrganization.key}
+                  organization={officeOrganization.organization}
+                  agents={state.agents}
+                  deskAgentIds={visibleLocalDeskAgentIds}
+                  desks={availableDeskInventory}
+                  deskAssignments={deskAssignmentByDeskUid}
+                  onSaveOrganization={officeOrganization.save}
+                  onSaveDeskAssignments={saveDeskAllocation}
+                />
+              ) : (
+                <div className="space-y-2 p-4 text-sm text-slate-300">
+                  <p>{officeOrganization.error ?? (officeOrganization.loading ? "Loading organization…" : "Connect to a gateway to view its organization.")}</p>
+                  {officeOrganization.error && <button type="button" className="ui-btn-secondary px-2 py-1"
+                    onClick={officeOrganization.reload}>Retry</button>}
+                </div>
+              ),
+            },
             team: {
               label: "Team runs",
-              content: <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={state.agents} />,
+              content: (
+                <>
+                  {officeOrganization.key && officeOrganization.organization.departments.length > 0 && (
+                    <label className="grid gap-1 px-3 pt-3 text-xs text-slate-300">
+                      Department for team runs
+                      <select className="rounded border border-white/15 bg-[#0b1119] px-2 py-1.5 text-sm text-slate-100"
+                        value={departmentId} onChange={(event) => {
+                          const key = officeOrganization.key;
+                          if (key) setTeamDepartment({ key, id: event.target.value });
+                        }}>
+                        <option value="">All departments</option>
+                        {officeOrganization.organization.departments.map((department) =>
+                          <option key={department.id} value={department.id}>{department.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={state.agents} eligibleAgentIds={departmentTeamIds} />
+                </>
+              ),
             },
             projects: {
               label: "Projects",

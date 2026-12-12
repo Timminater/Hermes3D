@@ -1,0 +1,11 @@
+# Organization and desk allocation
+
+Open Headquarters, then Organization, while connected to a gateway. Edit the organization to add or rename departments. Assign profiles to departments, enter their roles, and choose whom they report to. Choose a lead from the profiles in each department. Choose **Save organization** to apply the draft. The chart nests direct reports beneath their managers, and the Team runs panel can filter the specialist picker by a saved department.
+
+The chart is Studio metadata stored in the existing settings file per normalized gateway URL. It has a revision so simultaneous edits cannot silently replace a saved version. Direct and indirect reporting cycles are rejected. Moving a lead out of a department clears that lead assignment. Removing a department clears its memberships and keeps the remaining roles and reporting lines. Gateway permissions and native Hermes profiles are managed through their own controls.
+
+In the Standard 3D office, choose **Preview desk assignments** and review the proposed agent and desk pairs before choosing **Confirm and save desks**. The planner fills free desks for visible local profiles. Existing assignments are reserved. Each department starts with its lead or an existing team seat as an anchor. The planner groups other members nearby and uses the nearest seat to a matching role when available. It lists profiles that could not be seated. A concurrent change to an assignment or the organization can invalidate a proposal, in which case Studio saves none of its placements. The resulting assignments use the existing Studio desk settings and can be changed through the normal desk controls.
+
+Allocation uses the loaded, saved Standard 3D furniture and is unavailable while editing that layout or viewing Courtyard or 2D. Courtyard has its own browser-local desk settings. Studio never sends chart edits or placement preferences to the Hermes agent backend.
+
+Concept sources include the hierarchy and builder desk changes in the Sprout fork and the organization and desk zoning changes in upstream PR #35. Studio uses its existing settings store and the active Standard desk inventory. [Sprout commit](https://github.com/sprout-main/Hermes3D/commit/4019204e724c178e25521add6bfb659dde789321) · [Upstream PR #35](https://github.com/NousResearch/Hermes3D/pull/35)
