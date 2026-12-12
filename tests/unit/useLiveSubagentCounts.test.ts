@@ -1,15 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { useLiveSubagentCounts } from "@/features/office/hooks/useLiveSubagentCounts";
-import type { EventFrame, GatewayStatus } from "@/lib/gateway/GatewayClient";
+import type { EventFrame, GatewayGapInfo, GatewayStatus } from "@/lib/gateway/GatewayClient";
 
 it("scopes live counts by session and clears them when the event stream is lost", () => {
   const events = new Set<(value: EventFrame) => void>();
-  const gaps = new Set<() => void>();
+  const gaps = new Set<(info: GatewayGapInfo) => void>();
   const statuses = new Set<(value: GatewayStatus) => void>();
   const client = {
     onEvent: (fn: (value: EventFrame) => void) => { events.add(fn); return () => { events.delete(fn); }; },
-    onGap: (fn: () => void) => { gaps.add(fn); return () => { gaps.delete(fn); }; },
+    onGap: (fn: (info: GatewayGapInfo) => void) => { gaps.add(fn); return () => { gaps.delete(fn); }; },
     onStatus: (fn: (value: GatewayStatus) => void) => {
       statuses.add(fn);
       fn("connected");
@@ -29,7 +29,7 @@ it("scopes live counts by session and clears them when the event stream is lost"
   expect(result.current).toBe(before);
   act(() => send(first, 0));
   expect([...result.current.entries()]).toEqual([[second, 2]]);
-  act(() => gaps.forEach((fn) => fn()));
+  act(() => gaps.forEach((fn) => fn({ expected: 4, received: 7 })));
   expect(result.current.size).toBe(0);
   act(() => send(second, 1));
   act(() => statuses.forEach((fn) => fn("disconnected")));
