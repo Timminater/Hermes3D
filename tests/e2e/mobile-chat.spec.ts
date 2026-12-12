@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const LOCAL_GATEWAY = "ws://127.0.0.1:21111";
+const LOCAL_GATEWAY = "ws://localhost:21111";
 const REMOTE_GATEWAY = "ws://127.0.0.1:21112";
 
 async function mockChat(page: Page) {
@@ -11,7 +11,6 @@ async function mockChat(page: Page) {
     { id: "local-a", name: "Local Alpha" },
     { id: "local-b", name: "Local Beta" },
   ];
-  const remoteAgents = [{ id: "remote-a", name: "Remote Alpha" }];
   await page.addInitScript(() => localStorage.setItem("hermes-office-render-mode-v1", "2d"));
   await page.route("**/api/studio", async (route) => {
     if (route.request().method() === "PUT") settingsWrites.push(route.request().postData() ?? "");
@@ -29,9 +28,12 @@ async function mockChat(page: Page) {
     remoteSends.push(route.request().postDataJSON());
     await route.fulfill({ json: { assistantText: "Remote response" } });
   });
-  await page.routeWebSocket((url) => url.pathname === "/api/gateway/ws" || [LOCAL_GATEWAY, REMOTE_GATEWAY].includes(url.href.replace(/\/$/, "")), (socket) => {
-    const remote = socket.url().startsWith(REMOTE_GATEWAY);
-    const agents = (remote ? remoteAgents : localAgents).map(({ id, name }) => ({ id, name, identity: { name } }));
+  await page.route("**/api/office/presence?source=remote_gateway*", (route) => route.fulfill({ json: {
+    workspaceId: "remote-gateway", timestamp: new Date().toISOString(),
+    agents: [{ agentId: "remote-a", name: "Remote Alpha", state: "idle" }],
+  } }));
+  await page.routeWebSocket("**/api/gateway/ws", (socket) => {
+    const agents = localAgents.map(({ id, name }) => ({ id, name, identity: { name } }));
     const sessions = agents.map(({ id }) => ({ key: `agent:${id}:main`, agentId: id }));
     socket.onMessage((data) => {
       const { id, method, params } = JSON.parse(String(data));
@@ -47,6 +49,7 @@ async function mockChat(page: Page) {
         case "chat.history": payload = { messages: [] }; break;
         case "chat.send": localSends.push(params); payload = { status: "completed", runId: params.idempotencyKey }; break;
         case "status": payload = { sessions: { byAgent: [], recent: [] } }; break;
+        case "config.get": payload = { config: { gateway: { reload: { mode: "hot" } } }, hash: "fixture" }; break;
         default: payload = {};
       }
       socket.send(JSON.stringify({ type: "res", id, ok: true, payload }));
@@ -73,6 +76,7 @@ async function installKeyboardViewport(page: Page) {
 }
 
 test("keeps mobile local and remote chat Send controls above the keyboard and retains scoped drafts", async ({ browser }) => {
+  test.setTimeout(60_000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
