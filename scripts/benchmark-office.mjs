@@ -24,8 +24,13 @@ const gatewayMethods = new Map([
   }],
   ["agents.list", { defaultId: FIXTURE_AGENTS[0].id, mainKey: "main", agents: FIXTURE_AGENTS }],
   ["sessions.list", { sessions: SESSIONS }],
-  ["sessions.preview", { previews: [] }],
+  ["sessions.preview", { ts: 1, previews: [] }],
   ["chat.history", { messages: [] }],
+  ["config.get", { config: { gateway: { reload: { mode: "hot" } } }, hash: "benchmark" }],
+  ["models.list", { models: [] }],
+  ["tasks.list", { tasks: [] }],
+  ["exec.approvals.get", { file: {} }],
+  ["status", { sessions: { recent: [] } }],
 ]);
 
 async function isolateOffice(context, origin) {
@@ -35,8 +40,16 @@ async function isolateOffice(context, origin) {
       settings: {
         version: 1,
         gateway: { url: FIXTURE_GATEWAY, token: "", adapterType: "hermes-agent" },
+        activeFloorId: "hermes",
+        officeFloors: {},
         avatars: {},
         focused: {},
+        deskAssignments: {},
+        analytics: {},
+        voiceReplies: {},
+        office: {},
+        standup: {},
+        taskBoard: {},
       },
     }],
     ["/api/office/preferences", {
@@ -44,22 +57,19 @@ async function isolateOffice(context, origin) {
     }],
     ["/api/office/standup/meeting", { meeting: null }],
     ["/api/office/standup/config", { config: null }],
+    ["/api/task-store", { tasks: [] }],
   ]);
 
-  await context.route("**/*", (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.origin !== origin) return route.abort();
+  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), (route) => {
+    const url = new URL(route.request().url());
     if (fixtures.has(url.pathname)) return route.fulfill({ json: fixtures.get(url.pathname) });
-    if (url.pathname.startsWith("/api/") || request.method() !== "GET") {
-      return route.fulfill({ status: 404, json: { error: "Unavailable in the benchmark fixture." } });
-    }
-    return route.continue();
+    return route.fulfill({ status: 404, json: { error: "Unavailable in the benchmark fixture." } });
   });
   await context.routeWebSocket("**/*", (socket) => {
     const url = new URL(socket.url());
     if (url.host !== new URL(origin).host) return socket.close();
-    if (url.pathname === "/_next/webpack-hmr") return socket.connectToServer();
+    if (url.pathname === "/_next/hmr") return socket.connectToServer();
     if (url.pathname !== "/api/gateway/ws") return socket.close();
     socket.onMessage((data) => {
       const { id, method } = JSON.parse(String(data));
