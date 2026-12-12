@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const VIEWPORT = { width: 1280, height: 720 };
@@ -13,6 +14,12 @@ const SESSIONS = FIXTURE_AGENTS.map(({ id }) => ({
   displayName: "Studio main",
   updatedAt: 1,
 }));
+const FONT_BASE = "https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@v1.0.1/packages/data/";
+const FONT_FIXTURES = new Map([
+  [FONT_BASE + "codepoint-index/plane0/0-ff.json", "0-ff.json"],
+  [FONT_BASE + "font-meta/latin.json", "latin.json"],
+  [FONT_BASE + "font-files/latin/sans-serif.normal.400.woff", "noto-sans-latin.woff"],
+]);
 
 const gatewayMethods = new Map([
   ["connect", {
@@ -60,7 +67,14 @@ async function isolateOffice(context, origin) {
     ["/api/task-store", { tasks: [] }],
   ]);
 
-  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.route((url) => url.origin !== origin, (route) => {
+    const file = FONT_FIXTURES.get(route.request().url());
+    if (!file || route.request().method() !== "GET") return route.abort();
+    return route.fulfill({
+      path: fileURLToPath(new URL(`../tests/fixtures/office-benchmark-fonts/${file}`, import.meta.url)),
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
+  });
   await context.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), (route) => {
     const url = new URL(route.request().url());
     if (fixtures.has(url.pathname)) return route.fulfill({ json: fixtures.get(url.pathname) });
