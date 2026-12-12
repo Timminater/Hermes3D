@@ -18,7 +18,7 @@ const pullRequest = (repo: string) => ({
 const detail = (repo: string) => GET(new Request(`${url}?${new URLSearchParams({ repo, number: "12" })}`));
 const submit = (body: object) => POST(new Request(url, { method: "POST", body: JSON.stringify(body) }));
 
-function fakeGh({ remote = denied, canonical = allowed, githubStatus = 0 } = {}) {
+function fakeGh({ remote = denied, canonical = allowed, canonicalStatus = 0, githubStatus = 0 } = {}) {
   const result = (stdout = "", status = 0, stderr = "") => ({ status, stdout, stderr });
   spawnSync.mockImplementation((command: string, args: string[]) => {
     if (command === "git" && args[0] === "remote") return result(`https://github.com/${remote}.git\n`);
@@ -26,7 +26,7 @@ function fakeGh({ remote = denied, canonical = allowed, githubStatus = 0 } = {})
     const [noun, verb] = args;
     if (noun === "--version") return result("gh version 2.90.0");
     if (noun === "api" && verb === "user") return result("studio-viewer\n");
-    if (noun === "api" && verb === "graphql") return result(canonical);
+    if (noun === "api" && verb === "graphql") return result(canonical, canonicalStatus);
     if (noun === "search") return result(JSON.stringify([
       pullRequest(allowed),
       pullRequest(denied),
@@ -72,6 +72,32 @@ describe("Studio GitHub owner allowlist", () => {
     expect(ghCalls().some((args) => args[0] === "pr" && args[1] === "list")).toBe(false);
   });
 
+  it.each([
+    { canonical: denied, canonicalStatus: 0 },
+    { canonical: "", canonicalStatus: 0 },
+    { canonical: "", canonicalStatus: 1 },
+  ])("keeps scoped queues available when the local origin resolves to $canonical (exit $canonicalStatus)", async (lookup) => {
+    fakeGh({ remote: "Example-Org/old-app", ...lookup });
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(200);
+    const dashboard = await response.json();
+    expect(dashboard).toMatchObject({
+      ready: true,
+      currentRepoSlug: null,
+      currentRepoPullRequests: [],
+      reviewRequests: [{ repo: allowed }],
+      authoredPullRequests: [{ repo: allowed }],
+    });
+    const calls = ghCalls();
+    expect(calls.some(([noun, verb]) => noun === "api" && verb === "graphql")).toBe(true);
+    expect(calls.some(([noun, verb]) => noun === "pr" && verb === "list")).toBe(false);
+    const searches = calls.filter(([noun]) => noun === "search");
+    expect(searches).toHaveLength(2);
+    for (const search of searches) {
+      expect(search.slice(-4)).toEqual(["--owner", "example-org", "--owner", "team2"]);
+    }
+  });
+
   it.each([denied, "example-org", "example-org/../private", "example-org/%2e%2e", "example-org/..", "example-org/app?repo=private"])(
     "refuses detail, review and inline-comment requests for %s before invoking GitHub",
     async (repo) => {
@@ -114,7 +140,12 @@ describe("Studio GitHub owner allowlist", () => {
 
   it("reads and reviews an actual allowed repo case-insensitively with existing permissions", async () => {
     fakeGh({ remote: allowed, githubStatus: 1 });
-    expect((await GET(new Request(url))).ok).toBe(true);
+    const response = await GET(new Request(url));
+    expect(response.ok).toBe(true);
+    expect(await response.json()).toMatchObject({
+      currentRepoSlug: allowed,
+      currentRepoPullRequests: [{ repo: allowed }],
+    });
     expect((await detail(allowed.toUpperCase())).ok).toBe(true);
     expect(ghCalls()).toContainEqual(["pr", "diff", "12", "--repo", allowed.toUpperCase()]);
     expect(ghCalls()).toContainEqual(["api", `repos/${allowed.toUpperCase()}/pulls/12/files`, "--paginate", "--slurp"]);
@@ -128,9 +159,11 @@ describe("Studio GitHub owner allowlist", () => {
     fakeGh({ canonical: denied });
     expect((await detail(allowed)).ok).toBe(false);
     expect((await submit({ repo: allowed, number: 12, action: "APPROVE" })).ok).toBe(false);
+    expect((await submit({ repo: allowed, number: 12, path: "test.txt", line: 1, side: "RIGHT", body: "Check this" })).ok).toBe(false);
     expect(ghCalls().every(([noun]) => noun !== "pr")).toBe(true);
+    expect(ghCalls().some(([noun, endpoint]) => noun === "api" && endpoint.endsWith("/comments"))).toBe(false);
     const lookups = ghCalls().filter(([noun, verb]) => noun === "api" && verb === "graphql");
-    expect(lookups).toHaveLength(2);
+    expect(lookups).toHaveLength(3);
     expect(lookups.every((args) => args.join(" ").includes("followRenames: false"))).toBe(true);
   });
 });

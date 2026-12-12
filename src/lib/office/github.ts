@@ -413,8 +413,12 @@ const loadSearchResults = (args: string[], owners: ReadonlySet<string> | null): 
   return payload.map((entry) => normalizeSummary(entry)).filter((entry) => isSummaryAllowed(entry, owners));
 };
 
-const loadRepoPullRequests = (repo: string, owners: ReadonlySet<string> | null): GitHubPullRequestSummary[] => {
-  assertCurrentGitHubRepo(repo, owners);
+const loadRepoPullRequests = (repo: string, owners: ReadonlySet<string> | null): GitHubPullRequestSummary[] | null => {
+  try {
+    assertCurrentGitHubRepo(repo, owners);
+  } catch {
+    return null;
+  }
   const payload = runJsonCommand<unknown[]>(
     "gh",
     [
@@ -521,12 +525,13 @@ export const loadGitHubDashboard = (): GitHubDashboardResponse => {
     };
   }
 
+  const currentRepoPullRequests = currentRepoSlug ? loadRepoPullRequests(currentRepoSlug, owners) : null;
   return {
     ready: true,
     authState: auth.authState,
     viewerLogin: auth.viewerLogin,
-    currentRepoSlug,
-    currentRepoPullRequests: currentRepoSlug ? loadRepoPullRequests(currentRepoSlug, owners) : [],
+    currentRepoSlug: currentRepoPullRequests === null ? null : currentRepoSlug,
+    currentRepoPullRequests: currentRepoPullRequests ?? [],
     reviewRequests: loadSearchResults([
       "search",
       "prs",
