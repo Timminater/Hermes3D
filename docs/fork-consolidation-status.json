@@ -210,10 +210,14 @@
     },
     {
       "id": "R18",
-      "status": "optional-backlog",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Ship theme, avatars and task details separately. Verify disposal of cloned materials, default appearance and task identity before enabling any option."
+      "status": "implemented",
+      "validation": "partial",
+      "implementationCommits": [
+        "4b6dfc665a409c6b4295a4e284a0a317dea76ff5",
+        "82a1a746c0471fcd407692f2e73f7a60872b7a24",
+        "80e6e4a523879dc374724a9e9faa26bc9bc1961b"
+      ],
+      "remaining": "Full browser switch and recovery check pending."
     },
     {
       "id": "R19",
@@ -224,10 +228,12 @@
     },
     {
       "id": "R20",
-      "status": "optional-backlog",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Apply owner filtering before listing, reading or acting on a project. Verify denied owners cannot trigger reviews and permitted owners still require upstream permission."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "585aec859c880488d248f1a052c141b3ab99f4a8"
+      ],
+      "remaining": "Live review and comment submission were intentionally exercised with a fake CLI."
     },
     {
       "id": "R21",

@@ -1,6 +1,6 @@
 # Hermes3D fork consolidation
 
-The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [package register](fork-consolidation-status.json) tracks implementation and validation independently. See the [validation record](fork-consolidation-validation.md) for observed results. The seven optional packages are R18, R19, R20, R22, R29, R31 and R32.
+The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [package register](fork-consolidation-status.json) tracks implementation and validation independently. See the [validation record](fork-consolidation-validation.md) for observed results. R18 and R20 are available as optional features. R19, R22, R29, R31 and R32 remain in the backlog.
 
 ## Runtime ownership
 
@@ -189,7 +189,11 @@ Use the corrected test configuration and include TSX tests. CI provides the buil
 
 ### R18 — Thema, avatars en taakdetails als losse opties
 
-Keep theme, avatars and task details independently optional. Consider material cloning and disposal from `01976459`. Verify that repeated switches release resources, the default appearance remains usable and task details preserve exact IDs. The full Mongo and layout patch stays outside the module.
+Three settings are independent. In **Studio settings → 3D office theme**, choose **Forest lodge** for timber framing, pine trees and warmer lighting. The preference is local to the browser. **Classic** restores the original scene. Both use the same floor plan, walkable areas and furniture data. The alternate house layout and spa room changes in the sources require different routes and remain outside the visual theme.
+
+In the avatar editor, select a preset or the **Orbital robot**. Classic profiles still work in 2D and provide a loading fallback. The editor and 3D office share the same per-agent model preference. Each visible instance owns its cloned materials and releases them on removal. The model loader retains the shared geometry and textures. [Original model and generator](../public/office-assets/models/avatars/README.md)
+
+Open an existing native Kanban card and select **Show native activity**. The client requests a bounded history for that board and task ID, including available comments, run identifiers, events and outcomes. **Reload activity** explicitly refreshes it. Unsupported backends keep their existing card editor. The detail control performs reads only and keeps draft text independent of activity responses.
 
 - Dellanio [47729da014](https://github.com/dellanio/Hermes3D/commit/47729da01463f0855909b9d412d05d51bfdfe611)
 - Marius Wladkowski [c59045b46c](https://github.com/mariulab/Hermes3D/commit/c59045b46cb71990f8390df4fb14eca01d63b568)
@@ -215,7 +219,7 @@ Treat autonomous execution, Claude and Devin as separate opt-in adapters. Each n
 
 ### R20 — GitHubprojecten gericht filteren
 
-Apply owner filtering before listing, reading or acting on GitHub projects. The acceptance test must reject reads and reviews for a denied owner and require upstream permission for an allowed owner.
+Set `STUDIO_GITHUB_OWNERS=example-org,example-user` on the Studio server and restart it. Omit the variable to use the normal GitHub CLI scope. A blank entry or malformed list blocks GitHub operations until corrected. Names match exactly, ignoring case. Search queries, stand-up activity, pull request details, inline comments and reviews are filtered before use. A repository lookup with automatic rename following disabled checks that the current name still belongs to the configured owner. Existing GitHub permissions apply. The owner filter is independent of task board selection.
 
 - wahyusurya [fbe60f4d6f](https://github.com/wahyusurya/Hermes3D/commit/fbe60f4d6ffdffb99cc3db516abcfcae50a8398f)
 - wahyusurya [eabea7ba33](https://github.com/wahyusurya/Hermes3D/commit/eabea7ba330e43b546f3c020af2c234b1b336b60)
