@@ -4598,7 +4598,7 @@ export function OfficeScreen({
   const canCreateAgent = status === "connected" &&
     (advertisedMethods?.includes("agents.create") ?? false);
   const canDeleteAgent = status === "connected" &&
-    (advertisedMethods?.includes("agents.delete") ?? false);
+    !hr.enabled && (advertisedMethods?.includes("agents.delete") ?? false);
   const canInstallSkills = status === "connected" && runtimeSupportsSkills;
   const sceneAgents = useMemo(() => status === "connected" ? allVisibleAgents :
     allVisibleAgents.map((agent) => isRemoteOfficeAgentId(agent.id) || agent.status === "idle"
@@ -5956,9 +5956,7 @@ export function OfficeScreen({
               return false;
             }
           }}
-          onDelete={async (agentId) => {
-            await handleDeleteAgent(agentId);
-          }}
+          onDelete={canDeleteAgent ? handleDeleteAgent : undefined}
           onNavigateAgent={(agentId, section) => {
             openAgentEditor(agentId, section);
           }}

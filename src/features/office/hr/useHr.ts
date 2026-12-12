@@ -70,7 +70,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
     [hello, scope]);
 
   const refresh = useCallback(async () => {
-    if (!scope || !isCurrent() || scope.busy) return;
+    if (!scope || !isCurrent()) return;
     if (scope.poll) return scope.poll;
     const generation = scope.generation;
     const poll = (async () => {
@@ -91,7 +91,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
     try {
       await poll;
     } finally {
-      scope.poll = null;
+      if (scope.poll === poll) scope.poll = null;
     }
   }, [client, isCurrent, scope]);
 
@@ -117,6 +117,7 @@ export function useHr({ client, status, gatewayUrl }: UseHrParams): HrController
     setSubmission(pending);
     scope.busy = true;
     scope.generation++;
+    scope.poll = null;
     setBusyScope(scope);
     const settle = () => {
       if (outstanding.current === pending) {

@@ -23,10 +23,17 @@ function BudgetPreview({ snapshot, department, project, cost }: { snapshot: HrSn
   const { limits, projectLimits, departmentStaff, departmentCredits, projectCredits } = staffingUsage(snapshot, department, project);
   const shortage = !limits || !projectLimits || departmentStaff.length >= limits.maxStaff
     || cost > limits.budget - departmentCredits || cost > projectLimits.budget - projectCredits;
-  if (!department.trim() || !project.trim() || !shortage) return null;
-  return <p className="rounded-lg border border-amber-300/25 bg-amber-300/5 p-2 text-xs leading-relaxed text-amber-100">
-    Current limits may block a new hire. HR can reuse available staff. A vacancy needs an open department position and enough credits in both budgets.
-  </p>;
+  if (!department.trim() || !project.trim()) return null;
+  return <div className="grid gap-1.5">
+    {(limits || projectLimits) && <p className={hrMuted}>
+      {limits && <>Department {departmentCredits}/{limits.budget} credits · {departmentStaff.length}/{limits.maxStaff} staff</>}
+      {limits && projectLimits && <span className="px-1" aria-hidden="true"> / </span>}
+      {projectLimits && <>Project {projectCredits}/{projectLimits.budget} credits</>}
+    </p>}
+    {shortage && <p className="rounded-lg border border-amber-300/25 bg-amber-300/5 p-2 text-xs leading-relaxed text-amber-100">
+      Current limits may block a new hire. HR can reuse available staff. A vacancy needs an open department position and enough credits in both budgets.
+    </p>}
+  </div>;
 }
 
 function NewRequest({ snapshot, organization, confirm, busy }: {

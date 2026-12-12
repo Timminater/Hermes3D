@@ -133,7 +133,7 @@ function ConfirmDialog({ confirmation, revision, uncertain, busy, error, close, 
       {check && <label className="grid gap-2 text-xs text-slate-200">Type the profile ID <code className="break-all font-medium text-slate-50">{check}</code>
         <input aria-label="Profile ID confirmation" autoComplete="off" required className={hrInput} value={challenge} onChange={(event) => setChallenge(event.target.value)} />
       </label>}
-      {stale && <p role="alert" className="text-xs text-amber-100">HR records changed. Close this dialog and review the current action.</p>}
+      {stale && !busy && <p role="alert" className="text-xs text-amber-100">HR records changed. Close this dialog and review the current action.</p>}
       {error && <p role="alert" className="break-words text-sm text-rose-100">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={hrButton} onClick={close} disabled={busy}>{uncertain ? "Close" : "Cancel"}</button>

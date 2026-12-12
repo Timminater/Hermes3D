@@ -181,6 +181,8 @@ const AgentsPageScreen = () => {
     setSelectedAdapterType,
     supportsCapability,
   } = useRuntimeConnection(settingsCoordinator);
+  const hrManagesPersonnel = status === "connected" && activeAdapterType === "hermes" &&
+    client.getLastHello()?.features?.methods?.includes("hr.action");
   const runtimeSupportsConfig = supportsCapability("config");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsCron = supportsCapability("cron");
@@ -1557,7 +1559,7 @@ const AgentsPageScreen = () => {
                             onDelete={() =>
                               settingsMutationController.handleDeleteAgent(inspectSidebarAgent.agentId)
                             }
-                            canDelete={inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
+                            canDelete={!hrManagesPersonnel && inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
                             onToolCallingToggle={(enabled) =>
                               handleToolCallingToggle(inspectSidebarAgent.agentId, enabled)
                             }
@@ -1679,7 +1681,7 @@ const AgentsPageScreen = () => {
                   onCreateAgent={() => {
                     handleOpenCreateAgentModal();
                   }}
-                  createDisabled={status !== "connected" || createAgentBusy || state.loading}
+                  createDisabled={status !== "connected" || hrManagesPersonnel || createAgentBusy || state.loading}
                   createBusy={createAgentBusy}
                   onSelectAgent={handleFleetSelectAgent}
                 />

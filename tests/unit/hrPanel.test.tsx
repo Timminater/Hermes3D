@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { HrPanel } from "@/features/office/hr/HrPanel";
 import type { HrSnapshot } from "@/features/office/hr/hrTypes";
 import { useHr } from "@/features/office/hr/useHr";
-import type { GatewayStatus } from "@/lib/gateway/GatewayClient";
+import type { GatewayClient, GatewayStatus } from "@/lib/gateway/GatewayClient";
 import { GatewayResponseError } from "@/lib/gateway/errors";
 import type { GatewayHelloOk } from "@/lib/gateway/protocol/GatewayBrowserClient";
 
@@ -23,6 +23,7 @@ function setup(overrides: Partial<GatewayHelloOk> = {}) {
   let hello: GatewayHelloOk = { type: "hello-ok", protocol: 3, adapterType: "hermes", hrConnectionScope: "first", features: { methods: ["hr.status", "hr.action"] }, ...overrides };
   let snapshot = initial;
   let actionError: unknown = null;
+  let handler: Parameters<GatewayClient["onEvent"]>[0] | undefined;
   const call = vi.fn(async (method: string, _params: unknown): Promise<unknown> => {
     if (method === "hr.action" && actionError) throw actionError;
     return snapshot;
@@ -31,6 +32,10 @@ function setup(overrides: Partial<GatewayHelloOk> = {}) {
     call: call as <T>(method: string, params: unknown) => Promise<T>,
     getLastHello: () => hello,
     getConnectedGatewayUrl: () => connectedUrl,
+    onEvent: (subscribe: Parameters<GatewayClient["onEvent"]>[0]) => {
+      handler = subscribe;
+      return () => { handler = undefined; };
+    },
   };
   function Office({ url = activeUrl, visible = true, status = "connected" }: { url?: string; visible?: boolean; status?: GatewayStatus }) {
     const hr = useHr({ client, status, gatewayUrl: url });
@@ -39,6 +44,7 @@ function setup(overrides: Partial<GatewayHelloOk> = {}) {
   return {
     Office, call,
     setSnapshot(next: HrSnapshot) { snapshot = next; },
+    notifyChanged() { handler?.({ type: "event", event: "hr.changed" }); },
     failAction(error: unknown) { actionError = error; },
     reconnect(url: string, backendScope = "second") {
       connectedUrl = url;
@@ -123,6 +129,17 @@ it("keeps the original idempotency key through a reconnect to the same adapter",
   const actions = call.mock.calls.filter(([method]) => method === "hr.action");
   expect(actions).toHaveLength(2);
   expect(actions[0]).toEqual(actions[1]);
+});
+
+it("invalidates an open spending confirmation after an advertised HR change", async () => {
+  const { Office, call, setSnapshot, notifyChanged } = setup();
+  render(<Office />);
+  const confirmation = await openRequest();
+  setSnapshot({ ...initial, revision: 2 });
+  notifyChanged();
+  expect(await within(confirmation).findByRole("alert")).toHaveTextContent("HR records changed");
+  expect(within(confirmation).getByRole("button", { name: "Confirm request" })).toBeDisabled();
+  expect(call.mock.calls.some(([method]) => method === "hr.action")).toBe(false);
 });
 
 it("does not contact HR without both advertised methods on the standalone protocol", () => {
