@@ -26,7 +26,7 @@ const assistant = (
 const listen = (onReply: Parameters<typeof useFinalizedAssistantReplyListener>[1]) =>
   renderHook(({ transcriptEntries }: { transcriptEntries: TranscriptEntry[] }) => {
     useFinalizedAssistantReplyListener([{ agentId: "main", transcriptEntries }], onReply);
-  }, { initialProps: { transcriptEntries: [] } });
+  }, { initialProps: { transcriptEntries: [] as TranscriptEntry[] } });
 
 describe("finalized replies for speech", () => {
   it.each(["history", "legacy"] as const)("keeps restored %s transcripts silent", (source) => {
