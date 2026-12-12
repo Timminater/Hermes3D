@@ -1,6 +1,6 @@
 # Hermes3D fork consolidation
 
-The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [package register](fork-consolidation-status.json) tracks implementation and validation independently. See the [validation record](fork-consolidation-validation.md) for observed results. R18 and R20 are available as optional features. R19, R22, R29, R31 and R32 remain in the backlog.
+The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [package register](fork-consolidation-status.json) tracks implementation and validation independently. See the [validation record](fork-consolidation-validation.md) for observed results. The 25 core packages and four opt-in modules (R18, R20, R22 and R32) are implemented. R19, R29 and R31 remain in the backlog.
 
 ## Runtime ownership
 
@@ -234,7 +234,9 @@ Use exact profile routing, a server-side allowlist, confined workspace file read
 
 ### R22 — Optionele lokale spraakuitvoer
 
-Keep local speech separate from sound effects. Verify a disabled preference prevents requests and cancellation stops playback. Cloud fallback requires opt-in. MiniMax additionally needs provider UI, configuration, voice and speed choices, deadlines and abort behavior.
+In [Studio audio settings](../README.md#speech-and-booth-audio), voice replies, booth speech and booth sound effects have separate preferences per gateway. New configurations default to silence. An existing ElevenLabs opt-in and its voice and speed are preserved. Local speech uses only voices the browser reports as installed on the device. Missing voices leave the text available without contacting a cloud provider.
+
+Selecting a cloud provider and enabling speech allows text to be sent to that provider. Studio checks the relevant preference before synthesis. A preview needs at least one speech switch enabled. The server holds the keys. MiniMax supports a region, model, voice, playback speed, timeout and request cancellation. There is no automatic failover between providers.
 
 - Codex [91d6c52d17](https://github.com/onursi/Hermes3D/commit/91d6c52d171d6d40489594f15e7d4cb830c68831)
 - octo-patch [a5db4fa507](https://github.com/octo-patch/Hermes3D/commit/a5db4fa50717dba56f5aea041bc695f64bac5d95)
@@ -301,7 +303,9 @@ Keep the CLI adapter separate. Require bounded queue and output, a single writer
 
 ### R32 — Optionele OBS-/wanddisplaymodus
 
-Keep wall/OBS mode opt-in. Retain camera-only view, count real rendered frames and test pause, resume and WebGL loss and restoration. The complete donor build feed is outside the module.
+Use [the camera-only office](office-stream.md) at `/office?stream=1` for an OBS browser source or a wall display. It uses Studio authentication, the saved layout, theme and agent avatars. It omits the interactive controls, conversation bubbles and speech playback. The stream connection skips gateway reconfiguration and settings writes. Normal office navigation retains the saved 2D or 3D preference.
+
+The frame clock counts a frame only after the renderer draws to the canvas. A render target pass alone does not count. Space toggles pause. Page suspension and loss of the WebGL context stop the clock. Resume keeps the same canvas, while R explicitly resets it. The optional orbit camera and limits for FPS, pixel ratio and shadows apply to the camera URL. The donor build feed was excluded.
 
 - kevin [c6ceba6fae](https://github.com/kvnloo/Hermes3D/commit/c6ceba6fae9d5d1a3a755e4232c1a22b28efe16a)
 - kevin [f4b5ead00e](https://github.com/kvnloo/Hermes3D/commit/f4b5ead00e48a00bdc6e8f1208d7997391ef3001)

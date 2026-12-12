@@ -211,13 +211,16 @@
     {
       "id": "R18",
       "status": "implemented",
-      "validation": "partial",
+      "validation": "passed",
       "implementationCommits": [
         "4b6dfc665a409c6b4295a4e284a0a317dea76ff5",
         "82a1a746c0471fcd407692f2e73f7a60872b7a24",
-        "80e6e4a523879dc374724a9e9faa26bc9bc1961b"
+        "80e6e4a523879dc374724a9e9faa26bc9bc1961b",
+        "75bade928cb89f063b070dbabc36f012dd990e1b",
+        "e499d08246eb96a1cf46f429c32ab1e929da682e",
+        "f7473860caa740f459221256cdd30f36f7486a7f"
       ],
-      "remaining": "Full browser switch and recovery check pending."
+      "remaining": "Editor and cached model rig validated in separate Chromium checks."
     },
     {
       "id": "R19",
@@ -233,7 +236,7 @@
       "implementationCommits": [
         "585aec859c880488d248f1a052c141b3ab99f4a8"
       ],
-      "remaining": "Live review and comment submission were intentionally exercised with a fake CLI."
+      "remaining": "GitHub review and comment writes used a simulated CLI."
     },
     {
       "id": "R21",
@@ -251,10 +254,12 @@
     },
     {
       "id": "R22",
-      "status": "optional-backlog",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Keep speech opt-in and separate from sound effects. Verify disabled speech makes zero requests, cancellation stops playback and cloud fallback requires explicit consent."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "75c51c93dd63d0df3ece0c015d524df3a7f336df"
+      ],
+      "remaining": "Voice selection and playback used browser and provider fixtures. No paid provider calls were made."
     },
     {
       "id": "R23",
@@ -350,10 +355,12 @@
     },
     {
       "id": "R32",
-      "status": "optional-backlog",
-      "validation": "not-run",
-      "implementationCommits": [],
-      "remaining": "Keep wall display opt-in. Measure frames from the renderer, preserve camera-only mode and verify pause/resume and WebGL context recovery."
+      "status": "implemented",
+      "validation": "passed",
+      "implementationCommits": [
+        "b62b6750d87216517694ed2ed9dc5774e2a736fd"
+      ],
+      "remaining": "Verified with Chromium WebGL. Native OBS capture and hardware-specific performance were not measured."
     }
   ]
 }

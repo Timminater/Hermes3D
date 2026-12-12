@@ -261,9 +261,16 @@ Common environment variables:
 - `HERMES_ADAPTER_HOST` defaults to `127.0.0.1`. To reach the standalone adapter on a different host or container, set its bind address explicitly and configure `HERMES_ADAPTER_TOKEN` there and the same value as Studio's `HERMES3D_GATEWAY_TOKEN`.
 - `HERMES_STATE_DIR` and `HERMES_CONFIG_PATH` override the default Hermes paths.
 - `HERMES_GATEWAY_SSH_TARGET`, `HERMES_GATEWAY_SSH_USER`, `HERMES_GATEWAY_SSH_PORT`, and `HERMES_GATEWAY_SSH_STRICT_HOST_KEY_CHECKING` support advanced gateway-host operations over SSH when needed.
+- `STUDIO_GITHUB_OWNERS` optionally limits GitHub searches, reads, comments and reviews to a comma-separated list such as `example-org,example-user`. Omit it for normal GitHub CLI access. An empty or invalid list blocks GitHub operations. Restart Studio after changing the list.
 - `ELEVENLABS_API_KEY` and `MINIMAX_API_KEY` configure the corresponding optional speech providers for Studio. See [Speech and booth audio](#speech-and-booth-audio).
 
 See [`.env.example`](.env.example) for the full local development template.
+
+### Optional office features
+
+- In **Studio settings**, change **3D office theme** from **Classic** to **Forest lodge**. The browser remembers the theme and keeps the existing floor plan.
+- In the avatar editor, try a preset or the **Orbital robot**. On a native Kanban card, **Show native activity** loads that task’s comments, events and run details.
+- Open `/office?stream=1` for a camera-only 3D view. See [OBS and wall displays](docs/office-stream.md) for graphics settings, sign-in and keyboard controls.
 
 ### Speech and booth audio
 

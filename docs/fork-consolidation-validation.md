@@ -2,6 +2,29 @@
 
 The observations below identify the source revision tested. Native upstream checks and Studio browser or bridge checks exercise different parts of the connection. The [package register](fork-consolidation-status.json) tracks remaining validation per package.
 
+## December 12 optional modules
+
+### Scope and acceptance checks
+
+| Module | Evidence | Limits |
+| --- | --- | --- |
+| R18 · office, avatars and native task activity | Chromium switched from Classic to Forest lodge on the same canvas, used the front desk and furniture editor, restored the theme after reload and switched back. The editor saved the Orbital model and a separate scene check exercised all four animated limbs after the GLB was cached. On `75c51c9` a new native dispatch exposed the same task and run while active and after completion. Both detail reads used the scoped GET endpoint. The end time, summary and nine events matched native state. Both control cards were unchanged. | The full-office avatar selection attempt exceeded the software renderer timeout. The editor persistence check and cached model animation check used separate Chromium fixtures. |
+| R20 · GitHub owners | 18 targeted tests covered owner matching, denied actions, malformed configuration, stale UI results and renamed repositories. An authenticated read with `followRenames: false` returned the current repository identity. | A simulated GitHub CLI handled review and comment submissions. No live review or comment was posted. |
+| R22 · speech | 55 targeted tests passed. Chromium verified that enabling sound effects alone leaves preview disabled. It restored the selected provider, MiniMax voice ID, speed and three independent switches after reload. The local test exposed both a remote and an installed browser voice. Only the installed voice was selectable and used, with zero cloud requests. | Browser speech and cloud responses used fixtures. No paid speech provider was contacted. |
+| R32 · camera | In an isolated Chromium run, a 400 × 320 viewport at DPR 0.75 produced a 300 × 240 canvas. The renderer reported 8.18 FPS under a cap of 12 with SwiftShader. WebGL draw calls reached the screen framebuffer. Space paused and resumed rendering. Forced context loss, restore and gateway reconnect preserved the canvas. R created a new canvas. The fixture recorded no Studio mutations. A separate access check verified the sign-in redirect and cookie. | OBS itself and hardware capture performance were outside the browser run. The measured value depends on the machine and scene. |
+
+To repeat the focused tests from the project root after installing the locked dependencies, run the following. The full suite also covers the combined office and gateway behavior.
+
+```bash
+npm run test -- --run tests/unit/agentAvatarGlbInstance.test.ts tests/unit/agentAvatarGlbRig.test.tsx \
+  tests/unit/officeTheme.test.ts tests/unit/nativeTaskDetail.test.ts tests/unit/taskBoardView.test.ts \
+  tests/unit/githubOwnerAllowlist.test.ts tests/unit/githubImmersiveOwnerRefresh.test.tsx \
+  tests/unit/boothVoice.test.ts tests/unit/useVoiceReplyPlayback.test.ts \
+  tests/unit/voiceReplyProvider.test.ts tests/unit/voiceReplySettings.test.ts tests/unit/streamOutput.test.ts
+npm run e2e -- --workers=1 --timeout=90000 tests/e2e/connection-settings.spec.ts \
+  tests/e2e/office-theme.spec.ts tests/e2e/office-stream.spec.ts
+```
+
 ## December 12 closeout
 
 ### Runtime dependencies
@@ -26,6 +49,8 @@ The initial dev smoke detected a changed HMR upgrade URL in Next.js. `6c54526` r
 
 - **R02** used two named profiles on native Hermes Agent `9c2fd4d5c0dd36e9c31ede2bb1bae7f05b1bb132`, each with its own local model ID and disposable configuration. At `71391e5`, reconnect replayed each pending prompt on a fresh ticket. Both profiles exercised allow-once, deny, cancellation, native timeout and allow-always. Ten requests settled with six native decision RPCs. Duplicate responses and late clicks sent no extra decisions. A permanent grant in one profile left the other pending. After resetting the sessions, each reused its own saved grant. The test intercepted command execution, with approvals and profile persistence verified separately from execution.
 - **R06** used a clean `39d3ad3` archive and the same native revision. In an isolated test board, the native CLI dispatched one worker with a loopback model instructed to complete only its own test card. Studio observed the live submitter, bound executor and matching run through the worker endpoint. A second tab and reconnect saw the same leased activity, then a matching end with a zero lease. The worker exited successfully, two control cards retained their histories and the bridge issued no task mutations. Polling stopped on last disconnect. A replay of the actual events through the presentation reducer and task guard passed alongside the existing regressions.
+
+For the native rerun, use the [disposable integration setup](#disposable-native-integration) and two named profiles. Give each a distinct loopback model ID. Exercise all three approval choices on each profile, cancel one pending prompt, let another time out and retry the settled requests after reconnect. Verify the prompt, session and execution generation on each native decision. For the worker case disable the automatic dispatcher and use `hermes kanban --board default dispatch --max 1 --json` with one eligible scratch task. Keep two ineligible control tasks. Hold the model response until the running task appears, reconnect and then allow the worker to complete its own card. Compare the same run in **Show native activity** before and after the completion, inspect the control histories and check that polling stops when all subscribers disconnect.
 
 ### Review outcome
 
