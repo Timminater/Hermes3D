@@ -2,6 +2,8 @@
 
 The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [package register](fork-consolidation-status.json) tracks implementation and validation independently. See the [validation record](fork-consolidation-validation.md) for observed results. The 25 core packages and four opt-in modules (R18, R20, R22 and R32) are implemented. R19, R29 and R31 remain in the backlog.
 
+The [three follow-up phases](phases/README.md) extend this integration with 18 modules. Their [separate register](phases/status.json) preserves the scope and numbering of the original 32 packages.
+
 ## Runtime ownership
 
 | Runtime | System of record | Studio’s role |

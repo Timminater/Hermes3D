@@ -1,6 +1,6 @@
 # Speaker camera and 3D agent selection
 
-In the 3D office, enable **Studio Settings → Follow speaking agents**. The camera follows the agent speaking in the scene and returns to the previous pan, zoom, and angle after four seconds without speech. Orbiting, choosing a preset, selecting an agent, using a station, or entering manual follow takes precedence. With **Reduce Motion**, the camera takes a stationary shot and switches back without easing.
+In the 3D office, enable **Studio Settings → Follow speaking agents**. The camera follows the agent speaking in the scene and returns to the previous pan, zoom, and angle after four seconds without speech. Orbiting, choosing a preset, selecting an agent, using a station, or entering manual follow takes precedence. With **Reduce motion in the 3D office**, the camera takes a stationary shot and switches back without easing.
 
 For a camera-only feed, open `/office?stream=1&camera=SPEAKER`. This mode reacts to live assistant streaming, confirmed replies, and the `office.speech` bridge. It draws the scene without speech bubbles, transcript text, or Studio controls. The default overview and `camera=ORBIT` modes stay available.
 

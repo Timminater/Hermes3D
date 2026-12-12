@@ -2,6 +2,8 @@
 
 The observations below identify the source revision tested. Native upstream checks and Studio browser or bridge checks exercise different parts of the connection. The [package register](fork-consolidation-status.json) tracks remaining validation per package.
 
+See [validation for the three follow-up phases](phases/validation.md) for subsequent combined runs.
+
 ## December 12 integrated result
 
 The [checks for `b95d9ad252bdd16912f00f786210d502392a2866`](https://github.com/Timminater/Hermes3D/actions/runs/48961804366) passed on Ubuntu with Node 22.22.1. GitHub ran `npm ci --ignore-scripts`, lint (zero errors, nine warnings), typecheck, **1,421 tests in 217 files** including TSX, the production build and the dev-server smoke. The package register covers 25 core packages, four opt-in modules and three deferred modules. All 86 donor links match the original list in order and cover 81 distinct revisions.

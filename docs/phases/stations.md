@@ -1,6 +1,6 @@
 # HQ workstations and room audio (R50 and R51)
 
-Open **Stations** in the HQ sidebar to visit the GitHub terminal, QA lab, phone booth or messaging booth. The pixel office offers an explicit **Open … in 3D** action for each station. Shortcuts use the current 3D layout. If a workstation is unavailable, the sidebar explains what prevented it from opening.
+Open **Stations** in the HQ sidebar to visit the GitHub terminal, QA lab, phone booth or messaging booth. The pixel office offers an explicit **Open … in 3D** action for each station. This saves 3D as the renderer preference. Use the 2D switch to return to the pixel office. Shortcuts use the current 3D layout. If a workstation is unavailable, the sidebar explains what prevented it from opening.
 
 The GitHub terminal waits for **Load GitHub** before fetching the review queue from the existing connector. The QA shortcut opens the existing workbench. The phone and messaging booths wait for **Start simulation** and use sample data. The HQ phone simulation omits speech playback. The simulations do not dial a phone, send a message or invoke an agent. The existing agent-triggered workflows continue through their own controls.
 
