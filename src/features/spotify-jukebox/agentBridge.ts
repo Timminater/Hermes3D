@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { useJukeboxStore } from "./store";
 import { searchTracks } from "./spotifyApi";
 
@@ -66,20 +67,20 @@ export const executeBrowserJukeboxCommand = async (
   switch (command.kind) {
     case "pause":
       await useJukeboxStore.getState().pause();
-      return { ok: true, reply: "Paused the office jukebox." };
+      return { ok: true, reply: t("Paused the office jukebox.") };
     case "resume":
       await useJukeboxStore.getState().resume();
-      return { ok: true, reply: "Resumed the office jukebox." };
+      return { ok: true, reply: t("Resumed the office jukebox.") };
     case "next":
       await useJukeboxStore.getState().next();
-      return { ok: true, reply: "Skipped to the next track on the office jukebox." };
+      return { ok: true, reply: t("Skipped to the next track on the office jukebox.") };
     case "previous":
       await useJukeboxStore.getState().previous();
-      return { ok: true, reply: "Went back to the previous track on the office jukebox." };
+      return { ok: true, reply: t("Went back to the previous track on the office jukebox.") };
     case "play": {
       if (!command.query) {
         await useJukeboxStore.getState().resume();
-        return { ok: true, reply: "Started the office jukebox." };
+        return { ok: true, reply: t("Started the office jukebox.") };
       }
       const results = await searchTracks(token, command.query);
       useJukeboxStore.setState({
@@ -91,10 +92,10 @@ export const executeBrowserJukeboxCommand = async (
       }
       await useJukeboxStore.getState().play(results[0].uri);
       const top = results[0];
-      const artist = top.artists[0]?.name ?? "Unknown artist";
+      const artist = top.artists[0]?.name ?? t("Unknown artist");
       return {
         ok: true,
-        reply: `Playing ${artist} - "${top.name}" on the office jukebox.`,
+        reply: t('Playing {artist} - "{track}" on the office jukebox.', { artist, track: top.name }),
       };
     }
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { t, tError } from "@/i18n";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentState } from "@/features/agents/state/store";
 import type {
@@ -350,11 +352,11 @@ const calculateBudgetAlerts = (params: {
     }
   };
 
-  addAlert("daily", "Daily budget", todayCost, params.budgets.dailySpendLimitUsd);
-  addAlert("monthly", "Monthly budget", monthlyCost, params.budgets.monthlySpendLimitUsd);
+  addAlert("daily", t("Daily budget"), todayCost, params.budgets.dailySpendLimitUsd);
+  addAlert("monthly", t("Monthly budget"), monthlyCost, params.budgets.monthlySpendLimitUsd);
   addAlert(
     "per-agent",
-    "Per-agent soft limit",
+    t("Per-agent soft limit"),
     maxAgentCost,
     params.budgets.perAgentSoftLimitUsd
   );
@@ -439,7 +441,7 @@ export const useUsageAnalytics = ({
       setServerTotals(asRecord(usageResult.totals) ? normalizeTotals(usageResult.totals) : null);
       setLastRefreshedAt(Date.now());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load usage analytics.");
+      setError(err instanceof Error ? tError(err.message) : t("Failed to load usage analytics."));
       setSessions([]);
       setCostDaily([]);
       setServerTotals(null);

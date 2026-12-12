@@ -1,5 +1,6 @@
 "use client";
 
+import { getLocale, t, tError } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { StudioVoiceRepliesPreference, StudioVoiceRepliesPreferencePatch } from "@/lib/studio/settings";
 import { CURATED_ELEVENLABS_VOICES } from "@/lib/voiceReply/catalog";
@@ -67,7 +68,7 @@ export function OfficeAudioSettings({
     activePreview.current = true;
     setPreviewing(true);
     setPreviewError(null);
-    const error = await onPreview("Hi, how can I help you?");
+    const error = await onPreview(t("Hi, how can I help you?"));
     if (previewId.current === id) {
       activePreview.current = false;
       setPreviewing(false);
@@ -82,7 +83,7 @@ export function OfficeAudioSettings({
           <button
             type="button"
             role="switch"
-            aria-label={label}
+            aria-label={t(label)}
             aria-checked={preference[key]}
             className={`ui-switch ${preference[key] ? "ui-switch--on" : ""}`}
             onClick={() => {
@@ -94,14 +95,14 @@ export function OfficeAudioSettings({
             <span className="ui-switch-thumb" />
           </button>
           <div className="flex flex-col">
-            <span className="text-[11px] font-medium text-white">{label}</span>
-            <span className="text-[10px] text-white/80">{detail}</span>
+            <span className="text-[11px] font-medium text-white">{t(label)}</span>
+            <span className="text-[10px] text-white/80">{t(detail)}</span>
           </div>
         </div>
       ))}
       <div className="mt-3 space-y-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <label className="block text-[11px] font-medium text-white">
-          Speech provider
+          {t("Speech provider")}
           <select
             value={provider}
             disabled={!loaded}
@@ -114,19 +115,19 @@ export function OfficeAudioSettings({
             }}
             className="ui-input mt-1 block w-full"
           >
-            <option value="local">On-device voices</option>
+            <option value="local">{t("On-device voices")}</option>
             <option value="elevenlabs">ElevenLabs</option>
             <option value="minimax">MiniMax</option>
           </select>
         </label>
         <p className="text-[10px] text-white/75">
           {provider === "local"
-            ? "Uses speech voices installed on this device."
-            : `With speech enabled, reply or booth text is sent to ${provider === "minimax" ? "MiniMax" : "ElevenLabs"}. Configure its API key on the server.`}
+            ? t("Uses speech voices installed on this device.")
+            : t("With speech enabled, reply or booth text is sent to {provider}. Configure its API key on the server.", { provider: provider === "minimax" ? "MiniMax" : "ElevenLabs" })}
         </p>
         {provider === "local" ? (
           <label className="block text-[11px] font-medium text-white">
-            Voice
+            {t("Voice")}
             <select
               className="ui-input mt-1 block w-full"
               value={voiceId ?? ""}
@@ -136,25 +137,25 @@ export function OfficeAudioSettings({
                 onVoiceChange(event.target.value || null);
               }}
             >
-              <option value="">Default on-device voice</option>
-              {voiceId && localVoiceUnavailable ? <option value={voiceId}>Unavailable voice</option> : null}
+              <option value="">{t("Default on-device voice")}</option>
+              {voiceId && localVoiceUnavailable ? <option value={voiceId}>{t("Unavailable voice")}</option> : null}
               {localVoices.map((voice) => (
                 <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>
               ))}
             </select>
             {localVoiceUnavailable ? (
               <span className="mt-1 block text-[10px] text-white/75">
-                {localVoices.length ? "Choose an available on-device voice." : "Install an on-device voice in your operating system or browser."}
+                {localVoices.length ? t("Choose an available on-device voice.") : t("Install an on-device voice in your operating system or browser.")}
               </span>
             ) : null}
           </label>
         ) : provider === "minimax" ? (
           <label className="block text-[11px] font-medium text-white">
-            MiniMax voice ID
+            {t("MiniMax voice ID")}
             <input
               type="text"
               value={voiceId ?? ""}
-              placeholder="Server default"
+              placeholder={t("Server default")}
               maxLength={256}
               disabled={!loaded}
               className="ui-input mt-1 block w-full"
@@ -166,7 +167,7 @@ export function OfficeAudioSettings({
           </label>
         ) : (
           <label className="block text-[11px] font-medium text-white">
-            Voice
+            {t("Voice")}
             <select
               className="ui-input mt-1 block w-full"
               value={voiceId ?? ""}
@@ -178,15 +179,15 @@ export function OfficeAudioSettings({
             >
               {voiceId && !elevenLabsVoice ? <option value={voiceId}>{voiceId}</option> : null}
               {CURATED_ELEVENLABS_VOICES.map((voice) => (
-                <option key={voice.id ?? "default"} value={voice.id ?? ""}>{voice.id ? voice.label : "Server default"}</option>
+                <option key={voice.id ?? "default"} value={voice.id ?? ""}>{voice.id ? voice.label : t("Server default")}</option>
               ))}
             </select>
           </label>
         )}
         <label className="block text-[11px] font-medium text-white">
-          Speed <span className="float-right font-mono text-cyan-200/70">{speed.toFixed(2)}x</span>
+          {t("Speed")} <span className="float-right font-mono text-cyan-200/70">{getLocale() === "nl" ? speed.toFixed(2).replace(".", ",") : speed.toFixed(2)}x</span>
           <input
-            aria-label="Speech speed"
+            aria-label={t("Speech speed")}
             type="range"
             min={MIN_VOICE_SPEED}
             max={MAX_VOICE_SPEED}
@@ -203,10 +204,10 @@ export function OfficeAudioSettings({
           className="ui-btn-secondary px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
           onClick={previewing ? stopPreview : () => void preview()}
         >
-          {previewing ? "Stop preview" : "Preview selected voice"}
+          {previewing ? t("Stop preview") : t("Preview selected voice")}
         </button>
-        {saveError ? <p role="alert" className="text-xs text-amber-200">{saveError}</p> : null}
-        {previewError ? <p role="status" className="text-xs text-amber-200">{previewError}</p> : null}
+        {saveError ? <p role="alert" className="text-xs text-amber-200">{tError(saveError)}</p> : null}
+        {previewError ? <p role="status" className="text-xs text-amber-200">{tError(previewError)}</p> : null}
       </div>
     </>
   );

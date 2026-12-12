@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 import { AGENT_FILE_NAMES, type AgentFileName } from "@/lib/agents/agentFiles";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import { readGatewayAgentFile } from "@/lib/gateway/agentFiles";
@@ -39,7 +41,7 @@ export async function scanProfileFiles(client: GatewayClient, agentId: string): 
       return [name, { kind: "inaccessible" }];
     }
   }));
-  if (client.getLastHello() !== hello) throw new Error("The gateway connection changed during the scan.");
+  if (client.getLastHello() !== hello) throw new Error(t("The gateway connection changed during the scan."));
   return Object.fromEntries(results) as ProfileFileScan;
 }
 
@@ -76,7 +78,7 @@ export function parseProfileHealthBaseline(json: string | null): ProfileHealthBa
       return hash !== null && (typeof hash !== "string" || !SHA256_HEX.test(hash));
     })
   ) {
-    throw new Error("The stored baseline is invalid.");
+    throw new Error(t("The stored baseline is invalid."));
   }
   return { approvedAt, hashes };
 }

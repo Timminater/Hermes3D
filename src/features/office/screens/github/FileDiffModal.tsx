@@ -1,5 +1,7 @@
 "use client";
 
+import { t, tError } from "@/i18n";
+
 import { useCallback, useMemo, useState } from "react";
 import { X } from "lucide-react";
 
@@ -10,7 +12,7 @@ import {
   parseDiffPatch,
   type GitHubDiffFile,
 } from "./diff";
-import { maskGitHubRecordingText } from "./utils";
+import { formatGitHubCount, formatGitHubState, maskGitHubRecordingText } from "./utils";
 
 type FileDiffModalProps = {
   file: GitHubDiffFile;
@@ -61,7 +63,7 @@ export function FileDiffModal({
     setCommentBusy(true);
     setCommentError(null);
     setSubmissionTone("info");
-    setSubmissionMessage("Submitting inline comment...");
+    setSubmissionMessage(t("Submitting inline comment..."));
     setCommentBody("");
     setSelectedLineId(null);
 
@@ -76,14 +78,14 @@ export function FileDiffModal({
     })
       .then(() => {
         setSubmissionTone("success");
-        setSubmissionMessage("Inline comment submitted.");
+        setSubmissionMessage(t("Inline comment submitted."));
       })
       .catch((error) => {
         setSubmissionTone("error");
         setSubmissionMessage(
           error instanceof Error
             ? error.message
-            : "Unable to submit the inline comment.",
+            : t("Unable to submit the inline comment."),
         );
       })
       .finally(() => {
@@ -111,7 +113,7 @@ export function FileDiffModal({
         <div className="flex items-start justify-between gap-4 border-b border-white/8 px-6 py-5">
           <div className="min-w-0">
             <div className="text-[11px] uppercase tracking-[0.24em] text-cyan-100/48">
-              File Diff
+              {t("File Diff")}
             </div>
             <div className="mt-2 break-all text-lg font-semibold text-white">
               {file.path}
@@ -119,19 +121,19 @@ export function FileDiffModal({
             <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-white/50">
               {file.status ? (
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1">
-                  {file.status}
+                  {formatGitHubState(file.status)}
                 </span>
               ) : null}
               <span className="rounded-full border border-emerald-400/18 bg-emerald-400/10 px-2.5 py-1 text-emerald-100/88">
-                +{file.additions}
+                +{formatGitHubCount(file.additions)}
               </span>
               <span className="rounded-full border border-rose-400/18 bg-rose-400/10 px-2.5 py-1 text-rose-100/88">
-                -{file.deletions}
+                -{formatGitHubCount(file.deletions)}
               </span>
             </div>
             {file.previousPath ? (
               <div className="mt-3 text-sm text-white/54">
-                Renamed from {file.previousPath}
+                {t("Renamed from {path}", { path: file.previousPath })}
               </div>
             ) : null}
           </div>
@@ -139,7 +141,7 @@ export function FileDiffModal({
             type="button"
             onClick={onClose}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition-colors hover:border-white/18 hover:text-white"
-            aria-label="Close file diff"
+            aria-label={t("Close file diff")}
           >
             <X className="h-4 w-4" />
           </button>
@@ -148,7 +150,7 @@ export function FileDiffModal({
         <div className="min-h-0 flex-1 overflow-auto p-4">
           <div className="overflow-hidden rounded-2xl border border-white/8 bg-[#050b15]">
             <div className="border-b border-white/8 px-4 py-3 text-[11px] uppercase tracking-[0.22em] text-white/40">
-              Patch
+              {t("Patch")}
             </div>
             {submissionMessage ? (
               <div
@@ -160,7 +162,7 @@ export function FileDiffModal({
                       : "border-cyan-300/14 bg-cyan-300/10 text-cyan-100"
                 }`}
               >
-                {submissionMessage}
+                {submissionTone === "error" ? tError(submissionMessage) : submissionMessage}
               </div>
             ) : null}
             <div className="overflow-auto p-2">
@@ -201,23 +203,25 @@ export function FileDiffModal({
                   {selectedLine?.id === line.id ? (
                     <div className="mx-3 my-2 rounded-2xl border border-cyan-300/14 bg-[#0b172c] p-4">
                       <div className="text-[11px] uppercase tracking-[0.18em] text-cyan-100/58">
-                        Comment on {(selectedLine.side ?? "RIGHT").toLowerCase()} side
-                        line {selectedLine.lineNumber}
+                        {t("Comment on {side} side line {line}", {
+                          side: selectedLine.side === "LEFT" ? t("left") : t("right"),
+                          line: selectedLine.lineNumber,
+                        })}
                       </div>
                       <textarea
                         value={commentBody}
                         onChange={(event) => setCommentBody(event.target.value)}
-                        placeholder="Add an inline comment."
+                        placeholder={t("Add an inline comment.")}
                         className="mt-3 h-28 w-full resize-none rounded-2xl border border-white/8 bg-black/22 px-4 py-3 text-sm text-white outline-none placeholder:text-white/28"
                       />
                       {commentError ? (
                         <div className="mt-3 rounded-xl border border-rose-400/18 bg-rose-400/10 px-3 py-2 text-sm text-rose-100">
-                          {commentError}
+                          {tError(commentError)}
                         </div>
                       ) : null}
                       <div className="mt-3 flex items-center justify-between gap-3">
                         <div className="text-[12px] text-white/45">
-                          This posts directly to GitHub on the selected diff line.
+                          {t("This posts directly to GitHub on the selected diff line.")}
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -229,7 +233,7 @@ export function FileDiffModal({
                             }}
                             className="inline-flex items-center rounded-full border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-white/68 transition-colors hover:border-white/18 hover:text-white"
                           >
-                            Cancel
+                            {t("Cancel")}
                           </button>
                           <button
                             type="button"
@@ -237,7 +241,7 @@ export function FileDiffModal({
                             onClick={() => void handleSubmitComment()}
                             className="inline-flex items-center rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-[12px] text-cyan-100 transition-colors hover:border-cyan-200/38 hover:bg-cyan-300/16 disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            {commentBusy ? "Submitting..." : "Add Comment"}
+                            {commentBusy ? t("Submitting...") : t("Add Comment")}
                           </button>
                         </div>
                       </div>

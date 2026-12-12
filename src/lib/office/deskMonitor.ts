@@ -3,6 +3,7 @@ import {
   type AgentChatItem,
 } from "@/features/agents/components/chatItems";
 import type { AgentState } from "@/features/agents/state/store";
+import { getLocale, t } from "@/i18n";
 import { parseToolMarkdown } from "@/lib/text/message-extract";
 
 export type OfficeDeskMonitorMode =
@@ -110,12 +111,12 @@ const derivePseudoEditor = (task: string): { fileName: string; language: string;
         'export default function ContactForm() {',
         '  return (',
         '    <main className="mx-auto max-w-xl p-8">', 
-        '      <h1 className="text-3xl font-semibold">Contact us</h1>',
+        `      <h1 className="text-3xl font-semibold">${t("Contact us")}</h1>`,
         '      <form className="mt-6 space-y-4 rounded-2xl border p-6 shadow-sm">', 
-        '        <input className="w-full rounded-lg border px-4 py-3" placeholder="Name" />',
-        '        <input className="w-full rounded-lg border px-4 py-3" placeholder="Email" />',
-        '        <textarea className="min-h-40 w-full rounded-lg border px-4 py-3" placeholder="Message" />',
-        '        <button className="rounded-lg bg-black px-5 py-3 text-white">Send message</button>',
+        `        <input className="w-full rounded-lg border px-4 py-3" placeholder="${t("Name")}" />`,
+        `        <input className="w-full rounded-lg border px-4 py-3" placeholder="${t("Email")}" />`,
+        `        <textarea className="min-h-40 w-full rounded-lg border px-4 py-3" placeholder="${t("Message")}" />`,
+        `        <button className="rounded-lg bg-black px-5 py-3 text-white">${t("Send message")}</button>`,
         '      </form>',
         '    </main>',
         '  );',
@@ -131,7 +132,7 @@ const derivePseudoEditor = (task: string): { fileName: string; language: string;
         'export default function Page() {',
         '  return (',
         '    <main className="flex min-h-screen items-center justify-center">', 
-        '      <h1 className="text-5xl font-bold">Hello world</h1>',
+        `      <h1 className="text-5xl font-bold">${t("Hello world")}</h1>`,
         '    </main>',
         '  );',
         '}',
@@ -144,11 +145,11 @@ const derivePseudoEditor = (task: string): { fileName: string; language: string;
       language: "html",
       lines: [
         '<!DOCTYPE html>',
-        '<html lang="en">',
+        `<html lang="${getLocale()}">`,
         '<head>',
         '  <meta charset="UTF-8" />',
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-        '  <title>Working Draft</title>',
+        `  <title>${t("Working Draft")}</title>`,
         '</head>',
         '<body>',
         `  <!-- ${task.trim()} -->`,
@@ -162,10 +163,10 @@ const derivePseudoEditor = (task: string): { fileName: string; language: string;
     language: "tsx",
     lines: [
       'export function Workbench() {',
-      toCommentLine(task.trim() || "Working on the requested task."),
+      toCommentLine(task.trim() || t("Working on the requested task.")),
       '  return (',
       '    <section>',
-      '      <div>Implementing monitor preview...</div>',
+      `      <div>${t("Implementing monitor preview...")}</div>`,
       '    </section>',
       '  );',
       '}',
@@ -195,7 +196,7 @@ const deriveEditorDocument = (params: {
     const task =
       params.agent.lastUserMessage ??
       [...params.entries].reverse().find((entry) => entry.kind === "user")?.text ??
-      "Working on the current request.";
+      t("Working on the current request.");
     const pseudo = derivePseudoEditor(task);
     if (!fileName) fileName = pseudo.fileName;
     if (!language) language = pseudo.language;
@@ -232,8 +233,8 @@ const summarizeMode = (params: {
   if (agent.status === "error") {
     return {
       mode: "error",
-      title: "Run error",
-      subtitle: agent.latestPreview ?? "The agent hit an error.",
+      title: t("Run error"),
+      subtitle: agent.latestPreview ?? t("The agent hit an error."),
     };
   }
   if (browserUrl) {
@@ -245,15 +246,15 @@ const summarizeMode = (params: {
     }
     return {
       mode: "browser",
-      title: "Browsing",
+      title: t("Browsing"),
       subtitle: hostname,
     };
   }
   if (agent.awaitingUserInput) {
     return {
       mode: "waiting",
-      title: "Waiting",
-      subtitle: agent.latestPreview ?? "Waiting for the next instruction.",
+      title: t("Waiting"),
+      subtitle: agent.latestPreview ?? t("Waiting for the next instruction."),
     };
   }
   if (
@@ -264,14 +265,14 @@ const summarizeMode = (params: {
   ) {
     return {
       mode: "coding",
-      title: "Working",
-      subtitle: agent.latestPreview ?? "Live agent activity.",
+      title: t("Working"),
+      subtitle: agent.latestPreview ?? t("Live agent activity."),
     };
   }
   return {
     mode: "idle",
-    title: "Idle",
-    subtitle: agent.latestPreview ?? "No recent live activity.",
+    title: t("Idle"),
+    subtitle: agent.latestPreview ?? t("No recent live activity."),
   };
 };
 
@@ -279,8 +280,12 @@ export const buildOfficeDeskMonitor = (
   agent: AgentState,
 ): OfficeDeskMonitor => {
   const monitorOutputLines = agent.outputLines.slice(-MONITOR_HISTORY_LINE_LIMIT);
+  const monitorTranscriptEntries = agent.transcriptEntries?.length === agent.outputLines.length
+    ? agent.transcriptEntries.slice(-MONITOR_HISTORY_LINE_LIMIT)
+    : undefined;
   const chatItems = buildAgentChatItems({
     outputLines: monitorOutputLines,
+    transcriptEntries: monitorTranscriptEntries,
     streamText: agent.streamText,
     liveThinkingTrace: agent.thinkingTrace ?? "",
     showThinkingTraces: agent.showThinkingTraces,

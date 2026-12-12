@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { memo, useEffect, useMemo } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { SCALE } from "@/features/retro-office/core/constants";
@@ -179,10 +180,10 @@ export const CourtyardScene = memo(function CourtyardScene({ forestLodge }: { fo
         <GardenPlanter key={`${rect.x}:${rect.y}`} rect={rect} color={palette.cap} />
       ))}
       <Pool coping={palette.coping} />
-      <ZoneSign text="WORK" x={383} y={657} color={palette.cap} />
-      <ZoneSign text="LOUNGE" x={977} y={657} color="#366358" />
-      <ZoneSign text="GYM" x={1580} y={307} color="#465051" />
-      <ZoneSign text="GARDEN" x={1550} y={657} color="#566c41" />
+      <ZoneSign text={t("WORK")} x={383} y={657} color={palette.cap} />
+      <ZoneSign text={t("LOUNGE")} x={977} y={657} color="#366358" />
+      <ZoneSign text={t("GYM")} x={1580} y={307} color="#465051" />
+      <ZoneSign text={t("GARDEN")} x={1550} y={657} color="#566c41" />
     </group>
   );
 });

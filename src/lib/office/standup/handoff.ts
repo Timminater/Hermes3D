@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+import { DEFAULT_STANDUP_TASK } from "@/lib/office/standup/presentation";
 import type { StandupMeeting } from "@/lib/office/standup/types";
 
 export type StandupActionSource = {
@@ -6,7 +8,11 @@ export type StandupActionSource = {
   profileName: string;
   label: string;
   evidence: string;
+  generatedEvidence?: true;
 };
+
+export const formatStandupActionEvidence = (source: StandupActionSource) =>
+  source.generatedEvidence ? t(source.evidence) : source.evidence;
 
 export type StandupHandoff = {
   meetingId: string;
@@ -36,7 +42,7 @@ export function getStandupActionSources(meeting: StandupMeeting): StandupActionS
   return meeting.cards.flatMap((card) => {
     if (!meeting.participantOrder.includes(card.agentId) || !card.agentId.trim()) return [];
     const sources: StandupActionSource[] = [];
-    const add = (kind: string, label: string, text: string) => {
+    const add = (kind: string, label: string, text: string, generatedEvidence: boolean) => {
       const evidence = text.trim();
       if (evidence) sources.push({
         id: `${card.agentId}:${kind}`,
@@ -44,10 +50,17 @@ export function getStandupActionSources(meeting: StandupMeeting): StandupActionS
         profileName: card.agentName,
         label,
         evidence,
+        ...(generatedEvidence ? { generatedEvidence: true } : {}),
       });
     };
-    if (card.currentTask !== "Reviewing current work.") add("work", "Current work", card.currentTask);
-    card.blockers.forEach((blocker, index) => add(`blocker-${index + 1}`, `Blocker ${index + 1}`, blocker));
+    const hasCurrentWork = card.generatedCopy
+      ? card.generatedCopy.currentTask !== "reviewing-work"
+      : card.currentTask !== DEFAULT_STANDUP_TASK;
+    if (hasCurrentWork) {
+      add("work", "Current work", card.currentTask, card.generatedCopy?.currentTask === "untitled-issue");
+    }
+    card.blockers.forEach((blocker, index) => add(`blocker-${index + 1}`, `Blocker ${index + 1}`,
+      blocker, index === 0 && card.generatedCopy?.githubBlocker === true));
     return sources;
   });
 }

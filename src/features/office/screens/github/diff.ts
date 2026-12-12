@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import type {
   GitHubInlineCommentSide,
   GitHubPullRequestDetail,
@@ -42,7 +44,7 @@ export const getDiffLineTone = (line: string): string => {
 };
 
 export const parseDiffPatch = (patch: string | null): ParsedDiffLine[] => {
-  const lines = (patch ?? "Diff preview unavailable for this file.").split("\n");
+  const lines = (patch ?? t("Diff preview unavailable for this file.")).split("\n");
   const parsed: ParsedDiffLine[] = [];
   let oldLine = 0;
   let newLine = 0;

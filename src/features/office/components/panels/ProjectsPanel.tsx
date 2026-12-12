@@ -1,5 +1,7 @@
 "use client";
 
+import { formatLocale, t, tError } from "@/i18n";
+
 import { type FormEvent, useEffect, useState } from "react";
 import { ExternalLink, Github, RefreshCw } from "lucide-react";
 
@@ -37,7 +39,7 @@ export function ProjectsPanel({
       await preference.save(next);
       setDraft(next ?? "");
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not save the active project.");
+      setError(error instanceof Error ? error.message : t("Could not save the active project."));
     } finally {
       setSaving(false);
     }
@@ -47,7 +49,7 @@ export function ProjectsPanel({
     event.preventDefault();
     const next = normalizeGitHubProject(draft);
     if (!next) {
-      setError("Enter a GitHub repository as owner/repo.");
+      setError(t("Enter a GitHub repository as owner/repo."));
       return;
     }
     void save(next);
@@ -56,11 +58,11 @@ export function ProjectsPanel({
   return (
     <div className="space-y-5 p-4 text-white">
       <form className="space-y-2" onSubmit={apply}>
-        <label htmlFor="active-github-project" className="text-sm font-semibold">Active GitHub project</label>
+        <label htmlFor="active-github-project" className="text-sm font-semibold">{t("Active GitHub project")}</label>
         <input
           id="active-github-project"
           className="w-full rounded-md border border-white/15 bg-black/20 px-3 py-2 text-sm placeholder:text-white/40"
-          placeholder="owner/repo"
+          placeholder={t("owner/repo")}
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
@@ -70,23 +72,23 @@ export function ProjectsPanel({
         />
         <div className="flex flex-wrap gap-2">
           <button type="submit" className={buttonClass} disabled={!ready || saving}>
-            {saving ? "Saving…" : "Set project"}
+            {saving ? t("Saving…") : t("Set project")}
           </button>
           <button type="button" className={buttonClass} disabled={!ready || !project || saving}
             onClick={() => void save(null)}>
-            Clear filter
+            {t("Clear filter")}
           </button>
         </div>
-        {error ? <p role="alert" className="text-sm text-rose-300">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-rose-300">{tError(error)}</p> : null}
         {preference.error ? (
           <div className="space-y-2">
-            <p role="alert" className="text-sm text-rose-300">{preference.error}</p>
-            <button type="button" className={buttonClass} onClick={preference.retry}>Retry</button>
+            <p role="alert" className="text-sm text-rose-300">{tError(preference.error)}</p>
+            <button type="button" className={buttonClass} onClick={preference.retry}>{t("Retry")}</button>
           </div>
         ) : null}
         <p className="break-all text-xs text-white/65" role="status">
-          {ready ? project ? `Active · ${project}` : "All projects" : !key ? "Select a gateway to set a project." :
-            !preference.error ? "Loading project settings…" : null}
+          {ready ? project ? t("Active · {project}", { project }) : t("All projects") : !key ? t("Select a gateway to set a project.") :
+            !preference.error ? t("Loading project settings…") : null}
         </p>
       </form>
 
@@ -94,7 +96,7 @@ export function ProjectsPanel({
         <ProjectBriefing key={project} project={project} tasks={tasks}
           tasksLoading={tasksLoading} tasksError={tasksError} onOpenTask={onOpenTask} />
       ) : ready ? (
-        <p className="text-sm text-white/65">Set a project to see its daily briefing.</p>
+        <p className="text-sm text-white/65">{t("Set a project to see its daily briefing.")}</p>
       ) : null}
     </div>
   );
@@ -116,15 +118,15 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
     void fetch(`/api/office/github?${params}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const data = await response.json() as GitHubDashboardResponse & { error?: string };
-        if (!response.ok || !data.ready) throw new Error(data.error || data.message || "GitHub data is unavailable.");
+        if (!response.ok || !data.ready) throw new Error(data.error || data.message || t("GitHub data is unavailable."));
         if (normalizeGitHubProject(data.currentRepoSlug) !== project) {
-          throw new Error("GitHub did not confirm the active repository.");
+          throw new Error(t("GitHub did not confirm the active repository."));
         }
         if (!controller.signal.aborted) setGithub({ data });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setGithub({ error: error instanceof Error ? error.message : "GitHub data is unavailable." });
+          setGithub({ error: error instanceof Error ? error.message : t("GitHub data is unavailable.") });
         }
       });
     return () => controller.abort();
@@ -137,10 +139,10 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
     <section className="space-y-3 border-t border-white/10 pt-4" aria-labelledby="daily-project-briefing">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id="daily-project-briefing" className="font-semibold">Daily briefing</h2>
-          <p className="text-xs text-white/65">{today.toLocaleDateString(undefined, { dateStyle: "long" })}</p>
+          <h2 id="daily-project-briefing" className="font-semibold">{t("Daily briefing")}</h2>
+          <p className="text-xs text-white/65">{today.toLocaleDateString(formatLocale(), { dateStyle: "long" })}</p>
         </div>
-        <button type="button" className={buttonClass} aria-label="Refresh GitHub sources" disabled={!github}
+        <button type="button" className={buttonClass} aria-label={t("Refresh GitHub sources")} disabled={!github}
           onClick={() => { setGithub(null); setRevision((value) => value + 1); }}>
           <RefreshCw className="size-4" />
         </button>
@@ -149,13 +151,13 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
         {github?.data && (
           <a href={`https://github.com/${project}/pulls`} target="_blank" rel="noreferrer"
             className="inline-flex items-center gap-1 text-sky-300 underline underline-offset-2">
-            <Github className="size-3" /> Pull requests <ExternalLink className="size-3" />
+            <Github className="size-3" />{" "}{t("Pull requests")}{" "}<ExternalLink className="size-3" />
           </a>
         )}
-        {github?.error ? <p role="status" className="w-full break-words text-amber-200">GitHub · {github.error}</p> : null}
-        {!github ? <p role="status" className="text-white/65">Loading GitHub sources…</p> : null}
-        {tasksLoading ? <p role="status" className="text-white/65">Loading task evidence…</p> : null}
-        {tasksError ? <p role="status" className="w-full break-words text-amber-200">Task sync · {tasksError}</p> : null}
+        {github?.error ? <p role="status" className="w-full break-words text-amber-200">GitHub · {tError(github.error)}</p> : null}
+        {!github ? <p role="status" className="text-white/65">{t("Loading GitHub sources…")}</p> : null}
+        {tasksLoading ? <p role="status" className="text-white/65">{t("Loading task evidence…")}</p> : null}
+        {tasksError ? <p role="status" className="w-full break-words text-amber-200">{t("Task sync ·")}{" "}{tError(tasksError)}</p> : null}
       </div>
       {sections.map(({ title, items }) => (
         <div key={title} className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
@@ -173,13 +175,13 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
                   ) : (
                     <a href="#office-task-board" className="text-xs text-sky-300 underline underline-offset-2"
                       onClick={(event) => { event.preventDefault(); onOpenTask(source.id); }}>
-                      Open task
+                      {t("Open task")}
                     </a>
                   )}
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-1 text-xs text-white/60">No matching evidence.</p>}
+          ) : <p className="mt-1 text-xs text-white/60">{t("No matching evidence.")}</p>}
         </div>
       ))}
     </section>

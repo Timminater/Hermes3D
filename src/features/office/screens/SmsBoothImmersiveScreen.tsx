@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { CheckCheck, MessageSquareText, Send, Smartphone } from "lucide-react";
 import type { MockTextMessageScenario } from "@/lib/office/text/types";
 
@@ -28,16 +29,16 @@ export function SmsBoothImmersiveScreen({
 }) {
   const statusLabel =
     step === "selecting_contact"
-      ? "Selecting contact"
+      ? t("Selecting contact")
       : step === "composing"
-      ? "Composing"
+      ? t("Composing")
       : step === "sending"
-        ? "Sending"
+        ? t("Sending")
         : step === "delivered"
-          ? "Delivered"
+          ? t("Delivered")
           : step === "reply"
-            ? "Reply received"
-            : "Message complete";
+            ? t("Reply received")
+            : t("Message complete");
   const messageBody = typedMessage || scenario.messageText || "";
 
   return (
@@ -48,7 +49,7 @@ export function SmsBoothImmersiveScreen({
           <div className="rounded-[32px] border border-sky-300/18 bg-slate-950/65 p-8 shadow-[0_24px_90px_rgba(2,8,23,0.75)]">
             <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.28em] text-sky-200/70">
               <MessageSquareText className="h-4 w-4" />
-              Messaging Booth
+              {t("Messaging Booth")}
             </div>
             <div className="mt-4 text-4xl font-semibold tracking-[0.08em] text-sky-50">
               {scenario.recipient}
@@ -58,21 +59,21 @@ export function SmsBoothImmersiveScreen({
             </div>
             <div className="mt-8 rounded-[28px] border border-sky-300/16 bg-slate-900/90 p-6">
               <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.24em] text-sky-200/60">
-                <span>Typing from booth</span>
-                <span>iPhone relay</span>
+                <span>{t("Typing from booth")}</span>
+                <span>{t("iPhone relay")}</span>
               </div>
               <div className="mt-5 rounded-[24px] border border-slate-700 bg-slate-950/80 px-5 py-4 text-base leading-7 text-sky-50">
-                {messageBody || "Waiting for the first characters."}
+                {messageBody || t("Waiting for the first characters.")}
                 {step === "composing" ? <span className="ml-1 inline-block animate-pulse">|</span> : null}
               </div>
               <div className="mt-5 flex items-center justify-end gap-3 text-sm uppercase tracking-[0.22em]">
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-sky-300/22 bg-sky-400/10 px-4 py-2 text-sky-100/80">
                   <Smartphone className="h-4 w-4" />
-                  Active
+                  {t("Active")}
                 </div>
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-emerald-300/24 bg-emerald-400/10 px-4 py-2 text-emerald-100/80">
                   {step === "sending" ? <Send className="h-4 w-4" /> : <CheckCheck className="h-4 w-4" />}
-                  {step === "composing" ? "Drafting" : statusLabel}
+                  {step === "composing" ? t("Drafting") : statusLabel}
                 </div>
               </div>
             </div>
@@ -83,7 +84,7 @@ export function SmsBoothImmersiveScreen({
               <div className="absolute left-1/2 top-3 h-1.5 w-28 -translate-x-1/2 rounded-full bg-slate-700" />
               <div className="relative flex h-full flex-col overflow-hidden rounded-[34px] border border-sky-300/12 bg-[linear-gradient(180deg,#081225_0%,#020617_100%)] px-5 py-6">
                 <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.24em] text-sky-200/65">
-                  <span>Messages</span>
+                  <span>{t("Messages")}</span>
                   <Smartphone className="h-4 w-4" />
                 </div>
                 <div className="mt-5 text-center">
@@ -104,20 +105,20 @@ export function SmsBoothImmersiveScreen({
                     <div className="space-y-4">
                       <Bubble
                         align="right"
-                        label="Agent"
-                        text={messageBody || "Starting draft."}
+                        label={t("Agent")}
+                        text={messageBody || t("Starting draft.")}
                         tone="primary"
                       />
                       {step === "delivered" || step === "reply" || step === "complete" ? (
                         <div className="text-right text-[11px] uppercase tracking-[0.2em] text-sky-200/45">
-                          Delivered
+                          {t("Delivered")}
                         </div>
                       ) : null}
                       {step === "reply" || step === "complete" ? (
                         <Bubble
                           align="left"
                           label={scenario.recipient}
-                          text={scenario.confirmationText ?? "Delivered."}
+                          text={scenario.confirmationText ?? t("Delivered.")}
                           tone="secondary"
                         />
                       ) : null}
@@ -128,7 +129,11 @@ export function SmsBoothImmersiveScreen({
                   <PhoneKeyboard activeKey={activeKey} />
                 </div>
                 <div className="rounded-[24px] border border-sky-300/14 bg-slate-950/70 px-4 py-3 text-sm text-sky-100/78">
-                  {scenario.statusLine}
+                  {scenario.statusLine === `Text queued for ${scenario.recipient}.`
+                    ? t("Text queued for {name}.", { name: scenario.recipient })
+                    : scenario.statusLine === `Waiting for your message to ${scenario.recipient}.`
+                      ? t("Waiting for your message to {name}.", { name: scenario.recipient })
+                      : scenario.statusLine}
                 </div>
               </div>
             </div>
@@ -172,7 +177,7 @@ function ContactList({
             >
               <div className="text-sm font-medium">{contact}</div>
               <div className="mt-1 text-[11px] uppercase tracking-[0.18em] opacity-60">
-                {active ? "Opening conversation" : "Recent thread"}
+                {active ? t("Opening conversation") : t("Recent thread")}
               </div>
             </div>
           );
@@ -207,8 +212,8 @@ function PhoneKeyboard({ activeKey }: { activeKey: string | null }) {
       ))}
       <div className="flex items-center gap-2">
         <KeyboardKey label="123" active={false} className="w-[18%]" />
-        <KeyboardKey label="space" active={activeKey === "space"} className="flex-1" />
-        <KeyboardKey label="return" active={activeKey === "return"} className="w-[22%]" />
+        <KeyboardKey label={t("space")} active={activeKey === "space"} className="flex-1" />
+        <KeyboardKey label={t("return")} active={activeKey === "return"} className="w-[22%]" />
       </div>
     </div>
   );

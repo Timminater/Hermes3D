@@ -1,12 +1,14 @@
 "use client";
 
+import { formatLocale, t } from "@/i18n";
+
 import { useMemo, useState } from "react";
 
 import type { AgentState } from "@/features/agents/state/store";
 import type { RunRecord, RunTriggerKind } from "@/features/office/hooks/useRunLog";
 
 const formatClockTime = (timestampMs: number) =>
-  new Date(timestampMs).toLocaleTimeString([], {
+  new Date(timestampMs).toLocaleTimeString(formatLocale() ?? [], {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -14,14 +16,14 @@ const formatClockTime = (timestampMs: number) =>
 const formatDuration = (startedAt: number, endedAt: number | null) => {
   const deltaMs = Math.max(0, (endedAt ?? Date.now()) - startedAt);
   const seconds = Math.floor(deltaMs / 1000);
-  if (!endedAt) return `${Math.max(1, seconds)}s running`;
-  if (seconds < 60) return `${seconds}s`;
+  if (!endedAt) return t("{seconds}s running", { seconds: Math.max(1, seconds) });
+  if (seconds < 60) return t("{seconds}s", { seconds });
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
-  if (minutes < 60) return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
+  if (minutes < 60) return remainingSeconds > 0 ? t("{minutes}m {seconds}s", { minutes, seconds: remainingSeconds }) : t("{minutes}m", { minutes });
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
-  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+  return remainingMinutes > 0 ? t("{hours}h {minutes}m", { hours, minutes: remainingMinutes }) : t("{hours}h", { hours });
 };
 
 const TRIGGER_LABELS: Record<RunTriggerKind, string> = {
@@ -54,24 +56,24 @@ export function HistoryPanel({
     <section className="flex h-full min-h-0 flex-col">
       <div className="border-b border-cyan-500/10 px-4 py-3">
         <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/70">
-          Audit Log
+          {t("Audit Log")}
         </div>
         <div className="mt-1 font-mono text-[11px] text-white/40">
-          This session only. Lifecycle events are captured live from HQ.
+          {t("This session only. Lifecycle events are captured live from HQ.")}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-b border-cyan-500/10 px-4 py-3">
         <label className="flex flex-col gap-1">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-            Agent
+            {t("Agent")}
           </span>
           <select
             value={agentFilter}
             onChange={(event) => setAgentFilter(event.target.value)}
             className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
           >
-            <option value="all">All agents</option>
+            <option value="all">{t("All agents")}</option>
             {agents.map((agent) => (
               <option key={agent.agentId} value={agent.agentId}>
                 {agent.name || agent.agentId}
@@ -82,17 +84,17 @@ export function HistoryPanel({
 
         <label className="flex flex-col gap-1">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-            Trigger
+            {t("Trigger")}
           </span>
           <select
             value={triggerFilter}
             onChange={(event) => setTriggerFilter(event.target.value as "all" | RunTriggerKind)}
             className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
           >
-            <option value="all">All triggers</option>
-            <option value="user">User</option>
-            <option value="heartbeat">Heartbeat</option>
-            <option value="cron">Cron</option>
+            <option value="all">{t("All triggers")}</option>
+            <option value="user">{t("User")}</option>
+            <option value="heartbeat">{t("Heartbeat")}</option>
+            <option value="cron">{t("Cron")}</option>
           </select>
         </label>
       </div>
@@ -100,7 +102,7 @@ export function HistoryPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {filteredRuns.length === 0 ? (
           <div className="px-2 py-6 font-mono text-[11px] text-white/35">
-            No run records yet for this session.
+            {t("No run records yet for this session.")}
           </div>
         ) : (
           filteredRuns.map((run) => {
@@ -126,25 +128,25 @@ export function HistoryPanel({
                     {run.agentName}
                   </span>
                   <span className="rounded border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200">
-                    {TRIGGER_LABELS[run.trigger]}
+                    {t(TRIGGER_LABELS[run.trigger])}
                   </span>
                 </div>
 
                 <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-white/38">
                   <div>
-                    <div>Started</div>
+                    <div>{t("Started")}</div>
                     <div className="mt-1 text-[11px] text-white/75">{formatClockTime(run.startedAt)}</div>
                   </div>
                   <div>
-                    <div>Duration</div>
+                    <div>{t("Duration")}</div>
                     <div className="mt-1 text-[11px] text-white/75">
                       {formatDuration(run.startedAt, run.endedAt)}
                     </div>
                   </div>
                   <div>
-                    <div>Outcome</div>
+                    <div>{t("Outcome")}</div>
                     <div className="mt-1 text-[11px] text-white/75">
-                      {isRunning ? "Running" : run.outcome === "error" ? "Error" : "Completed"}
+                      {isRunning ? t("Running") : run.outcome === "error" ? t("Error") : t("Completed")}
                     </div>
                   </div>
                 </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LanguageSelect } from "@/i18n/LanguageSelect";
+import { t } from "@/i18n";
 import { useState } from "react";
 import { OFFICE_THEME_OPTIONS, useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
 import { OFFICE_LAYOUT_OPTIONS, type OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
@@ -114,16 +116,20 @@ export function SettingsPanel({
 
   return (
     <div className="px-4 py-4">
+      <div className="mb-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-white">
+        <LanguageSelect />
+        <p className="mt-1 text-[10px] text-white/75">{t("Changing the language reloads Studio.")}</p>
+      </div>
       <div className="rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-medium text-white">Studio title</div>
+            <div className="text-[11px] font-medium text-white">{t("Studio title")}</div>
             <div className="mt-1 text-[10px] text-white/75">
-              Customize the banner shown at the top of the office.
+              {t("Customize the banner shown at the top of the office.")}
             </div>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-            {officeTitleLoaded ? "Ready" : "Loading"}
+            {officeTitleLoaded ? t("Ready") : t("Loading")}
           </span>
         </div>
         <input
@@ -132,16 +138,16 @@ export function SettingsPanel({
           maxLength={48}
           disabled={!officeTitleLoaded}
           onChange={(event) => onOfficeTitleChange(event.target.value)}
-          placeholder={DEFAULT_OFFICE_TITLE}
+          placeholder={t(DEFAULT_OFFICE_TITLE)}
           className="mt-3 w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30 disabled:cursor-not-allowed disabled:opacity-50"
         />
         <div className="mt-2 text-[10px] text-white/50">
-          Used in the office scene header.
+          {t("Used in the office scene header.")}
         </div>
       </div>
       {onReducedMotionChange ? (
         <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
-          Reduce motion in the 3D office
+          {t("Reduce motion in the 3D office")}
           <input
             type="checkbox"
             checked={reducedMotion}
@@ -152,13 +158,13 @@ export function SettingsPanel({
       <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-medium text-white">Gateway</div>
+            <div className="text-[11px] font-medium text-white">{t("Gateway")}</div>
             <div className="mt-1 text-[10px] text-white/75">
-              Switch the active backend and update its saved endpoint details.
+              {t("Switch the active backend and update its saved endpoint details.")}
             </div>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-            {gatewayStateLabel}
+            {t(gatewayStateLabel)}
           </span>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -183,7 +189,7 @@ export function SettingsPanel({
                     : "border-cyan-500/10 bg-black/20 text-white/75 hover:border-cyan-400/25 hover:text-cyan-50"
                 }`}
               >
-                {label}
+                {t(label)}
               </button>
             );
           })}
@@ -191,7 +197,7 @@ export function SettingsPanel({
         <div className="mt-3 grid gap-3">
           <div>
             <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-              Upstream URL
+              {t("Upstream URL")}
             </div>
             <input
               type="text"
@@ -210,29 +216,29 @@ export function SettingsPanel({
           </div>
           <div>
             <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-              {tokenOptional ? "Upstream token (optional)" : "Upstream token"}
+              {tokenOptional ? t("Upstream token (optional)") : t("Upstream token")}
             </div>
             <input
               type="password"
               value={normalizedGatewayToken}
               onChange={(event) => onGatewayTokenChange?.(event.target.value)}
-              placeholder={tokenOptional ? "optional token" : "gateway token"}
+              placeholder={tokenOptional ? t("optional token") : t("gateway token")}
               className="w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
             />
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] text-white/60">
           <span className="font-mono">
-            Selected backend: {selectedAdapterType}
+            {t("Selected backend:")} {selectedAdapterType}
           </span>
           <span className="font-mono">
-            Active backend: {activeAdapterType}
+            {t("Active backend:")} {activeAdapterType}
           </span>
-          <span>Each backend keeps its own saved URL and token.</span>
+          <span>{t("Each backend keeps its own saved URL and token.")}</span>
         </div>
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="text-[10px] text-white/60">
-            Connect to apply the selected backend, or disconnect to return to the connection screen.
+            {t("Connect to apply the selected backend, or disconnect to return to the connection screen.")}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -241,7 +247,7 @@ export function SettingsPanel({
               disabled={gatewayConnectDisabled}
               className="rounded-md border border-cyan-500/20 bg-cyan-500/10 px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-cyan-50 transition-colors hover:border-cyan-400/40 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {gatewayStatus === "connecting" ? "Connecting..." : "Connect"}
+              {gatewayStatus === "connecting" ? t("Connecting...") : t("Connect")}
             </button>
             <button
               type="button"
@@ -249,7 +255,7 @@ export function SettingsPanel({
               disabled={gatewayDisconnectDisabled}
               className="rounded-md border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-rose-100 transition-colors hover:border-rose-400/40 hover:bg-rose-500/15 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Disconnect gateway
+              {t("Disconnect gateway")}
             </button>
           </div>
         </div>
@@ -257,13 +263,13 @@ export function SettingsPanel({
       <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-medium text-white">Remote office</div>
+            <div className="text-[11px] font-medium text-white">{t("Remote office")}</div>
             <div className="mt-1 text-[10px] text-white/75">
-              Attach a second read-only office from either another Hermes3D or a remote Hermes gateway.
+              {t("Attach a second read-only office from either another Hermes3D or a remote Hermes gateway.")}
             </div>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-            {remoteOfficeEnabled ? "Enabled" : "Disabled"}
+            {remoteOfficeEnabled ? t("Enabled") : t("Disabled")}
           </span>
         </div>
         <div className="ui-settings-row mt-3 flex min-h-[72px] items-center justify-between gap-6 rounded-lg border border-cyan-500/10 bg-black/15 px-4 py-3">
@@ -271,7 +277,7 @@ export function SettingsPanel({
             <button
               type="button"
               role="switch"
-              aria-label="Remote office"
+              aria-label={t("Remote office")}
               aria-checked={remoteOfficeEnabled}
               className={`ui-switch self-center ${remoteOfficeEnabled ? "ui-switch--on" : ""}`}
               onClick={() => onRemoteOfficeEnabledChange(!remoteOfficeEnabled)}
@@ -279,20 +285,20 @@ export function SettingsPanel({
               <span className="ui-switch-thumb" />
             </button>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-white">Show second office</span>
+              <span className="text-[11px] font-medium text-white">{t("Show second office")}</span>
               <span className="text-[10px] text-white/80">
-                Remote agents stay visible but non-interactive.
+                {t("Remote agents stay visible but non-interactive.")}
               </span>
             </div>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-            {remoteOfficeTokenConfigured ? "Token set" : "No token"}
+            {remoteOfficeTokenConfigured ? t("Token set") : t("No token")}
           </span>
         </div>
         <div className="mt-3 grid gap-3">
           <div>
             <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-              Source type
+              {t("Source type")}
             </div>
             <select
               value={remoteOfficeSourceKind}
@@ -303,23 +309,23 @@ export function SettingsPanel({
               }
               className="w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors focus:border-cyan-400/30"
             >
-              <option value="presence_endpoint">Remote Hermes3D presence endpoint</option>
-              <option value="hermes_gateway">Remote Hermes gateway</option>
+              <option value="presence_endpoint">{t("Remote Hermes3D presence endpoint")}</option>
+              <option value="hermes_gateway">{t("Remote Hermes gateway")}</option>
             </select>
             <div className="mt-1 text-[10px] text-white/50">
-              Use a presence endpoint when the other machine runs Hermes3D. Use gateway mode when the other machine only runs Hermes.
+              {t("Use a presence endpoint when the other machine runs Hermes3D. Use gateway mode when the other machine only runs Hermes.")}
             </div>
           </div>
           <div>
             <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-              Label
+              {t("Label")}
             </div>
             <input
               type="text"
               value={remoteOfficeLabel}
               maxLength={48}
               onChange={(event) => onRemoteOfficeLabelChange(event.target.value)}
-              placeholder="Remote Office"
+              placeholder={t("Remote Office")}
               className="w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] uppercase tracking-[0.14em] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
             />
           </div>
@@ -327,7 +333,7 @@ export function SettingsPanel({
             <>
               <div>
                 <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-                  Presence URL
+                  {t("Presence URL")}
                 </div>
                 <input
                   type="url"
@@ -337,19 +343,19 @@ export function SettingsPanel({
                   className="w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
                 />
                 <div className="mt-1 text-[10px] text-white/50">
-                  Studio polls this endpoint server-side when the other machine is also running Hermes3D.
+                  {t("Studio polls this endpoint server-side when the other machine is also running Hermes3D.")}
                 </div>
               </div>
               <div>
                 <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-                  Optional token
+                  {t("Optional token")}
                 </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="password"
                     value={remoteOfficeTokenDraft}
                     onChange={(event) => setRemoteOfficeTokenDraft(event.target.value)}
-                    placeholder={remoteOfficeTokenConfigured ? "Token configured. Enter a new one to replace it." : "Enter token"}
+                    placeholder={remoteOfficeTokenConfigured ? t("Token configured. Enter a new one to replace it.") : t("Enter token")}
                     className="min-w-0 flex-1 rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
                   />
                   <button
@@ -360,7 +366,7 @@ export function SettingsPanel({
                     }}
                     className="rounded-md border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.14em] text-cyan-100 transition-colors hover:border-cyan-400/40 hover:bg-cyan-500/15"
                   >
-                    Save
+                    {t("Save")}
                   </button>
                   {remoteOfficeTokenConfigured ? (
                     <button
@@ -371,7 +377,7 @@ export function SettingsPanel({
                       }}
                       className="rounded-md border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.14em] text-rose-100 transition-colors hover:border-rose-400/40 hover:bg-rose-500/15"
                     >
-                      Clear
+                      {t("Clear")}
                     </button>
                   ) : null}
                 </div>
@@ -381,7 +387,7 @@ export function SettingsPanel({
             <>
               <div>
                 <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-                  Gateway URL
+                  {t("Gateway URL")}
                 </div>
                 <input
                   type="text"
@@ -391,19 +397,19 @@ export function SettingsPanel({
                   className="w-full rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
                 />
                 <div className="mt-1 text-[10px] text-white/50">
-                  Hermes3D connects from the browser directly to the remote Hermes gateway and derives a read-only presence snapshot.
+                  {t("Hermes3D connects from the browser directly to the remote Hermes gateway and derives a read-only presence snapshot.")}
                 </div>
               </div>
               <div>
                 <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-cyan-100/65">
-                  Shared gateway token
+                  {t("Shared gateway token")}
                 </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="password"
                     value={remoteOfficeTokenDraft}
                     onChange={(event) => setRemoteOfficeTokenDraft(event.target.value)}
-                    placeholder={remoteOfficeTokenConfigured ? "Token configured. Enter a new one to replace it." : "Enter token"}
+                    placeholder={remoteOfficeTokenConfigured ? t("Token configured. Enter a new one to replace it.") : t("Enter token")}
                     className="min-w-0 flex-1 rounded-md border border-cyan-500/10 bg-black/25 px-3 py-2 text-[11px] text-cyan-100 outline-none transition-colors placeholder:text-cyan-100/30 focus:border-cyan-400/30"
                   />
                   <button
@@ -414,7 +420,7 @@ export function SettingsPanel({
                     }}
                     className="rounded-md border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.14em] text-cyan-100 transition-colors hover:border-cyan-400/40 hover:bg-cyan-500/15"
                   >
-                    Save
+                    {t("Save")}
                   </button>
                   {remoteOfficeTokenConfigured ? (
                     <button
@@ -425,12 +431,12 @@ export function SettingsPanel({
                       }}
                       className="rounded-md border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.14em] text-rose-100 transition-colors hover:border-rose-400/40 hover:bg-rose-500/15"
                     >
-                      Clear
+                      {t("Clear")}
                     </button>
                   ) : null}
                 </div>
                 <div className="mt-1 text-[10px] text-white/50">
-                  Optional. Browser-based remote presence and messaging can work without it when the remote gateway already allows your Control UI origin.
+                  {t("Optional. Browser-based remote presence and messaging can work without it when the remote gateway already allows your Control UI origin.")}
                 </div>
               </div>
             </>
@@ -440,9 +446,9 @@ export function SettingsPanel({
       <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-medium text-white">Onboarding</div>
+            <div className="text-[11px] font-medium text-white">{t("Onboarding")}</div>
             <div className="mt-1 text-[10px] text-white/75">
-              Re-open the onboarding wizard to test the new-user flow.
+              {t("Re-open the onboarding wizard to test the new-user flow.")}
             </div>
           </div>
           <button
@@ -450,15 +456,15 @@ export function SettingsPanel({
             onClick={() => onOpenOnboarding?.()}
             className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-emerald-100 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/15"
           >
-            Launch wizard
+            {t("Launch wizard")}
           </button>
         </div>
       </div>
       {renderMode && onRenderModeChange ? (
         <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
-          <div className="text-[11px] font-medium text-white">Office renderer</div>
+          <div className="text-[11px] font-medium text-white">{t("Office renderer")}</div>
           <div className="mt-1 text-[10px] text-white/75">
-            Pick the immersive 3D office or the lightweight 2D pixel office.
+            {t("Pick the immersive 3D office or the lightweight 2D pixel office.")}
           </div>
           <div className="mt-3 grid gap-2">
             {OFFICE_RENDER_MODE_OPTIONS.map((option) => {
@@ -475,14 +481,14 @@ export function SettingsPanel({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium">{option.label}</span>
+                    <span className="text-[11px] font-medium">{t(option.label)}</span>
                     {selected ? (
                       <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 text-[9px] uppercase tracking-[0.14em] text-cyan-100">
-                        Active
+                        {t("Active")}
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-1 text-[10px] text-white/65">{option.description}</div>
+                  <div className="mt-1 text-[10px] text-white/65">{t(option.description)}</div>
                 </button>
               );
             })}
@@ -491,7 +497,7 @@ export function SettingsPanel({
       ) : null}
       {officeLayout && onOfficeLayoutChange ? (
         <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
-          3D office layout
+          {t("3D office layout")}
           <select
             className="rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100 disabled:opacity-50"
             value={officeLayout}
@@ -502,13 +508,13 @@ export function SettingsPanel({
             }}
           >
             {OFFICE_LAYOUT_OPTIONS.map(({ id, label }) => (
-              <option key={id} value={id}>{label}</option>
+              <option key={id} value={id}>{t(label)}</option>
             ))}
           </select>
         </label>
       ) : null}
       <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
-        3D office theme
+        {t("3D office theme")}
         <select
           className="rounded-md border border-cyan-500/20 bg-slate-950 px-2 py-1 text-cyan-100"
           value={officeTheme}
@@ -518,15 +524,15 @@ export function SettingsPanel({
           }}
         >
           {OFFICE_THEME_OPTIONS.map(({ id, label }) => (
-            <option key={id} value={id}>{label}</option>
+            <option key={id} value={id}>{t(label)}</option>
           ))}
         </select>
       </label>
       {onSpeakerCameraChange ? (
         <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
           <span>
-            Follow speaking agents
-            <span className="mt-1 block text-[10px] text-white/75">Return to the previous view four seconds after a reply.</span>
+            {t("Follow speaking agents")}
+            <span className="mt-1 block text-[10px] text-white/75">{t("Return to the previous view four seconds after a reply.")}</span>
           </span>
           <input
             type="checkbox"
@@ -538,9 +544,9 @@ export function SettingsPanel({
       ) : null}
       {graphicsQuality && onGraphicsQualityChange ? (
         <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
-          <div className="text-[11px] font-medium text-white">Graphics quality</div>
+          <div className="text-[11px] font-medium text-white">{t("Graphics quality")}</div>
           <div className="mt-1 text-[10px] text-white/75">
-            Balance visual fidelity against performance in the 3D office.
+            {t("Balance visual fidelity against performance in the 3D office.")}
           </div>
           <div className="mt-3 grid gap-2">
             {GRAPHICS_QUALITY_OPTIONS.map((option) => {
@@ -556,9 +562,9 @@ export function SettingsPanel({
                       : "border-cyan-500/10 bg-black/15 text-white/80 hover:border-cyan-400/20 hover:bg-cyan-500/6"
                   }`}
                 >
-                  <div className="text-[11px] font-medium">{option.label}</div>
+                  <div className="text-[11px] font-medium">{t(option.label)}</div>
                   <div className="mt-1 text-[10px] text-white/65">
-                    {option.description}
+                    {t(option.description)}
                   </div>
                 </button>
               );

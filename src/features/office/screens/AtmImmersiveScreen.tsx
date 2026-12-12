@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLocale, t, tError } from "@/i18n";
 import { Check, Landmark, Lock, RefreshCw, Wallet } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
@@ -12,6 +13,19 @@ import {
   formatNumber,
   toDateInputValue,
 } from "@/lib/office/usageAnalyticsPresentation";
+
+function formatLedgerDate(date: string, short = false) {
+  const locale = formatLocale();
+  if (!locale) return short ? date.slice(5) : date;
+  const day = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return date;
+  return day.toLocaleDateString(locale, {
+    day: "numeric",
+    month: short ? "short" : "numeric",
+    year: short ? undefined : "numeric",
+    timeZone: "UTC",
+  });
+}
 
 const PIN_STORAGE_KEY = "hermes_atm_pin_code";
 
@@ -136,12 +150,12 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
           </div>
 
           <h2 className="text-[24px] font-medium tracking-[0.1em] text-[#dbfff6]">
-            {pinMode === "setup" ? "CREATE ACCESS PIN" : "ENTER PIN CODE"}
+            {pinMode === "setup" ? t("CREATE ACCESS PIN") : t("ENTER PIN CODE")}
           </h2>
           <p className="mt-2 text-[13px] uppercase tracking-[0.15em] text-[#83fff0]/60">
             {pinMode === "setup"
-              ? "Set a secure code for your treasury ledger"
-              : "Authentication required to view ledger"}
+              ? t("Set a secure code for your treasury ledger")
+              : t("Authentication required to view ledger")}
           </p>
 
           <div className="mb-8 mt-10 flex gap-4">
@@ -159,7 +173,7 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
 
           {error ? (
             <div className="animate-in slide-in-from-top-2 mb-6 rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-2 text-[13px] font-medium text-rose-200 fade-in">
-              {error}
+              {t(error)}
             </div>
           ) : null}
 
@@ -177,7 +191,7 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
               onClick={() => handleKeyPad("clear")}
               className="flex h-16 w-24 items-center justify-center rounded-xl border border-rose-500/20 bg-[#1a0505]/60 text-[14px] font-medium uppercase tracking-wider text-rose-200 transition-all hover:bg-rose-900/40 active:scale-95"
             >
-              Clear
+              {t("Clear")}
             </button>
             <button
               onClick={() => handleKeyPad("0")}
@@ -187,6 +201,7 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
             </button>
             <button
               onClick={() => handleKeyPad("submit")}
+              aria-label={t("Confirm PIN")}
               className="flex h-16 w-24 items-center justify-center rounded-xl border border-emerald-500/20 bg-[#051a10]/60 text-emerald-200 transition-all hover:bg-emerald-900/40 active:scale-95"
             >
               <Check className="h-6 w-6" />
@@ -206,25 +221,25 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
           <div>
             <div className="flex items-center gap-3 text-[12px] uppercase tracking-[0.32em] text-[#83fff0]/70">
               <Landmark className="h-4 w-4" />
-              Hermes Treasury ATM
+              {t("Hermes Treasury ATM")}
             </div>
             <div className="mt-3 text-[13px] uppercase tracking-[0.24em] text-[#7ddfd2]/62">
-              Token Usage Ledger
+              {t("Token Usage Ledger")}
             </div>
             <div className="mt-2 text-[44px] font-semibold tracking-[0.08em] text-[#dbfff6]">
               {formatNumber(usage.totals.totalTokens)}
             </div>
             <div className="mt-2 text-[15px] uppercase tracking-[0.28em] text-[#89fff1]/72">
-              Total tokens used
+              {t("Total tokens used")}
             </div>
             <div className="mt-4 inline-flex items-center rounded-full border border-[#7cffef]/20 bg-black/20 px-4 py-2 text-[13px] uppercase tracking-[0.24em] text-[#bafff7]/85">
-              USD equivalent {formatCurrency(usage.totals.totalCost)}
+              {t("USD equivalent {amount}", { amount: formatCurrency(usage.totals.totalCost) })}
             </div>
           </div>
           <div className="w-[320px] rounded-[24px] border border-[#7dfff0]/18 bg-black/22 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.34)]">
             <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.24em] text-[#88fff1]/62">
               <Wallet className="h-4 w-4" />
-              Account summary
+              {t("Account summary")}
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {[
@@ -242,30 +257,30 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
                       : "border-[#7dfff0]/16 bg-[#041315] text-[#8ffff3]/68 hover:border-[#7dfff0]/30 hover:text-[#dffff8]"
                   }`}
                 >
-                  {range.label}
+                  {t(range.label)}
                 </button>
               ))}
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <SummaryCard label="Input" value={formatCurrency(usage.totals.inputCost)} />
-              <SummaryCard label="Output" value={formatCurrency(usage.totals.outputCost)} />
-              <SummaryCard label="Cache read" value={formatCurrency(usage.totals.cacheReadCost)} />
-              <SummaryCard label="Cache write" value={formatCurrency(usage.totals.cacheWriteCost)} />
+              <SummaryCard label={t("Input")} value={formatCurrency(usage.totals.inputCost)} />
+              <SummaryCard label={t("Output")} value={formatCurrency(usage.totals.outputCost)} />
+              <SummaryCard label={t("Cache read")} value={formatCurrency(usage.totals.cacheReadCost)} />
+              <SummaryCard label={t("Cache write")} value={formatCurrency(usage.totals.cacheWriteCost)} />
             </div>
             <div className="mt-4 rounded-2xl border border-[#7dfff0]/12 bg-[#031314]/80 px-4 py-3 text-[12px] uppercase tracking-[0.18em] text-[#9ffef0]/76">
               {usage.lastRefreshedAt
-                ? `Last refresh ${new Date(usage.lastRefreshedAt).toLocaleTimeString()}`
+                ? t("Last refresh {time}", { time: new Date(usage.lastRefreshedAt).toLocaleTimeString(formatLocale()) })
                 : settingsLoaded
-                  ? "Awaiting first usage snapshot"
-                  : "Loading account preferences"}
+                  ? t("Awaiting first usage snapshot")
+                  : t("Loading account preferences")}
             </div>
           </div>
         </div>
 
         <div className="mt-7 space-y-6">
           <SectionCard
-            title="Usage Overview"
-            subtitle="Expanded Hermes expense data for the selected ledger window."
+            title={t("Usage Overview")}
+            subtitle={t("Expanded Hermes expense data for the selected ledger window.")}
             action={
               <button
                 type="button"
@@ -277,26 +292,26 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                Refresh
+                {t("Refresh")}
               </button>
             }
           >
-            {usage.error ? <EmptyPanelState message={usage.error} tone="danger" /> : null}
+            {usage.error ? <EmptyPanelState message={tError(usage.error)} tone="danger" /> : null}
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               {overviewCards.map((card) => (
-                <SummaryCard key={card.label} label={card.label} value={card.value} />
+                <SummaryCard key={card.label} label={t(card.label)} value={card.value} />
               ))}
             </div>
           </SectionCard>
 
           <SectionCard
-            title="Daily Withdrawals"
-            subtitle="Recent cost movement across the last seven days."
+            title={t("Daily Withdrawals")}
+            subtitle={t("Recent cost movement across the last seven days.")}
           >
             {usage.loading && recentCostDaily.length === 0 ? (
-              <EmptyPanelState message="Loading ATM ledger." />
+              <EmptyPanelState message={t("Loading ATM ledger.")} />
             ) : recentCostDaily.length === 0 ? (
-              <EmptyPanelState message="No token spend recorded for the current ledger window." />
+              <EmptyPanelState message={t("No token spend recorded for the current ledger window.")} />
             ) : (
               <div className="grid grid-cols-7 gap-3">
                 {recentCostDaily.map((entry) => {
@@ -310,11 +325,11 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
                         <div
                           className="w-full rounded-[14px] bg-[linear-gradient(180deg,#7effef_0%,#2cd3bf_100%)] shadow-[0_0_18px_rgba(85,255,231,0.32)]"
                           style={{ height: `${Math.max(8, heightPct)}%` }}
-                          title={`${entry.date} ${formatCurrency(entry.totalCost)}`}
+                          title={`${formatLedgerDate(entry.date)} ${formatCurrency(entry.totalCost)}`}
                         />
                       </div>
                       <div className="text-[11px] uppercase tracking-[0.16em] text-[#7bd9cd]/72">
-                        {entry.date.slice(5)}
+                        {formatLedgerDate(entry.date, true)}
                       </div>
                     </div>
                   );
@@ -325,27 +340,31 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <SectionCard
-              title="Activity By Day"
-              subtitle="Daily tokens, cost, messages, tool calls, and errors."
+              title={t("Activity By Day")}
+              subtitle={t("Daily tokens, cost, messages, tool calls, and errors.")}
             >
               <div className="space-y-3">
                 {usage.aggregates.daily.map((entry) => (
                   <ListRow
                     key={entry.date}
-                    title={entry.date}
-                    primary={`${formatCurrency(entry.cost)} · ${formatNumber(entry.tokens)} tokens`}
-                    secondary={`${formatNumber(entry.messages)} messages · ${formatNumber(entry.toolCalls)} tool calls · ${formatNumber(entry.errors)} errors`}
+                    title={formatLedgerDate(entry.date)}
+                    primary={t("{cost} · {count} tokens", { cost: formatCurrency(entry.cost), count: formatNumber(entry.tokens) })}
+                    secondary={t("{messages} messages · {tools} tool calls · {errors} errors", {
+                      messages: formatNumber(entry.messages),
+                      tools: formatNumber(entry.toolCalls),
+                      errors: formatNumber(entry.errors),
+                    })}
                   />
                 ))}
                 {usage.aggregates.daily.length === 0 ? (
-                  <EmptyPanelState message="No daily activity rows available yet." />
+                  <EmptyPanelState message={t("No daily activity rows available yet.")} />
                 ) : null}
               </div>
             </SectionCard>
 
             <SectionCard
-              title="Budget Alerts"
-              subtitle="Threshold warnings for daily, monthly, and per-agent spend."
+              title={t("Budget Alerts")}
+              subtitle={t("Threshold warnings for daily, monthly, and per-agent spend.")}
             >
               <div className="space-y-3">
                 {usage.budgetAlerts.map((alert) => (
@@ -367,7 +386,7 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
                 ))}
                 {usage.budgetAlerts.length === 0 ? (
                   <EmptyPanelState
-                    message="Budget thresholds are healthy for the current ATM ledger window."
+                    message={t("Budget thresholds are healthy for the current ATM ledger window.")}
                     tone="success"
                   />
                 ) : null}
@@ -376,78 +395,82 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
           </div>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <SectionCard title="Agent Expenses" subtitle="All agents ranked by total spend.">
+            <SectionCard title={t("Agent Expenses")} subtitle={t("All agents ranked by total spend.")}>
               <div className="space-y-3">
                 {usage.aggregates.byAgent.map((entry, index) => (
                   <ListRow
                     key={entry.agentId}
-                    title={`Account ${String(index + 1).padStart(2, "0")} · ${entry.agentName}`}
+                    title={t("Account {rank} · {name}", { rank: String(index + 1).padStart(2, "0"), name: entry.agentName })}
                     primary={formatCurrency(entry.totals.totalCost)}
-                    secondary={`${formatNumber(entry.totals.totalTokens)} tokens`}
+                    secondary={t("{count} tokens", { count: formatNumber(entry.totals.totalTokens) })}
                   />
                 ))}
                 {usage.aggregates.byAgent.length === 0 ? (
-                  <EmptyPanelState message="No agent token activity yet." />
+                  <EmptyPanelState message={t("No agent token activity yet.")} />
                 ) : null}
               </div>
             </SectionCard>
 
             <SectionCard
-              title="Model Expenses"
-              subtitle="Provider and model spend breakdown."
+              title={t("Model Expenses")}
+              subtitle={t("Provider and model spend breakdown.")}
             >
               <div className="space-y-3">
                 {usage.aggregates.byModel.map((entry, index) => (
                   <ListRow
                     key={`${entry.provider ?? "unknown"}:${entry.model ?? "unknown"}`}
-                    title={`Route ${String(index + 1).padStart(2, "0")} · ${entry.provider ?? "unknown"} / ${entry.model ?? "unknown"}`}
+                    title={t("Route {rank} · {provider} / {model}", {
+                      rank: String(index + 1).padStart(2, "0"),
+                      provider: entry.provider ?? t("unknown"),
+                      model: entry.model ?? t("unknown"),
+                    })}
                     primary={formatCurrency(entry.totals.totalCost)}
-                    secondary={`${formatNumber(entry.totals.totalTokens)} tokens`}
+                    secondary={t("{count} tokens", { count: formatNumber(entry.totals.totalTokens) })}
                   />
                 ))}
                 {usage.aggregates.byModel.length === 0 ? (
-                  <EmptyPanelState message="No model cost routes recorded yet." />
+                  <EmptyPanelState message={t("No model cost routes recorded yet.")} />
                 ) : null}
               </div>
             </SectionCard>
           </div>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <SectionCard title="Tool Usage" subtitle="All tools observed in the selected sessions.">
+            <SectionCard title={t("Tool Usage")} subtitle={t("All tools observed in the selected sessions.")}>
               <div className="space-y-3">
                 {usage.aggregates.tools.tools.map((tool, index) => (
                   <ListRow
                     key={tool.name}
-                    title={`Tool ${String(index + 1).padStart(2, "0")} · ${tool.name}`}
+                    title={t("Tool {rank} · {name}", { rank: String(index + 1).padStart(2, "0"), name: tool.name })}
                     primary={formatNumber(tool.count)}
-                    secondary="total invocations"
+                    secondary={t("total invocations")}
                   />
                 ))}
                 {usage.aggregates.tools.tools.length === 0 ? (
-                  <EmptyPanelState message="No tool usage has been recorded yet." />
+                  <EmptyPanelState message={t("No tool usage has been recorded yet.")} />
                 ) : null}
               </div>
             </SectionCard>
 
             <SectionCard
-              title="Message Totals"
-              subtitle="Conversation activity across all selected sessions."
+              title={t("Message Totals")}
+              subtitle={t("Conversation activity across all selected sessions.")}
             >
               <div className="grid grid-cols-2 gap-3">
                 <SummaryCard
-                  label="All Messages"
+                  label={t("All Messages")}
                   value={formatNumber(usage.aggregates.messages.total)}
                 />
                 <SummaryCard
-                  label="User"
+                  label={t("User")}
                   value={formatNumber(usage.aggregates.messages.user)}
                 />
                 <SummaryCard
-                  label="Assistant"
+                  label={t("Assistant")}
                   value={formatNumber(usage.aggregates.messages.assistant)}
                 />
                 <SummaryCard
-                  label="Tool Results"
+                  label={t("Tool Results")}
                   value={formatNumber(usage.aggregates.messages.toolResults)}
                 />
               </div>
@@ -455,26 +478,27 @@ export function AtmImmersiveScreen(props: OfficeUsageAnalyticsParams) {
           </div>
 
           <SectionCard
-            title="Recent Sessions"
-            subtitle="Latest sessions with cost and token totals."
+            title={t("Recent Sessions")}
+            subtitle={t("Latest sessions with cost and token totals.")}
           >
             <div className="space-y-3">
               {recentSessions.map((session) => (
                 <ListRow
                   key={session.key}
                   title={session.label ?? session.agentName ?? session.key}
-                  primary={`${formatCurrency(session.usage.totals.totalCost)} · ${formatNumber(
-                    session.usage.totals.totalTokens,
-                  )} tokens`}
-                  secondary={`${session.provider ?? "unknown"} / ${session.model ?? "unknown"} · ${
+                  primary={t("{cost} · {count} tokens", {
+                    cost: formatCurrency(session.usage.totals.totalCost),
+                    count: formatNumber(session.usage.totals.totalTokens),
+                  })}
+                  secondary={`${session.provider ?? t("unknown")} / ${session.model ?? t("unknown")} · ${
                     session.updatedAt
-                      ? new Date(session.updatedAt).toLocaleString()
-                      : "no timestamp"
+                      ? new Date(session.updatedAt).toLocaleString(formatLocale())
+                      : t("no timestamp")
                   }`}
                 />
               ))}
               {recentSessions.length === 0 ? (
-                <EmptyPanelState message="No sessions available for the selected range." />
+                <EmptyPanelState message={t("No sessions available for the selected range.")} />
               ) : null}
             </div>
           </SectionCard>

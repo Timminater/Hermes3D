@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { type ComponentProps, useCallback, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { isCompositionKey } from "@/lib/isTypingTarget";
@@ -90,7 +91,7 @@ export function KanbanImmersiveScreen({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Kanban Board"
+      aria-label={t("Kanban Board")}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-3 sm:bg-transparent sm:px-7"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -100,7 +101,7 @@ export function KanbanImmersiveScreen({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close Kanban Board"
+          aria-label={t("Close Kanban Board")}
           className="absolute right-1 top-1 z-10 sm:-right-5 sm:-top-5 flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/20 bg-[#0e0b07]/90 text-amber-200/70 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-white"
         >
           <X className="h-4 w-4" />
@@ -111,8 +112,8 @@ export function KanbanImmersiveScreen({
         >
           <div className="min-h-0 flex-1">
           <TaskBoardView
-            title="Hermes Task Board"
-            subtitle="Inbox, schedules, live runs, approvals, and learned skills."
+            title={t("Hermes Task Board")}
+            subtitle={t("Inbox, schedules, live runs, approvals, and learned skills.")}
             project={project}
             agents={agents}
             cardsByStatus={cardsByStatus}

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { Billboard, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -1357,7 +1358,7 @@ export const AgentModel = memo(function AgentModel({
               material-depthTest={false}
               material-depthWrite={false}
             >
-              click for full chat
+              {t("click for full chat")}
             </Text>
           ) : null}
         </Billboard>

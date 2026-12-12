@@ -1,5 +1,6 @@
 "use client";
 
+import { getLocale, plural, t } from "@/i18n";
 import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
 import { StreamSceneController } from "@/features/retro-office/systems/StreamSceneController";
 import { SpeakerCameraController } from "@/features/retro-office/systems/SpeakerCameraController";
@@ -88,6 +89,7 @@ import { buildMockTextMessageScenario } from "@/lib/office/text/mock";
 import type { MockTextMessageScenario } from "@/lib/office/text/types";
 import type { OfficeDeskMonitor } from "@/lib/office/deskMonitor";
 import type { OfficeAnimationState } from "@/lib/office/eventTriggers";
+import { formatStandupSpeech } from "@/lib/office/standup/presentation";
 import type { StandupMeeting } from "@/lib/office/standup/types";
 import type { SkillStatusEntry } from "@/lib/skills/types";
 import { DEFAULT_OFFICE_TITLE, type StudioGatewayAdapterType } from "@/lib/studio/settings";
@@ -151,6 +153,7 @@ import {
   createWallItem,
   getItemBaseSize,
   getItemRotationRadians,
+  ITEM_FOOTPRINT,
   nextUid,
   normalizeDegrees,
   resolveItemTypeKey,
@@ -373,6 +376,13 @@ const buildSmsContactList = (
   };
 };
 
+const formatOfficeNumber = (value: number, decimals = 0) => {
+  if (getLocale() === "nl") {
+    return value.toLocaleString("nl-NL", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  }
+  return decimals > 0 ? value.toFixed(decimals) : String(value);
+};
+
 type PaletteEntry = {
   type: string;
   label: string;
@@ -498,6 +508,14 @@ const PALETTE: PaletteEntry[] = [
   { type: "computer", label: "Computer", icon: "🖥️", defaults: {} },
   { type: "lamp", label: "Lamp", icon: "💡", defaults: {} },
 ];
+
+function getFurnitureDisplayName(item: FurnitureItem): string {
+  const paletteEntry = PALETTE.find((entry) => entry.type === item.type);
+  if (paletteEntry) return t(paletteEntry.label);
+  const type = resolveItemTypeKey(item);
+  const label = type.replaceAll("_", " ");
+  return Object.hasOwn(ITEM_FOOTPRINT, type) || type === "easel" ? t(label) : label;
+}
 
 // ============================================================
 // CAMERA SETUP — sets lookAt after mount
@@ -2727,10 +2745,10 @@ function RetroOfficeScene({
   officeTitleLoaded = false,
   remoteOfficeEnabled = false,
   remoteOfficeSourceKind = "presence_endpoint",
-  remoteOfficeLabel = "Remote Office",
+  remoteOfficeLabel = t("Remote Office"),
   remoteOfficePresenceUrl = "",
   remoteOfficeGatewayUrl = "",
-  remoteOfficeStatusText = "Remote office disabled.",
+  remoteOfficeStatusText = t("Remote office disabled."),
   remoteLayoutSnapshot = null,
   remoteOfficeTokenConfigured = false,
   audioSettings,
@@ -3136,7 +3154,7 @@ function RetroOfficeScene({
         (card) => card.agentId === standupMeeting.currentSpeakerAgentId,
       ) ?? null;
     if (!currentCard) return {};
-    return { [currentCard.agentId]: currentCard.speech };
+    return { [currentCard.agentId]: formatStandupSpeech(currentCard) };
   }, [standupMeeting]);
   const suppressSceneSpeechBubbles =
     standupMeeting?.phase === "gathering" ||
@@ -5663,16 +5681,16 @@ function RetroOfficeScene({
 
     const timer = window.setTimeout(() => {
       if (target.kind === "error") {
-        onStationRequestResult?.(stationRequest, target.message);
+        onStationRequestResult?.(stationRequest, t(target.message));
         return;
       }
       if (editMode) {
-        onStationRequestResult?.(stationRequest, "Finish editing the office layout before opening a workstation.");
+        onStationRequestResult?.(stationRequest, t("Finish editing the office layout before opening a workstation."));
         return;
       }
       if ((stationRequest.station === "phone" && phoneBoothAgentId) ||
           (stationRequest.station === "sms" && smsBoothAgentId)) {
-        onStationRequestResult?.(stationRequest, "An agent is already using this booth.");
+        onStationRequestResult?.(stationRequest, t("An agent is already using this booth."));
         return;
       }
       handleDeskClick(target.uid, stationRequest.station);
@@ -5926,7 +5944,7 @@ function RetroOfficeScene({
   }, [onDeskAssignmentChange, onSaveSharedFurniture, selectedItem, selectedUid, setFurniture]);
 
   const handleReset = () => {
-    if (!window.confirm("Reset the office to the default layout?")) return;
+    if (!window.confirm(t("Reset the office to the default layout?"))) return;
     const deskUids = furniture.filter((item) => item.type === "desk_cubicle").map((item) => item._uid);
     if (onSaveSharedFurniture) deskUids.forEach((uid) => pendingDeskResets.current.add(uid));
     else onDeskAssignmentsReset?.(deskUids);
@@ -6927,7 +6945,7 @@ function RetroOfficeScene({
 
   if (streamOutput) {
     return (
-      <div className="fixed inset-0 bg-black" data-stream-output="1" aria-label="Office camera">
+      <div className="fixed inset-0 bg-black" data-stream-output="1" aria-label={t("Office camera")}>
         {scene}
         <style>{"html:has([data-stream-output]) nextjs-portal { display: none !important; }"}</style>
       </div>
@@ -6938,12 +6956,12 @@ function RetroOfficeScene({
     <div className="relative h-full w-full overflow-hidden bg-[#1a1008] font-mono text-white max-lg:grid max-lg:grid-cols-[7.5rem_minmax(0,1fr)] max-lg:content-start max-lg:items-start max-lg:gap-2 max-lg:pt-3 max-lg:pr-10 max-lg:pl-3">
       {layoutSaveError ? (
         <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
-          {layoutSaveError}
+          {t(layoutSaveError)}
           <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furnitureRef.current, true)}>
-            Save this layout again
+            {t("Save this layout again")}
           </button>
           <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
-            Use saved layout
+            {t("Use saved layout")}
           </button>
         </div>
       ) : null}
@@ -6974,7 +6992,7 @@ function RetroOfficeScene({
             ).map(({ key, icon, title }) => (
               <button
                 key={key}
-                title={title}
+                title={t(title)}
                 onClick={() => {
                   claimCamera();
                   cameraPresetRef.current = resolveOfficeCameraPreset(key, officeLayout, overviewPreset);
@@ -6992,18 +7010,20 @@ function RetroOfficeScene({
               className="rounded-xl border border-emerald-500/20 bg-[#0b1410]/90 px-3 py-2 text-left shadow-lg backdrop-blur-sm transition-colors hover:border-emerald-400/35 hover:bg-[#102017]/95"
             >
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-200/80">
-                Standup
+                {t("Standup")}
               </div>
               <div className="mt-1 text-[11px] font-semibold text-white/90">
                 {standupMeeting.phase === "gathering"
-                  ? "Gathering in meeting room."
+                  ? t("Gathering in meeting room.")
                   : standupMeeting.phase === "in_progress"
-                    ? `Speaking: ${standupSpeakerCard?.agentName ?? "Team"}`
+                    ? t("Speaking: {name}", { name: standupSpeakerCard?.agentName ?? t("Team") })
                     : ""}
               </div>
               <div className="mt-1 font-mono text-[10px] text-white/50">
-                {standupMeeting.arrivedAgentIds.length}/
-                {standupMeeting.participantOrder.length} arrived
+                {t("{arrived}/{total} arrived", {
+                  arrived: formatOfficeNumber(standupMeeting.arrivedAgentIds.length),
+                  total: formatOfficeNumber(standupMeeting.participantOrder.length),
+                })}
               </div>
             </button>
           ) : null}
@@ -7014,7 +7034,7 @@ function RetroOfficeScene({
               className="rounded-xl border border-cyan-500/22 bg-[#09111a]/90 px-3 py-2 text-left shadow-lg backdrop-blur-sm transition-colors hover:border-cyan-300/40 hover:bg-[#0d1b28]/95"
             >
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200/80">
-                Kanban board
+                {t("Kanban board")}
               </div>
             </button>
           ) : null}
@@ -7027,7 +7047,7 @@ function RetroOfficeScene({
           <div className="flex min-w-0 items-center gap-3">
             <div className="h-px w-12 shrink-0 bg-gradient-to-r from-transparent to-amber-500/40 max-lg:hidden" />
             <span className="text-sm font-bold tracking-[0.3em] text-amber-300/80 uppercase max-lg:truncate">
-              {officeTitle}
+              {officeTitle === DEFAULT_OFFICE_TITLE ? t(DEFAULT_OFFICE_TITLE) : officeTitle}
             </span>
             <div className="h-px w-12 shrink-0 bg-gradient-to-l from-transparent to-amber-500/40 max-lg:hidden" />
           </div>
@@ -7108,7 +7128,7 @@ function RetroOfficeScene({
                   onClick={() => setAgentRosterOpen(true)}
                   className="flex h-8 min-w-8 items-center justify-center rounded-full border border-amber-900/30 bg-[#120e08] px-2 text-[10px] font-semibold text-amber-200 transition-colors hover:border-amber-500/40 hover:text-white"
                 >
-                  +{hiddenAgentCount}
+                  +{formatOfficeNumber(hiddenAgentCount)}
                 </button>
               ) : null}
             </div>
@@ -7119,8 +7139,8 @@ function RetroOfficeScene({
               className="inline-flex items-center gap-2 rounded-full border border-amber-900/25 bg-black/20 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-amber-100 transition-colors hover:border-amber-500/35 hover:text-white"
             >
               <Users className="h-3.5 w-3.5" />
-              <span>{agents.length}</span>
-              <span className="hidden sm:inline">agents</span>
+              <span>{formatOfficeNumber(agents.length)}</span>
+              <span className="hidden sm:inline">{t("agents")}</span>
             </button>
           </div>
 
@@ -7129,17 +7149,17 @@ function RetroOfficeScene({
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-500/70">
-                    Team roster
+                    {t("Team roster")}
                   </div>
                   <div className="mt-1 text-sm font-semibold text-amber-100">
-                    Compact view for larger fleets.
+                    {t("Compact view for larger fleets.")}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setAgentRosterOpen(false)}
                   className="rounded-full border border-amber-900/25 p-2 text-amber-200 transition-colors hover:border-amber-500/35 hover:text-white"
-                  aria-label="Close roster"
+                  aria-label={t("Close roster")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -7187,9 +7207,11 @@ function RetroOfficeScene({
                             {agent.name}
                           </div>
                           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-500/70">
-                            {isError ? "error" : working ? "working" : "idle"}
-                            {isRemoteAgent ? " · remote" : ""}
-                            {runCount > 0 ? ` · ${runCount} runs` : ""}
+                            {t(isError ? "error" : working ? "working" : "idle")}
+                            {isRemoteAgent ? t(" · remote") : ""}
+                            {runCount > 0
+                              ? plural(runCount, getLocale() === "nl" ? " · {count} run" : " · {count} runs", " · {count} runs")
+                              : ""}
                           </div>
                         </div>
                       </button>
@@ -7197,8 +7219,8 @@ function RetroOfficeScene({
                         type="button"
                         title={
                           followAgentId === agent.id
-                            ? "Exit follow cam"
-                            : "Follow cam"
+                            ? t("Exit follow cam")
+                            : t("Follow cam")
                         }
                         onClick={() =>
                           setFollowAgentId((prev) =>
@@ -7217,10 +7239,10 @@ function RetroOfficeScene({
                         type="button"
                         title={
                           isRemoteAgent
-                            ? "Remote office is view only"
+                            ? t("Remote office is view only")
                             : monitorAgentId === agent.id
-                              ? "Close desk monitor"
-                              : "Open desk monitor"
+                              ? t("Close desk monitor")
+                              : t("Open desk monitor")
                         }
                         disabled={isRemoteAgent}
                         onClick={() => {
@@ -7243,7 +7265,7 @@ function RetroOfficeScene({
                       {onAgentDelete && !isRemoteAgent ? (
                         <button
                           type="button"
-                          title="Delete agent"
+                          title={t("Delete agent")}
                           onClick={() => {
                             onAgentDelete(agent.id);
                             setAgentRosterOpen(false);
@@ -7303,7 +7325,7 @@ function RetroOfficeScene({
                     if (mins <= 0) return null;
                     return (
                       <div className="text-[9px] text-amber-700/70">
-                        last active {mins}m ago
+                        {t("last active {minutes}m ago", { minutes: formatOfficeNumber(mins) })}
                       </div>
                     );
                   })()}
@@ -7317,7 +7339,7 @@ function RetroOfficeScene({
                         : "bg-yellow-900/30 text-yellow-500 ring-1 ring-yellow-800/30"
                   }`}
                 >
-                  {isError ? "error" : working ? "working" : "idle"}
+                  {t(isError ? "error" : working ? "working" : "idle")}
                 </div>
               </div>
             </div>
@@ -7383,7 +7405,7 @@ function RetroOfficeScene({
                   setContextMenu(null);
                 }}
               >
-                Copy ID
+                {t("Copy ID")}
               </button>
             </div>
           );
@@ -7397,7 +7419,7 @@ function RetroOfficeScene({
           >
             <div className="flex items-center justify-between">
               <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-500/70">
-                Desk actions
+                {t("Desk actions")}
               </div>
               <button
                 type="button"
@@ -7407,20 +7429,20 @@ function RetroOfficeScene({
                 }}
                 className="rounded border border-amber-900/25 px-2 py-0.5 text-[10px] text-amber-200/70 transition-colors hover:border-amber-600/40 hover:text-amber-100"
               >
-                Close
+                {t("Close")}
               </button>
             </div>
             <div className="mt-2 rounded-md border border-amber-900/20 bg-[#1a120b] px-2.5 py-2 text-[11px] text-amber-100/90">
               {selectedDeskActionAssignedAgent ? (
                 <>
-                  Assigned agent:{" "}
+                  {t("Assigned agent:")}{" "}
                   <span className="font-semibold text-white">
                     {selectedDeskActionAssignedAgent.name}
                   </span>
                   .
                 </>
               ) : (
-                "Assigned agent: Unassigned."
+                t("Assigned agent: Unassigned.")
               )}
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -7430,7 +7452,7 @@ function RetroOfficeScene({
                 disabled={!selectedDeskActionAssignedAgentId}
                 className="rounded-md border border-emerald-700/35 bg-emerald-900/20 px-2 py-2 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-800/30 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                Go to desk
+                {t("Go to desk")}
               </button>
               <button
                 type="button"
@@ -7438,7 +7460,7 @@ function RetroOfficeScene({
                 disabled={!onDeskAssignmentChange}
                 className="rounded-md border border-amber-700/35 bg-amber-900/18 px-2 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-800/30 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                Assign agent
+                {t("Assign agent")}
               </button>
             </div>
             {deskAssignPickerOpen && onDeskAssignmentChange ? (
@@ -7454,7 +7476,7 @@ function RetroOfficeScene({
                   }}
                   className="w-full rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-2 text-[11px] text-amber-100 outline-none transition-colors focus:border-amber-500/50"
                 >
-                  <option value="">Unassigned desk.</option>
+                  <option value="">{t("Unassigned desk.")}</option>
                   {agents.map((agent) => (
                     <option key={agent.id} value={agent.id}>
                       {agent.name}
@@ -7476,10 +7498,10 @@ function RetroOfficeScene({
             <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[#120e08]/90 backdrop-blur-sm border border-amber-700/40 rounded-full px-3 py-1 z-20 pointer-events-none select-none">
               <Camera size={10} className="text-amber-400" />
               <span className="text-[10px] font-bold text-amber-300 tracking-widest uppercase">
-                {followed?.name ?? "Agent"}
+                {followed?.name ?? t("Agent")}
               </span>
               <span className="text-[9px] text-amber-600/60">
-                · click 📷 to exit
+                {t("· click 📷 to exit")}
               </span>
             </div>
           );
@@ -7490,7 +7512,7 @@ function RetroOfficeScene({
       !githubCommandArrived ? (
         <div className="pointer-events-none absolute top-16 left-1/2 z-20 -translate-x-1/2">
           <div className="rounded-full border border-cyan-300/18 bg-[#06101f]/88 px-4 py-2 text-[11px] uppercase tracking-[0.22em] text-cyan-100/78 backdrop-blur-sm">
-            Agent walking to the Code Review room.
+            {t("Agent walking to the Code Review room.")}
           </div>
         </div>
       ) : null}
@@ -7498,7 +7520,7 @@ function RetroOfficeScene({
       {!immersiveOverlayActive && qaTestingAgentId && !qaCommandArrived ? (
         <div className="pointer-events-none absolute top-28 left-1/2 z-20 -translate-x-1/2">
           <div className="rounded-full border border-violet-300/20 bg-[#12091d]/88 px-4 py-2 text-[11px] uppercase tracking-[0.22em] text-violet-100/80 backdrop-blur-sm">
-            Agent walking to the QA Lab.
+            {t("Agent walking to the QA Lab.")}
           </div>
         </div>
       ) : null}
@@ -7531,14 +7553,14 @@ function RetroOfficeScene({
           <div className="pointer-events-auto absolute right-[7vw] top-[7vh] flex items-center gap-3 rounded-full border border-white/10 bg-black/60 px-4 py-2 backdrop-blur-sm">
             <div className="h-2 w-2 rounded-full bg-emerald-400" />
             <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-emerald-200/90">
-              Monitor View
+              {t("Monitor View")}
             </div>
             <button
               type="button"
               onClick={() => onMonitorSelect?.(null)}
               className="rounded-full border border-white/10 px-3 py-1 text-[11px] text-white/70 transition-colors hover:border-white/20 hover:text-white"
             >
-              Exit
+              {t("Exit")}
             </button>
           </div>
         </div>
@@ -7611,7 +7633,7 @@ function RetroOfficeScene({
                   onGithubReviewDismiss?.();
                 }
               }}
-              aria-label="Close GitHub view"
+              aria-label={t("Close GitHub view")}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-cyan-300/20 bg-[#05111f]/82 text-[18px] leading-none text-cyan-100/78 backdrop-blur-sm transition-colors hover:border-cyan-200/40 hover:text-white"
             >
               X
@@ -7637,24 +7659,24 @@ function RetroOfficeScene({
               <div className="sticky top-0 z-10 flex items-center justify-between border-b border-violet-300/10 bg-[#0d0718]/95 px-8 py-5 backdrop-blur-sm">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-violet-200/72">
-                    QA Lab
+                    {t("QA Lab")}
                   </div>
                   <div className="mt-2 text-2xl font-semibold text-white/94">
-                    Testing Console
+                    {t("Testing Console")}
                   </div>
                 </div>
                 <div className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.24em] text-emerald-200/88">
-                  Verifying Build
+                  {t("Verifying Build")}
                 </div>
               </div>
               <div className="grid flex-1 grid-cols-[1.4fr_1fr] gap-6 px-8 py-6">
                 <div className="rounded-[22px] border border-violet-300/12 bg-black/26 p-5">
                   <div className="mb-4 flex items-center justify-between">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-violet-200/70">
-                      Active Workflow
+                      {t("Active Workflow")}
                     </div>
                     <div className="text-[11px] uppercase tracking-[0.22em] text-cyan-200/70">
-                      QA Ready
+                      {t("QA Ready")}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-sm">
@@ -7670,17 +7692,17 @@ function RetroOfficeScene({
                         key={step}
                         className="rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-3 text-white/82"
                       >
-                        {step}
+                        {t(step)}
                       </div>
                     ))}
                   </div>
                   <div className="mt-5 rounded-[20px] border border-violet-300/12 bg-[#120d22]/88 p-4">
                     <div className="flex items-center justify-between">
                       <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-violet-200/70">
-                        Pipeline Health
+                        {t("Pipeline Health")}
                       </div>
                       <div className="text-[11px] uppercase tracking-[0.22em] text-emerald-200/82">
-                        Stable
+                        {t("Stable")}
                       </div>
                     </div>
                     <div className="mt-4 space-y-3">
@@ -7703,7 +7725,7 @@ function RetroOfficeScene({
                       ].map((bar) => (
                         <div key={bar.label}>
                           <div className="mb-1 flex items-center justify-between text-[11px] text-white/68">
-                            <span>{bar.label}</span>
+                            <span>{t(bar.label)}</span>
                             <span>{bar.width}</span>
                           </div>
                           <div className="h-2 rounded-full bg-white/8">
@@ -7718,24 +7740,23 @@ function RetroOfficeScene({
                   </div>
                   <div className="mt-5 rounded-[20px] border border-cyan-300/12 bg-[#07111d]/86 p-4">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-cyan-200/72">
-                      Assigned Agent
+                      {t("Assigned Agent")}
                     </div>
                     <div className="mt-2 text-lg font-semibold text-cyan-50">
                       {qaTestingAgentId
                         ? (agents.find((agent) => agent.id === qaTestingAgentId)
-                            ?.name ?? "Agent")
-                        : "QA Operator"}
+                            ?.name ?? t("Agent"))
+                        : t("QA Operator")}
                     </div>
                     <div className="mt-2 text-sm leading-6 text-cyan-50/72">
-                      Running validation passes across the lab monitors and
-                      connected test devices.
+                      {t("Running validation passes across the lab monitors and connected test devices.")}
                     </div>
                   </div>
                 </div>
                 <div className="flex flex-col gap-4">
                   <div className="rounded-[22px] border border-violet-300/12 bg-black/26 p-5">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-violet-200/70">
-                      Device Wall
+                      {t("Device Wall")}
                     </div>
                     <div className="mt-4 space-y-3">
                       {[
@@ -7755,11 +7776,11 @@ function RetroOfficeScene({
                               }`}
                             />
                             <span className="text-sm text-white/82">
-                              {label}
+                              {t(label)}
                             </span>
                           </div>
                           <span className="text-[11px] uppercase tracking-[0.22em] text-emerald-200/78">
-                            {state}
+                            {t(state)}
                           </span>
                         </div>
                       ))}
@@ -7767,7 +7788,7 @@ function RetroOfficeScene({
                   </div>
                   <div className="rounded-[22px] border border-cyan-300/12 bg-[#07111d]/88 p-5">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-cyan-200/72">
-                      Live Findings
+                      {t("Live Findings")}
                     </div>
                     <div className="mt-4 space-y-3 text-sm">
                       {[
@@ -7779,14 +7800,14 @@ function RetroOfficeScene({
                           key={finding}
                           className="rounded-2xl border border-cyan-300/10 bg-cyan-300/[0.04] px-4 py-3 text-cyan-50/78"
                         >
-                          {finding}
+                          {t(finding)}
                         </div>
                       ))}
                     </div>
                   </div>
                   <div className="rounded-[22px] border border-amber-300/12 bg-[#161007]/88 p-5">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-amber-200/72">
-                      Suggested Prompts
+                      {t("Suggested Prompts")}
                     </div>
                     <div className="mt-4 space-y-2 text-sm text-amber-50/78">
                       <div>`write tests`</div>
@@ -7811,7 +7832,7 @@ function RetroOfficeScene({
                   onQaLabDismiss?.();
                 }
               }}
-              aria-label="Close QA lab view"
+              aria-label={t("Close QA lab view")}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-violet-300/20 bg-[#12091d]/82 text-[18px] leading-none text-violet-100/78 backdrop-blur-sm transition-colors hover:border-violet-200/40 hover:text-white"
             >
               X
@@ -7853,7 +7874,7 @@ function RetroOfficeScene({
                 }
                 closeManualSmsBoothView();
               }}
-              aria-label="Close messaging booth view"
+              aria-label={t("Close messaging booth view")}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/20 bg-[#03111f]/82 text-[18px] leading-none text-sky-50/78 backdrop-blur-sm transition-colors hover:border-sky-200/40 hover:text-white"
             >
               X
@@ -7878,6 +7899,7 @@ function RetroOfficeScene({
               scenario={effectivePhoneCallScenario}
               step={phoneCallStep}
               typedDigits={dialedDigits}
+              sampleContact={!phoneBoothAgentId}
               speechEnabled={boothSpeechEnabled && !(stationVisit?.station === "phone" && !phoneBoothAgentId)}
             />}
           </div>
@@ -7893,7 +7915,7 @@ function RetroOfficeScene({
                 }
                 closeManualPhoneBoothView();
               }}
-              aria-label="Close phone booth view"
+              aria-label={t("Close phone booth view")}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-sky-200/20 bg-[#03111f]/82 text-[18px] leading-none text-sky-50/78 backdrop-blur-sm transition-colors hover:border-sky-200/40 hover:text-white"
             >
               X
@@ -7921,7 +7943,7 @@ function RetroOfficeScene({
             <button
               type="button"
               onClick={() => setActiveAtmUid(null)}
-              aria-label="Close ATM view"
+              aria-label={t("Close ATM view")}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-[#8efff2]/20 bg-[#031214]/82 text-[18px] leading-none text-[#d7fff9]/78 backdrop-blur-sm transition-colors hover:border-[#8efff2]/40 hover:text-white"
             >
               X
@@ -7933,7 +7955,7 @@ function RetroOfficeScene({
       {/* Edit mode badge. */}
       {!immersiveOverlayActive && editMode && (
         <div className="absolute top-3 left-3 px-3 py-1 rounded-md bg-amber-500/90 text-[#1a1008] text-xs font-bold uppercase tracking-widest pointer-events-none z-10">
-          Edit Mode
+          {t("Edit Mode")}
         </div>
       )}
 
@@ -7942,21 +7964,21 @@ function RetroOfficeScene({
           <div className="mb-3 flex items-start justify-between gap-3">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-500/65">
-                Selected
+                {t("Selected")}
               </div>
               <div className="mt-1 text-xs font-semibold text-amber-100">
-                {PALETTE.find((entry) => entry.type === selectedItem.type)
-                  ?.label ??
-                  resolveItemTypeKey(selectedItem).replaceAll("_", " ")}
+                {getFurnitureDisplayName(selectedItem)}
               </div>
               <div className="mt-1 text-[10px] text-amber-500/55">
-                rot {Math.round(selectedItem.facing ?? 0)} deg · lift{" "}
-                {(selectedItem.elevation ?? 0).toFixed(2)}
+                {t("rot {rotation} deg · lift {height}", {
+                  rotation: formatOfficeNumber(Math.round(selectedItem.facing ?? 0)),
+                  height: formatOfficeNumber(selectedItem.elevation ?? 0, 2),
+                })}
               </div>
             </div>
             <button
               onClick={closeSelectedEditor}
-              title="Close object editor"
+              title={t("Close object editor")}
               className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-800/25 bg-[#1c1610] text-amber-300/80 transition-colors hover:bg-[#261e16] hover:text-amber-200"
             >
               <X size={12} />
@@ -7964,7 +7986,7 @@ function RetroOfficeScene({
           </div>
           <div className="mb-3">
             <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-500/65">
-              Move
+              {t("Move")}
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               <div />
@@ -7972,33 +7994,33 @@ function RetroOfficeScene({
                 onClick={() => moveSelectedItem(0, -SNAP_GRID)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Forward
+                {t("Forward")}
               </button>
               <div />
               <button
                 onClick={() => moveSelectedItem(-SNAP_GRID, 0)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Left
+                {t("Left")}
               </button>
               <button
                 onClick={() => moveSelectedItem(0, 0, ELEVATION_STEP)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Up
+                {t("Up")}
               </button>
               <button
                 onClick={() => moveSelectedItem(SNAP_GRID, 0)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Right
+                {t("Right")}
               </button>
               <div />
               <button
                 onClick={() => moveSelectedItem(0, SNAP_GRID)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Back
+                {t("Back")}
               </button>
               <div />
               <div />
@@ -8006,38 +8028,37 @@ function RetroOfficeScene({
                 onClick={() => moveSelectedItem(0, 0, -ELEVATION_STEP)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                Down
+                {t("Down")}
               </button>
               <div />
             </div>
           </div>
           <div>
             <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-500/65">
-              Rotate
+              {t("Rotate")}
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 onClick={() => rotateSelectedItem(-ROTATION_STEP_DEG)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                -15 deg
+                {t("-15 deg")}
               </button>
               <button
                 onClick={() => rotateSelectedItem(ROTATION_STEP_DEG)}
                 className="rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 hover:bg-[#261e16]"
               >
-                +15 deg
+                {t("+15 deg")}
               </button>
             </div>
             <div className="mt-2 text-[10px] text-amber-500/50">
-              Arrows move on the floor. PageUp and PageDown lift. [ and ]
-              rotate.
+              {t("Arrows move on the floor. PageUp and PageDown lift. [ and ] rotate.")}
             </div>
           </div>
           {selectedItem.type === "desk_cubicle" ? (
             <div className="mt-3 border-t border-amber-900/20 pt-3">
               <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-500/65">
-                Desk Assignment
+                {t("Desk Assignment")}
               </div>
               <select
                 value={selectedDeskAssignmentAgentId}
@@ -8050,7 +8071,7 @@ function RetroOfficeScene({
                 }}
                 className="w-full rounded-md border border-amber-800/25 bg-[#1c1610] px-2 py-2 text-[11px] text-amber-100 outline-none transition-colors focus:border-amber-500/50"
               >
-                <option value="">Unassigned desk.</option>
+                <option value="">{t("Unassigned desk.")}</option>
                 {agents.map((agent) => (
                   <option key={agent.id} value={agent.id}>
                     {agent.name}
@@ -8058,7 +8079,7 @@ function RetroOfficeScene({
                 ))}
               </select>
               <div className="mt-2 text-[10px] text-amber-500/50">
-                Assigning a desk makes `target: desk` route that agent here.
+                {t("Assigning a desk makes `target: desk` route that agent here.")}
               </div>
             </div>
           ) : null}
@@ -8069,7 +8090,7 @@ function RetroOfficeScene({
       {!immersiveOverlayActive && editMode && drawerOpen && !selectedItem && (
         <div className="absolute bottom-14 right-3 w-52 max-h-[calc(100vh-100px)] overflow-y-auto rounded-lg bg-[#1c1610]/95 border border-amber-800/20 p-3 shadow-xl backdrop-blur-sm z-20">
           <div className="text-[10px] text-amber-500/70 font-bold uppercase tracking-widest mb-3">
-            Objects
+            {t("Objects")}
           </div>
           <div className="grid grid-cols-2 gap-2">
             {PALETTE.map((entry) => (
@@ -8086,7 +8107,7 @@ function RetroOfficeScene({
               >
                 <span className="text-lg leading-none">{entry.icon}</span>
                 <span className="text-[9px] font-semibold uppercase tracking-wider leading-tight">
-                  {entry.label}
+                  {t(entry.label)}
                 </span>
               </button>
             ))}
@@ -8112,17 +8133,17 @@ function RetroOfficeScene({
           {onAddAgent ? (
             <button
               onClick={onAddAgent}
-              title="Add agent"
+              title={t("Add agent")}
               className="flex h-7 items-center justify-center gap-1 rounded-md border border-cyan-500/35 bg-[#071018]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-cyan-200 transition-all backdrop-blur-sm hover:border-cyan-400/55 hover:text-white"
             >
               <UserPlus size={12} />
-              <span>Add</span>
+              <span>{t("Add")}</span>
             </button>
           ) : null}
           {onRenderModeChange ? (
             <button
               onClick={() => changeOfficeRenderMode("2d")}
-              title="Switch to the 2D pixel office"
+              title={t("Switch to the 2D pixel office")}
               className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
             >
               <span>2D</span>
@@ -8136,21 +8157,21 @@ function RetroOfficeScene({
                   ? "border-amber-400/25 bg-amber-500/10 text-amber-100"
                   : "border-rose-400/25 bg-rose-500/10 text-rose-100"
             }`}
-            title={`Runtime: ${activeAdapterType} (${gatewayStatus})`}
+            title={t("Runtime: {adapter} ({status})", { adapter: activeAdapterType, status: t(gatewayStatus) })}
           >
-            {activeAdapterType} • {gatewayStatus}
+            {activeAdapterType} • {t(gatewayStatus)}
           </div>
           {/* New Idea 7: Heatmap toggle. */}
           <button
             onClick={() => setHeatmapMode((p) => !p)}
-            title="Toggle heatmap"
+            title={t("Toggle heatmap")}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${heatmapMode ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <MapIcon size={12} />
           </button>
           <button
             onClick={() => setTrailMode((p) => !p)}
-            title="Toggle trails"
+            title={t("Toggle trails")}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${trailMode ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <Maximize size={12} />
@@ -8158,7 +8179,7 @@ function RetroOfficeScene({
           {/* Edit office toggle. */}
           <button
             onClick={toggleEdit}
-            title={editMode ? "Done editing" : "Edit office"}
+            title={editMode ? t("Done editing") : t("Edit office")}
             disabled={Boolean(onSaveSharedFurniture && !sharedFurnitureHydrated)}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${editMode ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
@@ -8170,8 +8191,8 @@ function RetroOfficeScene({
           </button>
           <button
             onClick={() => setSettingsModalOpen(true)}
-            title="Studio settings"
-            aria-label="Studio settings"
+            title={t("Studio settings")}
+            aria-label={t("Studio settings")}
             className={`w-7 h-7 flex items-center justify-center rounded-md transition-all backdrop-blur-sm border ${settingsModalOpen ? "bg-amber-500/30 text-amber-300 border-amber-500/50" : "bg-[#1c1610]/80 text-amber-500/40 border-amber-900/20 hover:text-amber-400"}`}
           >
             <Settings2 size={12} />
@@ -8182,30 +8203,30 @@ function RetroOfficeScene({
                 <span className="text-[10px] text-amber-400/70">
                   {drag.itemType === "wall"
                     ? wallDrawStart
-                      ? "Click the end point to finish the wall."
-                      : "Click a start point, then click again to finish the wall."
-                    : "Click floor to place. Esc cancels."}
+                      ? t("Click the end point to finish the wall.")
+                      : t("Click a start point, then click again to finish the wall.")
+                    : t("Click floor to place. Esc cancels.")}
                 </span>
               )}
               <button
                 onClick={handleReset}
                 className="px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#2a1e14]/90 text-amber-400/60 border border-amber-800/20 hover:bg-[#3a2a1a] backdrop-blur-sm"
               >
-                Reset
+                {t("Reset")}
               </button>
               {selectedUid && (
                 <button
                   onClick={handleDelete}
                   className="px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-red-900/40 text-red-400 border border-red-800/30 hover:bg-red-900/60 backdrop-blur-sm"
                 >
-                  Delete
+                  {t("Delete")}
                 </button>
               )}
               <button
                 onClick={() => setDrawerOpen((p) => !p)}
                 className="px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#2a1e14]/90 text-amber-400 border border-amber-800/30 hover:bg-[#3a2a1a] backdrop-blur-sm"
               >
-                {drawerOpen ? "Hide Objects" : "Show Objects"}
+                {drawerOpen ? t("Hide Objects") : t("Show Objects")}
               </button>
             </>
           )}
@@ -8217,17 +8238,17 @@ function RetroOfficeScene({
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">
-                  STUDIO SETTINGS
+                  {t("STUDIO SETTINGS")}
                 </div>
                 <div className="mt-1 text-[11px] text-white/45">
-                  Customize the office banner and spoken replies across the app.
+                  {t("Customize the office banner and spoken replies across the app.")}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSettingsModalOpen(false)}
                 className="flex h-7 w-7 items-center justify-center rounded-md border border-cyan-500/10 bg-black/20 text-cyan-100/70 transition-colors hover:border-cyan-400/30 hover:text-cyan-100"
-                aria-label="Close studio settings"
+                aria-label={t("Close studio settings")}
               >
                 <X size={12} />
               </button>
@@ -8314,21 +8335,21 @@ function RetroOfficeScene({
                   className="flex items-center gap-2 bg-black/60 backdrop-blur-sm rounded-full px-3 py-1 text-[10px] font-mono"
                 >
                   <span className="text-amber-400/80 font-semibold">{ev.name}</span>
-                  <span className="text-amber-600/70">{ev.text}</span>
+                  <span className="text-amber-600/70">{ev.kind === "status" ? t(ev.text) : ev.text}</span>
                 </div>
               ))}
             {/* Ideas 6 + 8: Gateway status, agent counts, vibe score. */}
             <div className="flex items-center gap-3 bg-black/60 backdrop-blur-sm rounded-full px-3 py-1 text-[10px] font-mono">
               <span className="text-amber-500/60">
-                {agents.filter((a) => a.status === "working").length} working
+                {t("{count} working", { count: formatOfficeNumber(agents.filter((a) => a.status === "working").length) })}
               </span>
               <span className="opacity-30">·</span>
               <span className="text-amber-500/60">
-                {agents.filter((a) => a.status === "idle").length} idle
+                {t("{count} idle", { count: formatOfficeNumber(agents.filter((a) => a.status === "idle").length) })}
               </span>
               <span className="opacity-30">·</span>
               <span className="text-amber-500/60">
-                {agents.filter((a) => a.status === "error").length} error
+                {t("{count} error", { count: formatOfficeNumber(agents.filter((a) => a.status === "error").length) })}
               </span>
               {/* New Idea 6: Vibe score with animated EQ bars. */}
               {(() => {
@@ -8357,7 +8378,7 @@ function RetroOfficeScene({
                         />
                       ))}
                     </span>
-                    <span className="text-amber-500/50">{label}</span>
+                    <span className="text-amber-500/50">{t(label)}</span>
                   </>
                 );
               })()}
@@ -8365,14 +8386,14 @@ function RetroOfficeScene({
                 <>
                   <span className="opacity-30">·</span>
                   <span className="text-amber-400/40">
-                    drag · scroll · space+drag · dbl-click
+                    {t("drag · scroll · space+drag · dbl-click")}
                   </span>
                 </>
               )}
               {spaceDown && (
                 <>
                   <span className="opacity-30">·</span>
-                  <span className="text-amber-300/80">pan mode</span>
+                  <span className="text-amber-300/80">{t("pan mode")}</span>
                 </>
               )}
             </div>

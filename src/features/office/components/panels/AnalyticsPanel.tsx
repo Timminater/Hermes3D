@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { formatLocale, plural, t, tError } from "@/i18n";
+
+import { useMemo, useRef, useState } from "react";
 
 import { CalendarDays } from "lucide-react";
 
@@ -16,34 +18,74 @@ import {
 } from "@/lib/office/usageAnalyticsPresentation";
 import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
 
+const formatDailyDate = (value: string, short = false) => {
+  const locale = formatLocale();
+  const date = new Date(value);
+  if (!locale || !Number.isFinite(date.getTime())) return short ? value.slice(5) : value;
+  return date.toLocaleDateString(locale, {
+    day: "numeric",
+    month: short ? "short" : "long",
+    year: short ? undefined : "numeric",
+    timeZone: "UTC",
+  });
+};
+
 const formatPercent = (value: number | null | undefined) => {
-  if (value === null || value === undefined) return "n/a";
+  if (value === null || value === undefined) return t("n/a");
   return `${Math.round(value * 100)}%`;
 };
 
 const formatDuration = (valueMs: number | null | undefined) => {
-  if (!valueMs) return "n/a";
+  if (!valueMs) return t("n/a");
   const seconds = Math.round(valueMs / 1000);
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return t("{seconds}s", { seconds });
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
   if (minutes < 60) {
-    return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
+    return remainingSeconds > 0 ? t("{minutes}m {seconds}s", { minutes, seconds: remainingSeconds }) : t("{minutes}m", { minutes });
   }
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
-  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+  return remainingMinutes > 0 ? t("{hours}h {minutes}m", { hours, minutes: remainingMinutes }) : t("{hours}h", { hours });
 };
 
-const formatBudgetInput = (value: number | null) => (value === null ? "" : String(value));
+function BudgetInput({ label, value, onValueChange, placeholder, inputMode = "decimal" }: {
+  label: string;
+  value: number | null;
+  onValueChange: (value: number | null) => void;
+  placeholder?: string;
+  inputMode?: "decimal" | "numeric";
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const decimalComma = Boolean(formatLocale());
+  const displayValue = value === null ? "" : String(value);
 
-const parseBudgetInput = (value: string): number | null => {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return parsed;
-};
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="font-mono text-[10px] text-white/35">{label}</span>
+      <input
+        value={draft ?? (decimalComma ? displayValue.replace(".", ",") : displayValue)}
+        onChange={(event) => {
+          const text = event.target.value;
+          setDraft(text);
+          const trimmed = text.trim();
+          if (!trimmed) return;
+          const amount = Number(decimalComma ? trimmed.replace(",", ".") : trimmed);
+          if (Number.isFinite(amount) && amount >= 0 && amount !== value) {
+            onValueChange(amount);
+          }
+        }}
+        onBlur={() => {
+          if (draft !== null && !draft.trim() && value !== null) onValueChange(null);
+          setDraft(null);
+        }}
+        placeholder={placeholder}
+        inputMode={inputMode}
+        className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none placeholder:text-white/20"
+      />
+    </label>
+  );
+}
 
 const StatCard = ({
   label,
@@ -75,7 +117,7 @@ const DatePickerField = ({
   value,
   onChange,
 }: {
-  label: string;
+  label: "Start" | "End";
   value: string;
   onChange: (value: string) => void;
 }) => {
@@ -84,7 +126,7 @@ const DatePickerField = ({
   return (
     <label className="flex flex-col gap-1">
       <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-        {label}
+        {t(label)}
       </span>
       <div className="relative">
         <input
@@ -99,7 +141,7 @@ const DatePickerField = ({
           type="button"
           onClick={() => openNativeDatePicker(inputRef.current)}
           className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-white/40 transition-colors hover:text-cyan-200"
-          aria-label={`Open ${label.toLowerCase()} calendar`}
+          aria-label={label === "Start" ? t("Open start calendar") : t("Open end calendar")}
         >
           <CalendarDays className="h-3.5 w-3.5" />
         </button>
@@ -169,10 +211,10 @@ export function AnalyticsPanel({
     <section className="flex h-full min-h-0 flex-col">
       <div className="border-b border-cyan-500/10 px-4 py-3">
         <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/70">
-          Analytics
+          {t("Analytics")}
         </div>
         <div className="mt-1 font-mono text-[11px] text-white/40">
-          Real usage, spend, and agent trust metrics for headquarters.
+          {t("Real usage, spend, and agent trust metrics for headquarters.")}
         </div>
       </div>
 
@@ -185,21 +227,21 @@ export function AnalyticsPanel({
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="font-mono text-[10px] text-white/35">
             {usage.lastRefreshedAt
-              ? `Last refresh ${new Date(usage.lastRefreshedAt).toLocaleTimeString()}`
-              : "No analytics snapshot yet"}
+              ? t("Last refresh {time}", { time: new Date(usage.lastRefreshedAt).toLocaleTimeString(formatLocale()) })
+              : t("No analytics snapshot yet")}
           </div>
           <button
             type="button"
             onClick={() => void usage.refresh()}
             className="rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
           >
-            Refresh
+            {t("Refresh")}
           </button>
         </div>
 
         {usage.error ? (
           <div className="mt-3 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-100">
-            {usage.error}
+            {tError(usage.error)}
           </div>
         ) : null}
 
@@ -213,100 +255,74 @@ export function AnalyticsPanel({
           </div>
         ) : settingsLoaded ? (
           <div className="mt-3 rounded border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-100">
-            Budgets are within threshold.
+            {t("Budgets are within threshold.")}
           </div>
         ) : null}
 
         <div className="mt-4 grid grid-cols-2 gap-2">
           <StatCard
-            label="Total Spend"
+            label={t("Total Spend")}
             value={formatCurrency(usage.totals.totalCost)}
-            hint="Selected range."
+            hint={t("Selected range.")}
           />
           <StatCard
-            label="Total Tokens"
+            label={t("Total Tokens")}
             value={formatNumber(usage.totals.totalTokens)}
-            hint="Input + output + cache."
+            hint={t("Input + output + cache.")}
           />
           <StatCard
-            label="Success Rate"
+            label={t("Success Rate")}
             value={formatPercent(performance.fleet.successRate)}
-            hint="Completed runs only."
+            hint={t("Completed runs only.")}
           />
           <StatCard
-            label="Avg Runtime"
+            label={t("Avg Runtime")}
             value={formatDuration(performance.fleet.avgRuntimeMs)}
-            hint="Session-local run history."
+            hint={t("Session-local run history.")}
           />
         </div>
 
         <div className="mt-5 rounded border border-white/8 bg-white/[0.03] px-3 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/35">
-            Budget Limits
+            {t("Budget Limits")}
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] text-white/35">Daily USD</span>
-              <input
-                value={formatBudgetInput(budgets.dailySpendLimitUsd)}
-                onChange={(event) =>
-                  updateBudget("dailySpendLimitUsd", parseBudgetInput(event.target.value))
-                }
-                placeholder="No limit"
-                inputMode="decimal"
-                className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none placeholder:text-white/20"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] text-white/35">Monthly USD</span>
-              <input
-                value={formatBudgetInput(budgets.monthlySpendLimitUsd)}
-                onChange={(event) =>
-                  updateBudget("monthlySpendLimitUsd", parseBudgetInput(event.target.value))
-                }
-                placeholder="No limit"
-                inputMode="decimal"
-                className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none placeholder:text-white/20"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] text-white/35">Per-agent USD</span>
-              <input
-                value={formatBudgetInput(budgets.perAgentSoftLimitUsd)}
-                onChange={(event) =>
-                  updateBudget("perAgentSoftLimitUsd", parseBudgetInput(event.target.value))
-                }
-                placeholder="Soft limit"
-                inputMode="decimal"
-                className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none placeholder:text-white/20"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] text-white/35">Alert threshold %</span>
-              <input
-                value={String(budgets.alertThresholdPct)}
-                onChange={(event) =>
-                  updateBudget(
-                    "alertThresholdPct",
-                    Math.min(100, Math.max(1, parseBudgetInput(event.target.value) ?? 80))
-                  )
-                }
-                inputMode="numeric"
-                className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
-              />
-            </label>
+          <div key={gatewayUrl} className="mt-3 grid grid-cols-2 gap-2">
+            <BudgetInput
+              label={t("Daily USD")}
+              value={budgets.dailySpendLimitUsd}
+              onValueChange={(value) => updateBudget("dailySpendLimitUsd", value)}
+              placeholder={t("No limit")}
+            />
+            <BudgetInput
+              label={t("Monthly USD")}
+              value={budgets.monthlySpendLimitUsd}
+              onValueChange={(value) => updateBudget("monthlySpendLimitUsd", value)}
+              placeholder={t("No limit")}
+            />
+            <BudgetInput
+              label={t("Per-agent USD")}
+              value={budgets.perAgentSoftLimitUsd}
+              onValueChange={(value) => updateBudget("perAgentSoftLimitUsd", value)}
+              placeholder={t("Soft limit")}
+            />
+            <BudgetInput
+              label={t("Alert threshold %")}
+              value={budgets.alertThresholdPct}
+              onValueChange={(value) => updateBudget("alertThresholdPct", Math.min(100, Math.max(1, value ?? 80)))}
+              inputMode="numeric"
+            />
           </div>
         </div>
 
         <div className="mt-5 rounded border border-white/8 bg-white/[0.03] px-3 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/35">
-            Daily Cost
+            {t("Daily Cost")}
           </div>
           {usage.loading ? (
-            <div className="mt-3 font-mono text-[11px] text-white/40">Loading usage data.</div>
+            <div className="mt-3 font-mono text-[11px] text-white/40">{t("Loading usage data.")}</div>
           ) : usage.costDaily.length === 0 ? (
             <div className="mt-3 font-mono text-[11px] text-white/35">
-              No cost data in the selected range.
+              {t("No cost data in the selected range.")}
             </div>
           ) : (
             <div className="mt-3 flex items-end gap-1">
@@ -321,11 +337,11 @@ export function AnalyticsPanel({
                       <div
                         className="w-full rounded-t bg-rose-400/80"
                         style={{ height: `${Math.max(4, heightPct)}%` }}
-                        title={`${entry.date} · ${formatCurrency(entry.totalCost)}`}
+                        title={`${formatDailyDate(entry.date)} · ${formatCurrency(entry.totalCost)}`}
                       />
                     </div>
                     <div className="font-mono text-[9px] text-white/35">
-                      {entry.date.slice(5)}
+                      {formatDailyDate(entry.date, true)}
                     </div>
                   </div>
                 );
@@ -335,20 +351,20 @@ export function AnalyticsPanel({
 
           <div className="mt-4 rounded border border-white/8 bg-black/25 px-3 py-3">
             <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-              Cost Breakdown
+              {t("Cost Breakdown")}
             </div>
             <div className="mt-2 space-y-1 font-mono text-[11px] text-white/70">
-              <div>Input: {formatCurrency(usage.totals.inputCost)}.</div>
-              <div>Output: {formatCurrency(usage.totals.outputCost)}.</div>
-              <div>Cache read: {formatCurrency(usage.totals.cacheReadCost)}.</div>
-              <div>Cache write: {formatCurrency(usage.totals.cacheWriteCost)}.</div>
+              <div>{t("Input:")}{" "}{formatCurrency(usage.totals.inputCost)}.</div>
+              <div>{t("Output:")}{" "}{formatCurrency(usage.totals.outputCost)}.</div>
+              <div>{t("Cache read:")}{" "}{formatCurrency(usage.totals.cacheReadCost)}.</div>
+              <div>{t("Cache write:")}{" "}{formatCurrency(usage.totals.cacheWriteCost)}.</div>
             </div>
           </div>
         </div>
 
         <div className="mt-5 rounded border border-white/8 bg-white/[0.03] px-3 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/35">
-            Top Agents By Spend
+            {t("Top Agents By Spend")}
           </div>
           <div className="mt-3 space-y-2">
             {usage.aggregates.byAgent.slice(0, 6).map((entry) => (
@@ -365,14 +381,14 @@ export function AnalyticsPanel({
               </button>
             ))}
             {usage.aggregates.byAgent.length === 0 ? (
-              <div className="font-mono text-[11px] text-white/35">No agent spend data yet.</div>
+              <div className="font-mono text-[11px] text-white/35">{t("No agent spend data yet.")}</div>
             ) : null}
           </div>
         </div>
 
         <div className="mt-5 rounded border border-white/8 bg-white/[0.03] px-3 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/35">
-            Model Breakdown
+            {t("Model Breakdown")}
           </div>
           <div className="mt-3 space-y-2">
             {usage.aggregates.byModel.slice(0, 6).map((entry) => (
@@ -381,7 +397,7 @@ export function AnalyticsPanel({
                 className="flex items-center justify-between rounded border border-white/8 bg-black/25 px-3 py-2"
               >
                 <span className="font-mono text-[11px] text-white/80">
-                  {entry.provider ?? "unknown"} / {entry.model ?? "unknown"}
+                  {entry.provider ?? t("unknown")} / {entry.model ?? t("unknown")}
                 </span>
                 <span className="font-mono text-[11px] text-white/55">
                   {formatCurrency(entry.totals.totalCost)}
@@ -389,35 +405,35 @@ export function AnalyticsPanel({
               </div>
             ))}
             {usage.aggregates.byModel.length === 0 ? (
-              <div className="font-mono text-[11px] text-white/35">No model usage data yet.</div>
+              <div className="font-mono text-[11px] text-white/35">{t("No model usage data yet.")}</div>
             ) : null}
           </div>
         </div>
 
         <div className="mt-5 rounded border border-white/8 bg-white/[0.03] px-3 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/35">
-            Performance
+            {t("Performance")}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <StatCard
-              label="Approvals"
+              label={t("Approvals")}
               value={formatNumber(approvalMetrics.totals.requestedCount)}
-              hint="Session-local approval requests."
+              hint={t("Session-local approval requests.")}
             />
             <StatCard
-              label="Intervention Rate"
+              label={t("Intervention Rate")}
               value={formatPercent(performance.fleet.interventionRate)}
-              hint="Approvals per observed run."
+              hint={t("Approvals per observed run.")}
             />
             <StatCard
-              label="Tool Calls"
+              label={t("Tool Calls")}
               value={formatNumber(performance.fleet.totalToolCalls)}
-              hint="Current transcript state."
+              hint={t("Current transcript state.")}
             />
             <StatCard
-              label="Completed Runs"
+              label={t("Completed Runs")}
               value={formatNumber(performance.fleet.completedRuns)}
-              hint="In-memory office run log."
+              hint={t("In-memory office run log.")}
             />
           </div>
 
@@ -434,20 +450,20 @@ export function AnalyticsPanel({
                     {row.agentName}
                   </span>
                   <span className="font-mono text-[10px] text-white/40">
-                    {row.totalRuns} runs
+                    {plural(row.totalRuns, "1 runs", "{count} runs")}
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-[10px] text-white/55">
-                  <div>Success: {formatPercent(row.successRate)}.</div>
-                  <div>Avg runtime: {formatDuration(row.avgRuntimeMs)}.</div>
-                  <div>Tool calls: {formatNumber(row.toolCalls)}.</div>
-                  <div>Approvals: {formatNumber(row.approvalRequestedCount)}.</div>
+                  <div>{t("Success:")}{" "}{formatPercent(row.successRate)}.</div>
+                  <div>{t("Avg runtime:")}{" "}{formatDuration(row.avgRuntimeMs)}.</div>
+                  <div>{t("Tool calls:")}{" "}{formatNumber(row.toolCalls)}.</div>
+                  <div>{t("Approvals:")}{" "}{formatNumber(row.approvalRequestedCount)}.</div>
                 </div>
               </button>
             ))}
             {performance.rows.length === 0 ? (
               <div className="font-mono text-[11px] text-white/35">
-                No performance data is available yet.
+                {t("No performance data is available yet.")}
               </div>
             ) : null}
           </div>

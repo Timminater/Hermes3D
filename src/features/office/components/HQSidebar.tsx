@@ -1,5 +1,7 @@
 "use client";
 
+import { getLocale, t } from "@/i18n";
+
 import type { ReactNode } from "react";
 
 const OPERATIONS = ["decisions", "health", "projects", "organization", "hr", "team", "stations"] as const;
@@ -38,6 +40,8 @@ const TAB_LABELS: Record<StandardTab, string> = {
   analytics: "Analytics",
 };
 
+const formatCount = (value: number) => getLocale() === "nl" ? value.toLocaleString("nl-NL") : String(value);
+
 const PRIMARY_TABS: StandardTab[] = ["inbox", "history", "kanban", "playbooks"];
 
 export function HQSidebar({
@@ -57,11 +61,11 @@ export function HQSidebar({
   analyticsPanel,
 }: HQSidebarProps) {
   const panels: Partial<Record<HQSidebarTab, OperationPanel>> = {
-    inbox: { label: TAB_LABELS.inbox, content: inboxPanel, count: inboxCount },
-    history: { label: TAB_LABELS.history, content: historyPanel },
-    kanban: { label: TAB_LABELS.kanban, content: kanbanPanel },
-    playbooks: { label: TAB_LABELS.playbooks, content: playbooksPanel },
-    analytics: { label: TAB_LABELS.analytics, content: analyticsPanel },
+    inbox: { label: t(TAB_LABELS.inbox), content: inboxPanel, count: inboxCount },
+    history: { label: t(TAB_LABELS.history), content: historyPanel },
+    kanban: { label: t(TAB_LABELS.kanban), content: kanbanPanel },
+    playbooks: { label: t(TAB_LABELS.playbooks), content: playbooksPanel },
+    analytics: { label: t(TAB_LABELS.analytics), content: analyticsPanel },
     ...operationsPanels,
   };
   // A backend change can withdraw a panel while HQ is open.
@@ -81,24 +85,24 @@ export function HQSidebar({
           onClick={onToggle}
           className="rounded-l-md border border-r-0 border-cyan-500/30 bg-[#06090d]/90 px-1.5 py-2.5 font-mono text-[10px] font-semibold tracking-[0.2em] text-cyan-300 shadow-xl backdrop-blur transition-colors hover:border-cyan-400/50 hover:text-cyan-100"
           aria-expanded={open}
-          aria-label={open ? "Collapse headquarters sidebar" : "Open headquarters sidebar"}
+          aria-label={open ? t("Collapse headquarters sidebar") : t("Open headquarters sidebar")}
         >
           <span className="block leading-none [writing-mode:vertical-rl]">
-            {open ? "COLLAPSE HQ" : "OPEN HQ"}
+            {open ? t("COLLAPSE HQ") : t("OPEN HQ")}
           </span>
         </button>
 
         {waiting > 0 && (
           <button
             type="button"
-            aria-label={`Review pending decisions (${waiting})`}
+            aria-label={t("Review pending decisions ({count})", { count: formatCount(waiting) })}
             className="w-full shrink-0 rounded-l-md bg-amber-300 py-2 text-sm font-bold text-black"
             onClick={() => {
               onTabChange("decisions");
               if (!open) onToggle();
             }}
           >
-            {waiting}
+            {formatCount(waiting)}
           </button>
         )}
 
@@ -108,10 +112,10 @@ export function HQSidebar({
             onOpenMarketplace();
           }}
           className="rounded-l-md border border-r-0 border-fuchsia-500/25 bg-[#100611]/90 px-1.5 py-2.5 font-mono text-[10px] font-semibold tracking-[0.2em] text-fuchsia-300/80 shadow-xl backdrop-blur transition-colors hover:border-fuchsia-400/45 hover:text-fuchsia-100"
-          aria-label="Open marketplace"
+          aria-label={t("Open marketplace")}
         >
           <span className="block leading-none [writing-mode:vertical-rl]">
-            MARKETPLACE
+            {t("MARKETPLACE")}
           </span>
         </button>
 
@@ -129,10 +133,10 @@ export function HQSidebar({
               : "border-amber-500/25 bg-[#120d06]/90 text-amber-300/80 hover:border-amber-400/45 hover:text-amber-100"
           }`}
           aria-pressed={analyticsOnly}
-          aria-label="Open analytics sidebar"
+          aria-label={t("Open analytics sidebar")}
         >
           <span className="block leading-none [writing-mode:vertical-rl]">
-            ANALYTICS
+            {t("ANALYTICS")}
           </span>
         </button>
       </div>
@@ -143,12 +147,12 @@ export function HQSidebar({
         >
           <div className="flex flex-wrap items-center gap-x-2 border-b border-cyan-500/15 px-4 py-2 [@media(max-height:520px)]:py-1">
             <div className="font-mono text-[10px] font-semibold tracking-[0.32em] text-cyan-300/80">
-              {analyticsOnly ? "ANALYTICS" : "HEADQUARTERS"}
+              {analyticsOnly ? t("ANALYTICS") : t("HEADQUARTERS")}
             </div>
             <div className="mt-1 w-full font-mono text-[11px] text-white/65 [@media(max-height:520px)]:hidden">
               {analyticsOnly
-                ? "Cost, budgets, and performance intelligence."
-                : "Review requests, manage projects and follow agent activity."}
+                ? t("Cost, budgets, and performance intelligence.")
+                : t("Review requests, manage projects and follow agent activity.")}
             </div>
             {!railOnly && onAddAgent ? (
               <button
@@ -156,7 +160,7 @@ export function HQSidebar({
                 onClick={onAddAgent}
                 className="mt-2 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
               >
-                Add Agent
+                {t("Add Agent")}
               </button>
             ) : null}
             {!railOnly && onOpenCompanyBuilder ? (
@@ -165,7 +169,7 @@ export function HQSidebar({
                 onClick={onOpenCompanyBuilder}
                 className="mt-2 rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-200 transition-colors hover:border-emerald-400/40 hover:text-emerald-100"
               >
-                Build Company
+                {t("Build Company")}
               </button>
             ) : null}
             {railOnly ? (
@@ -174,7 +178,7 @@ export function HQSidebar({
                 onClick={() => onTabChange("inbox")}
                 className="mt-2 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
               >
-                Back To HQ
+                {t("Back To HQ")}
               </button>
             ) : null}
           </div>
@@ -182,7 +186,7 @@ export function HQSidebar({
           {!railOnly ? (
             <div
               role="tablist"
-              aria-label="Headquarters panels"
+              aria-label={t("Headquarters panels")}
               className="flex max-h-[34dvh] flex-wrap overflow-y-auto border-b border-cyan-500/15"
               onKeyDown={(event) => {
                 const index = tabs.indexOf(currentTab);
@@ -221,8 +225,8 @@ export function HQSidebar({
                   >
                     <span>{item.label}</span>
                     {count > 0 && (
-                      <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[10px] text-cyan-200" aria-label={`${count} ${tab === "inbox" ? "unread" : "pending"}`}>
-                        {count}
+                      <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[10px] text-cyan-200" aria-label={tab === "inbox" ? t("{count} unread", { count: formatCount(count) }) : t("{count} pending", { count: formatCount(count) })}>
+                        {formatCount(count)}
                       </span>
                     )}
                   </button>
@@ -236,7 +240,7 @@ export function HQSidebar({
             key={currentTab}
             id={`hq-panel-${currentTab}`}
             aria-labelledby={analyticsOnly ? undefined : `hq-tab-${currentTab}`}
-            aria-label={analyticsOnly ? TAB_LABELS.analytics : undefined}
+            aria-label={analyticsOnly ? t(TAB_LABELS.analytics) : undefined}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
             {panels[currentTab]?.content}

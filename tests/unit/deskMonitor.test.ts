@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentState } from "@/features/agents/state/store";
+import { buildTranscriptEntriesFromLines } from "@/features/agents/state/transcript";
 import { buildOfficeDeskMonitor } from "@/lib/office/deskMonitor";
 
 const createAgent = (overrides?: Partial<AgentState>): AgentState => ({
@@ -116,5 +117,61 @@ describe("buildOfficeDeskMonitor", () => {
 
     expect(monitor.mode).toBe("waiting");
     expect(monitor.title).toBe("Waiting");
+  });
+
+  it("uses Dutch headings and fallback text while preserving the original agent preview", () => {
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = "nl";
+    try {
+      expect(buildOfficeDeskMonitor(createAgent({ status: "error" }))).toMatchObject({
+        title: "Uitvoeringsfout",
+        subtitle: "Er is een fout opgetreden bij de agent.",
+      });
+      expect(buildOfficeDeskMonitor(createAgent({ latestPreview: "No recent live activity." }))).toMatchObject({
+        title: "Inactief",
+        subtitle: "No recent live activity.",
+      });
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
+  });
+
+  it("translates generated editor text without changing the user request", () => {
+    const task = "Create an HTML layout with a Working Draft title.";
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = "nl";
+    try {
+      const monitor = buildOfficeDeskMonitor(createAgent({ status: "running", lastUserMessage: task }));
+      expect(monitor.editor?.lines).toContain('<html lang="nl">');
+      expect(monitor.editor?.lines).toContain("  <title>Werkversie</title>");
+      expect(monitor.editor?.lines).toContain(`  <!-- ${task} -->`);
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
+  });
+
+  it.each([
+    ["en", "Run aborted."],
+    ["nl", "Uitvoering afgebroken."],
+  ])("localizes only tagged terminal notices after truncating monitor history (%s)", (language, display) => {
+    const line = "Run aborted.";
+    const outputLines = [...Array.from({ length: 170 }, (_, index) => `Earlier message ${index}`), line, line];
+    const agent = createAgent({ outputLines });
+    agent.transcriptEntries = buildTranscriptEntriesFromLines({
+      lines: outputLines,
+      sessionKey: agent.sessionKey,
+      source: "history",
+      terminalNotices: new Map([[outputLines.length - 1, "aborted"]]),
+    });
+
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = language;
+    try {
+      expect(buildOfficeDeskMonitor(agent).entries.slice(-2).map((entry) => entry.text)).toEqual([line, display]);
+      agent.transcriptEntries.shift();
+      expect(buildOfficeDeskMonitor(agent).entries.slice(-2).map((entry) => entry.text)).toEqual([line, line]);
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
   });
 });

@@ -1,3 +1,5 @@
+import { getLocale, plural, t } from "@/i18n";
+
 import { matchesTaskProject } from "@/features/office/tasks/taskProject";
 import type { TaskBoardCard } from "@/features/office/tasks/types";
 import type { GitHubPullRequestSummary } from "@/lib/office/github";
@@ -16,6 +18,15 @@ const taskDetails = {
   needs_attention: "Needs attention",
   done: "Marked done",
 };
+
+function formatChecks(status: string) {
+  const match = /^(\d+) (failing|pending)$/.exec(status);
+  if (!match || getLocale() === "en") return `${status} checks`;
+  const count = Number(match[1]);
+  return match[2] === "failing"
+    ? plural(count, "1 failing checks", "{count} failing checks")
+    : plural(count, "1 pending checks", "{count} pending checks");
+}
 
 export function buildProjectBriefing({
   project,
@@ -38,7 +49,7 @@ export function buildProjectBriefing({
     if (task.isArchived || task.isInferred || !matchesTaskProject(task, project)) continue;
     const item: BriefingEvidence = {
       title: task.title,
-      detail: taskDetails[task.status],
+      detail: t(taskDetails[task.status]),
       source: { type: "task", id: task.id },
     };
     if (task.status === "needs_attention") blockers.push(item);
@@ -52,25 +63,27 @@ export function buildProjectBriefing({
     if (!url || normalizeGitHubProject(pull.repo) !== project || pull.url.toLowerCase() !== url) continue;
     const source = { type: "pull" as const, url, number: pull.number };
     const reasons = [
-      pull.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested" : null,
-      pull.statusSummary?.endsWith(" failing") ? `${pull.statusSummary} checks` : null,
+      pull.reviewDecision === "CHANGES_REQUESTED" ? t("Changes requested") : null,
+      pull.statusSummary?.endsWith(" failing")
+        ? formatChecks(pull.statusSummary)
+        : null,
     ].filter(Boolean);
     if (reasons.length) {
       blockers.push({ title: pull.title, source, detail: reasons.join(" · ") });
     } else if (pull.isDraft) {
-      active.push({ title: pull.title, source, detail: "Draft pull request" });
+      active.push({ title: pull.title, source, detail: t("Draft pull request") });
     } else if (pull.statusSummary?.endsWith(" pending")) {
-      active.push({ title: pull.title, source, detail: `${pull.statusSummary} checks` });
+      active.push({ title: pull.title, source, detail: formatChecks(pull.statusSummary) });
     } else {
-      const detail = pull.reviewDecision === "APPROVED" ? "Review approved, pull request open" : "Review this open pull request";
+      const detail = pull.reviewDecision === "APPROVED" ? t("Review approved, pull request open") : t("Review this open pull request");
       next.push({ title: pull.title, source, detail });
     }
   }
 
   return [
-    { title: "Blockers", items: blockers },
-    { title: "In progress", items: active },
-    { title: "Next steps", items: next },
-    { title: "Done and updated today", items: completed },
+    { title: t("Blockers"), items: blockers },
+    { title: t("In progress"), items: active },
+    { title: t("Next steps"), items: next },
+    { title: t("Done and updated today"), items: completed },
   ];
 }

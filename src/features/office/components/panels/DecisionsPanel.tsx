@@ -1,5 +1,7 @@
 "use client";
 
+import { plural, t } from "@/i18n";
+
 import { useState } from "react";
 import { ExecApprovalCard } from "@/features/agents/approvals/ExecApprovalCard";
 import type { ExecApprovalDecision, PendingExecApproval } from "@/features/agents/approvals/types";
@@ -30,15 +32,15 @@ export function DecisionsPanel({
   return (
     <div className="grid gap-6 p-4 text-foreground">
       <section aria-labelledby="decisions-approvals-heading" className="min-w-0">
-        <h2 id="decisions-approvals-heading" className="text-sm font-semibold">Pending approvals</h2>
+        <h2 id="decisions-approvals-heading" className="text-sm font-semibold">{t("Pending approvals")}</h2>
         <p role="status" className="mt-1 text-xs text-muted-foreground">
           {status !== "connected"
-            ? "Connect to the gateway to receive approvals."
+            ? t("Connect to the gateway to receive approvals.")
             : !approvalsSupported
-              ? "Approvals are unavailable on this runtime."
+              ? t("Approvals are unavailable on this runtime.")
               : approvals.length === 0
-                ? "No pending approvals received."
-                : `${approvals.length} pending`}
+                ? t("No pending approvals received.")
+                : plural(approvals.length, "{count} pending", "{count} pending")}
         </p>
         {approvals.length > 0 ? (
           <ul className="mt-3 grid gap-2">
@@ -50,7 +52,7 @@ export function DecisionsPanel({
                   : undefined;
               const agentLabel = agent?.name && agent.name !== agent.agentId
                 ? `${agent.name} (${agent.agentId})`
-                : agent?.agentId || approval.agentId || "Unassigned";
+                : agent?.agentId || approval.agentId || t("Unassigned");
               return (
                 <li key={approval.id} className="min-w-0">
                   <ExecApprovalCard
@@ -68,9 +70,9 @@ export function DecisionsPanel({
         ) : null}
       </section>
       <section aria-labelledby="decisions-visibility-heading" className="min-w-0 border-t border-border pt-4">
-        <h2 id="decisions-visibility-heading" className="text-sm font-semibold">Office visibility</h2>
+        <h2 id="decisions-visibility-heading" className="text-sm font-semibold">{t("Office visibility")}</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Choose which profiles appear on the office floor and stream in this browser.
+          {t("Choose which profiles appear on the office floor and stream in this browser.")}
         </p>
         {agents.length > 0 ? (
           <ul className="mt-3 grid gap-2">
@@ -86,7 +88,7 @@ export function DecisionsPanel({
                     }}
                   />
                   <span className="min-w-0 wrap-anywhere">
-                    Show {name || agentId}
+                    {t("Show {profile}", { profile: name || agentId })}
                     {name && name !== agentId ? <span className="block text-muted-foreground">{agentId}</span> : null}
                   </span>
                 </label>
@@ -94,11 +96,11 @@ export function DecisionsPanel({
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-xs text-muted-foreground">No profiles loaded.</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("No profiles loaded.")}</p>
         )}
         {storageError ? (
           <p role="alert" className="ui-alert-danger mt-2 rounded-md px-2 py-1 text-xs">
-            Could not save office visibility in this browser.
+            {t("Could not save office visibility in this browser.")}
           </p>
         ) : null}
       </section>

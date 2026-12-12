@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentState } from "@/features/agents/state/store";
 import type { GatewayClient, GatewayStatus } from "@/lib/gateway/GatewayClient";
@@ -121,7 +123,7 @@ export const useOfficeSkillsMarketplace = ({
         const nextMessage =
           err instanceof Error
             ? err.message
-            : "Failed to load skills marketplace data.";
+            : t("Failed to load skills marketplace data.");
         setSkillsReport(null);
         setSkillsAllowlist(undefined);
         setError(nextMessage);
@@ -168,14 +170,14 @@ export const useOfficeSkillsMarketplace = ({
       if (!enabled) {
         setMessage({
           kind: "error",
-          text: "This runtime does not expose skill management.",
+          text: t("This runtime does not expose skill management."),
         });
         return;
       }
       if (!agentId || !report) {
         setMessage({
           kind: "error",
-          text: "Select an agent before managing marketplace skills.",
+          text: t("Select an agent before managing marketplace skills."),
         });
         return;
       }
@@ -195,7 +197,7 @@ export const useOfficeSkillsMarketplace = ({
         const nextMessage =
           err instanceof Error
             ? err.message
-            : "Failed to update the skill.";
+            : t("Failed to update the skill.");
         setError(nextMessage);
         setMessage({
           kind: "error",
@@ -223,8 +225,8 @@ export const useOfficeSkillsMarketplace = ({
       await runSkillMutation({
         skillKey: entry?.skillKey ?? skillName,
         successMessage: enabled
-          ? `Enabled ${skillName.trim()} for ${selectedAgent?.name ?? "the selected agent"}.`
-          : `Removed ${skillName.trim()} from ${selectedAgent?.name ?? "the selected agent"}.`,
+          ? t("Enabled {skill} for {agent}.", { skill: skillName.trim(), agent: selectedAgent?.name ?? t("the selected agent") })
+          : t("Removed {skill} from {agent}.", { skill: skillName.trim(), agent: selectedAgent?.name ?? t("the selected agent") }),
         run: async (agentId, report) => {
           await setAgentSkillEnabled({
             client,
@@ -245,13 +247,13 @@ export const useOfficeSkillsMarketplace = ({
       if (!installOption) {
         setMessage({
           kind: "error",
-          text: `No guided install is available for ${skill.name.trim()}.`,
+          text: t("No guided install is available for {skill}.", { skill: skill.name.trim() }),
         });
         return;
       }
       await runSkillMutation({
         skillKey: skill.skillKey,
-        successMessage: `Installed dependencies for ${skill.name.trim()}.`,
+        successMessage: t("Installed dependencies for {skill}.", { skill: skill.name.trim() }),
         run: async () => {
           await installSkill(client, {
             name: skill.name,
@@ -270,14 +272,14 @@ export const useOfficeSkillsMarketplace = ({
       if (!packagedSkill) {
         setMessage({
           kind: "error",
-          text: `No packaged marketplace skill was found for ${skillKey.trim() || "that entry"}.`,
+          text: t("No packaged marketplace skill was found for {skill}.", { skill: skillKey.trim() || t("that entry") }),
         });
         return;
       }
 
       await runSkillMutation({
         skillKey: packagedSkill.skillKey,
-        successMessage: `Successfully installed ${packagedSkill.name.trim()} in the selected workspace. Enable it for the agent from the HERMES3D tab.`,
+        successMessage: t("Successfully installed {skill} in the selected workspace. Enable it for the agent from the HERMES3D tab.", { skill: packagedSkill.name.trim() }),
         run: async (_agentId, report) => {
           await installPackagedSkillViaGatewayAgent({
             client,
@@ -306,7 +308,7 @@ export const useOfficeSkillsMarketplace = ({
       if (!packagedSkill) {
         setMessage({
           kind: "error",
-          text: `No packaged marketplace skill was found for ${params.skillKey.trim() || "that entry"}.`,
+          text: t("No packaged marketplace skill was found for {skill}.", { skill: params.skillKey.trim() || t("that entry") }),
         });
         return;
       }
@@ -315,7 +317,7 @@ export const useOfficeSkillsMarketplace = ({
       if (!targetAgentId) {
         setMessage({
           kind: "error",
-          text: "Select an agent before installing marketplace skills.",
+          text: t("Select an agent before installing marketplace skills."),
         });
         return;
       }
@@ -328,12 +330,12 @@ export const useOfficeSkillsMarketplace = ({
       try {
         params.onProgress?.({
           percent: 12,
-          message: "Preparing the workspace skill install.",
+          message: t("Preparing the workspace skill install."),
         });
         const initialReport = await loadAgentSkillStatus(client, targetAgentId);
         params.onProgress?.({
           percent: 38,
-          message: "Installing task-manager into the workspace.",
+          message: t("Installing task-manager into the workspace."),
         });
         await installPackagedSkillViaGatewayAgent({
           client,
@@ -349,12 +351,12 @@ export const useOfficeSkillsMarketplace = ({
         });
         params.onProgress?.({
           percent: 62,
-          message: "Enabling task-manager for this gateway.",
+          message: t("Enabling task-manager for this gateway."),
         });
         await updateSkill(client, { agentId: targetAgentId, skillKey: packagedSkill.skillKey, enabled: true });
         params.onProgress?.({
           percent: 78,
-          message: "Enabling task-manager for the main agent.",
+          message: t("Enabling task-manager for the main agent."),
         });
         const refreshedReport = await loadAgentSkillStatus(client, targetAgentId);
         await setAgentSkillEnabled({
@@ -366,24 +368,24 @@ export const useOfficeSkillsMarketplace = ({
         });
         params.onProgress?.({
           percent: 92,
-          message: "Refreshing skill state in Hermes3D.",
+          message: t("Refreshing skill state in Hermes3D."),
         });
         await loadMarketplace(targetAgentId);
         params.onProgress?.({
           percent: 100,
-          message: "Task-manager installed and enabled.",
+          message: t("Task-manager installed and enabled."),
         });
         const agentName =
-          agents.find((agent) => agent.agentId === targetAgentId)?.name ?? "the main agent";
+          agents.find((agent) => agent.agentId === targetAgentId)?.name ?? t("the main agent");
         setMessage({
           kind: "success",
-          text: `Installed and enabled ${packagedSkill.name.trim()} for ${agentName}.`,
+          text: t("Installed and enabled {skill} for {agent}.", { skill: packagedSkill.name.trim(), agent: agentName }),
         });
       } catch (err) {
         const nextMessage =
           err instanceof Error
             ? err.message
-            : "Failed to install and enable the skill.";
+            : t("Failed to install and enable the skill.");
         setError(nextMessage);
         setMessage({
           kind: "error",
@@ -415,8 +417,8 @@ export const useOfficeSkillsMarketplace = ({
       await runSkillMutation({
         skillKey,
         successMessage: client.getLastHello?.()?.adapterType === "hermes-agent"
-          ? `Skill ${enabled ? "enabled" : "disabled"} for the selected Hermes profile.`
-          : `Skill ${enabled ? "enabled" : "disabled"} for this gateway.`,
+          ? enabled ? t("Skill enabled for the selected Hermes profile.") : t("Skill disabled for the selected Hermes profile.")
+          : enabled ? t("Skill enabled for this gateway.") : t("Skill disabled for this gateway."),
         run: async (agentId) => {
           await updateSkill(client, { agentId, skillKey, enabled });
         },
@@ -429,7 +431,7 @@ export const useOfficeSkillsMarketplace = ({
     async (skill: SkillStatusEntry) => {
       await runSkillMutation({
         skillKey: skill.skillKey,
-        successMessage: `${skill.name.trim()} removed from gateway files.`,
+        successMessage: t("{skill} removed from gateway files.", { skill: skill.name.trim() }),
         run: async (_agentId, report) => {
           await removeSkillFromGateway({
             client,

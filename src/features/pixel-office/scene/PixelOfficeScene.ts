@@ -2,6 +2,7 @@
 // agents from the simulation, and forwards clicks back to React.
 
 import type Phaser from "phaser";
+import { t } from "@/i18n";
 
 import {
   buildCharacterFrames,
@@ -83,6 +84,7 @@ export const createPixelOfficeScene = (params: {
   map: PixelOfficeMap;
 }): Phaser.Scene => {
   const { PhaserLib, bridge, map } = params;
+  const janitorLabel = t("Janitor");
   const worldWidth = map.cols * TILE;
   const worldHeight = map.rows * TILE;
 
@@ -370,7 +372,7 @@ export const createPixelOfficeScene = (params: {
         this.ensureCharacterTextures(pose.id, accent);
         let visual = this.visuals.get(pose.id);
         if (!visual) {
-          visual = this.createVisual(pose.id, input?.name ?? "Janitor");
+          visual = this.createVisual(pose.id, input?.name ?? janitorLabel);
           this.visuals.set(pose.id, visual);
         }
         this.updateVisual(visual, pose, input, state.bubbleTextByAgentId[pose.id] ?? "");
@@ -506,7 +508,7 @@ export const createPixelOfficeScene = (params: {
       visual.overlay.setPosition(pose.x, overlayY);
 
       // Nameplate pill with the status dot.
-      const name = input?.name ?? "Janitor";
+      const name = input?.name ?? janitorLabel;
       const status = input?.status ?? "idle";
       if (name !== visual.lastName || status !== visual.lastStatus) {
         visual.lastName = name;

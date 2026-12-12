@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import { useEffect, useMemo, useState } from "react";
 import type { OfficeLayoutSnapshot } from "@/lib/office/layoutSnapshot";
 
@@ -47,7 +49,7 @@ export const useRemoteOfficeLayout = ({
             "error" in payload &&
             typeof payload.error === "string"
               ? payload.error
-              : "Failed to load remote office layout.";
+              : t("Failed to load remote office layout.");
           throw new Error(errorMessage);
         }
         if (cancelled) return;
@@ -64,7 +66,7 @@ export const useRemoteOfficeLayout = ({
         setError(
           loadError instanceof Error
             ? loadError.message
-            : "Failed to load remote office layout.",
+            : t("Failed to load remote office layout."),
         );
       } finally {
         if (!cancelled) {

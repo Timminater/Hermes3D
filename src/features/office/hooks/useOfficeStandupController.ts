@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchJson } from "@/lib/http";
@@ -186,7 +188,7 @@ export const useOfficeStandupController = (params: {
       .catch((err) => {
         if (!cancelled) {
           setError(
-            err instanceof Error ? err.message : "Failed to load standup state."
+            err instanceof Error ? err.message : t("Failed to load standup state.")
           );
         }
       })
@@ -203,7 +205,7 @@ export const useOfficeStandupController = (params: {
       if (!pageVisible()) return;
       void refreshMeeting().catch((err) => {
         setError(
-          err instanceof Error ? err.message : "Failed to refresh standup meeting."
+          err instanceof Error ? err.message : t("Failed to refresh standup meeting.")
         );
       });
     }, isMeetingActive(meeting) ? 8000 : 60000);
@@ -217,7 +219,7 @@ export const useOfficeStandupController = (params: {
       if (!pageVisible()) return;
       void Promise.all([refreshConfig(), refreshMeeting()]).catch((err) => {
         setError(
-          err instanceof Error ? err.message : "Failed to refresh standup state."
+          err instanceof Error ? err.message : t("Failed to refresh standup state.")
         );
       });
     };
@@ -341,7 +343,7 @@ export const useOfficeStandupController = (params: {
       }
       void startMeeting("scheduled").catch((err) => {
         setError(
-          err instanceof Error ? err.message : "Failed to start the scheduled standup."
+          err instanceof Error ? err.message : t("Failed to start the scheduled standup.")
         );
       });
     }, 60000);
@@ -369,7 +371,7 @@ export const useOfficeStandupController = (params: {
       .then((payload) => setMeeting(payload.meeting))
       .catch((err) => {
         setError(
-          err instanceof Error ? err.message : "Failed to start standup speaking."
+          err instanceof Error ? err.message : t("Failed to start standup speaking.")
         );
       });
   }, [hiddenProfileIds, meeting]);
@@ -396,7 +398,7 @@ export const useOfficeStandupController = (params: {
         .then((payload) => setMeeting(payload.meeting))
         .catch((err) => {
           setError(
-            err instanceof Error ? err.message : "Failed to advance standup progress."
+            err instanceof Error ? err.message : t("Failed to advance standup progress.")
           );
         });
     }, remaining + 50);

@@ -1,5 +1,7 @@
 "use client";
 
+import { formatLocale, t, tError } from "@/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import type { AgentState } from "@/features/agents/state/store";
 import {
@@ -24,7 +26,7 @@ const STATUS_LABELS: Record<ProfileFileStatus, string> = {
   inaccessible: "Inaccessible",
 };
 
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const formatDate = (timestamp: number) => new Date(timestamp).toLocaleString(formatLocale(), { dateStyle: "medium", timeStyle: "short" });
 
 type ScanReport = {
   files: ProfileFileScan;
@@ -68,7 +70,7 @@ function ProfileHealthDetails({
       const files = await scanProfileFiles(client, profileId);
       const storageKey = "hermes3d.profile-health.v1." + await hashProfileHealthText(scope);
       if (!active.current) return;
-      if (client.getLastHello() !== connection) throw new Error("The gateway connection changed during the scan.");
+      if (client.getLastHello() !== connection) throw new Error(t("The gateway connection changed during the scan."));
 
       let storedBaseline: string | null = null;
       let baseline: ProfileHealthBaseline | null = null;
@@ -77,18 +79,18 @@ function ProfileHealthDetails({
         storedBaseline = window.localStorage.getItem(storageKey);
       } catch {
         baselineReadable = false;
-        setProblem("The saved baseline could not be read in this browser.");
+        setProblem(t("The saved baseline could not be read in this browser."));
       }
       if (baselineReadable) {
         try {
           baseline = parseProfileHealthBaseline(storedBaseline);
         } catch {
-          setProblem("The saved baseline is invalid. An approved replacement can repair it.");
+          setProblem(t("The saved baseline is invalid. An approved replacement can repair it."));
         }
       }
       setReport({ files, checkedAt: Date.now(), storageKey, storedBaseline, baseline, baselineReadable, connection });
     } catch (error) {
-      if (active.current) setProblem(error instanceof Error ? error.message : "The profile scan failed.");
+      if (active.current) setProblem(error instanceof Error ? error.message : t("The profile scan failed."));
     } finally {
       if (active.current) setScanning(false);
     }
@@ -97,7 +99,7 @@ function ProfileHealthDetails({
   function approveBaseline() {
     if (!report || !reviewing || !report.baselineReadable) return;
     if (client.getLastHello() !== report.connection) {
-      setProblem("The gateway connection changed. Scan this profile again.");
+      setProblem(t("The gateway connection changed. Scan this profile again."));
       setReviewing(false);
       return;
     }
@@ -105,7 +107,7 @@ function ProfileHealthDetails({
     if (!baseline) return;
     try {
       if (window.localStorage.getItem(report.storageKey) !== report.storedBaseline) {
-        setProblem("The baseline changed in another tab. Scan this profile again.");
+        setProblem(t("The baseline changed in another tab. Scan this profile again."));
         setReviewing(false);
         return;
       }
@@ -113,10 +115,10 @@ function ProfileHealthDetails({
       window.localStorage.setItem(report.storageKey, storedBaseline);
       setReport({ ...report, baseline, storedBaseline });
       setProblem(null);
-      setMessage("Baseline saved in this browser.");
+      setMessage(t("Baseline saved in this browser."));
       setReviewing(false);
     } catch {
-      setProblem("The baseline could not be saved in this browser.");
+      setProblem(t("The baseline could not be saved in this browser."));
     }
   }
 
@@ -125,19 +127,19 @@ function ProfileHealthDetails({
   return (
     <div className="grid gap-3">
       <button type="button" className="ui-btn-secondary justify-self-start rounded-md px-3 py-1.5 text-xs" disabled={scanning} onClick={() => void scan()}>
-        {scanning ? "Scanning…" : report ? "Scan again" : "Scan profile"}
+        {scanning ? t("Scanning…") : report ? t("Scan again") : t("Scan profile")}
       </button>
       {report ? (
         <>
           <div className="text-xs text-muted-foreground">
-            <p>Scanned {DATE_FORMAT.format(report.checkedAt)}</p>
+            <p>{t("Scanned {date}", { date: formatDate(report.checkedAt) })}</p>
             <p>{report.baseline
-              ? `Baseline approved ${DATE_FORMAT.format(report.baseline.approvedAt)}`
-              : report.baselineReadable && !isReplacement ? "No approved baseline" : "Baseline unavailable"}</p>
+              ? t("Baseline approved {date}", { date: formatDate(report.baseline.approvedAt) })
+              : report.baselineReadable && !isReplacement ? t("No approved baseline") : t("Baseline unavailable")}</p>
           </div>
           <table className="w-full border-separate border-spacing-0 text-left text-xs">
             <thead className="text-muted-foreground">
-              <tr><th scope="col" className="px-2 py-1.5 font-medium">File</th><th scope="col" className="px-2 py-1.5 font-medium">Status</th></tr>
+              <tr><th scope="col" className="px-2 py-1.5 font-medium">{t("File")}</th><th scope="col" className="px-2 py-1.5 font-medium">{t("Status")}</th></tr>
             </thead>
             <tbody>
               {AGENT_FILE_NAMES.map((name) => {
@@ -147,7 +149,7 @@ function ProfileHealthDetails({
                   <tr key={name}>
                     <th scope="row" className="border-t border-border px-2 py-1.5 font-mono font-normal">{name}</th>
                     <td className="border-t border-border px-2 py-1.5">
-                      {expected === null && status === "missing" ? "Missing · approved absence" : STATUS_LABELS[status]}
+                      {expected === null && status === "missing" ? t("Missing · approved absence") : t(STATUS_LABELS[status])}
                     </td>
                   </tr>
                 );
@@ -155,28 +157,28 @@ function ProfileHealthDetails({
             </tbody>
           </table>
           {!complete ? (
-            <p className="text-xs text-muted-foreground">A baseline requires a complete scan.</p>
+            <p className="text-xs text-muted-foreground">{t("A baseline requires a complete scan.")}</p>
           ) : report.baselineReadable && (reviewing ? (
             <div className="grid gap-2 rounded-md border border-border p-3 text-xs">
               <p>{isReplacement
-                ? "Replace the approved baseline with the file hashes and absences from this scan?"
-                : "Approve the file hashes and absences from this scan as the baseline?"}</p>
+                ? t("Replace the approved baseline with the file hashes and absences from this scan?")
+                : t("Approve the file hashes and absences from this scan as the baseline?")}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="ui-btn-primary rounded-md px-2.5 py-1.5" onClick={approveBaseline}>
-                  {isReplacement ? "Approve replacement" : "Approve baseline"}
+                  {isReplacement ? t("Approve replacement") : t("Approve baseline")}
                 </button>
-                <button type="button" className="ui-btn-secondary rounded-md px-2.5 py-1.5" onClick={() => setReviewing(false)}>Cancel</button>
+                <button type="button" className="ui-btn-secondary rounded-md px-2.5 py-1.5" onClick={() => setReviewing(false)}>{t("Cancel")}</button>
               </div>
             </div>
           ) : (
             <button type="button" className="ui-btn-secondary justify-self-start rounded-md px-3 py-1.5 text-xs" onClick={() => setReviewing(true)}>
-              {isReplacement ? "Review baseline replacement" : "Review baseline"}
+              {isReplacement ? t("Review baseline replacement") : t("Review baseline")}
             </button>
           ))}
         </>
       ) : null}
       {message ? <p role="status" className="text-xs text-muted-foreground">{message}</p> : null}
-      {problem ? <p role="alert" className="ui-alert-danger rounded-md p-2 text-xs">{problem}</p> : null}
+      {problem ? <p role="alert" className="ui-alert-danger rounded-md p-2 text-xs">{tError(problem)}</p> : null}
     </div>
   );
 }
@@ -201,19 +203,19 @@ export function ProfileHealthPanel({
 
   return (
     <section className="grid gap-3 p-4 text-foreground" aria-labelledby="profile-health-heading">
-      <h2 id="profile-health-heading" className="text-sm font-semibold">Profile file health</h2>
+      <h2 id="profile-health-heading" className="text-sm font-semibold">{t("Profile file health")}</h2>
       {status !== "connected" ? (
-        <p className="text-xs text-muted-foreground">Connect to the gateway to scan profile files.</p>
+        <p className="text-xs text-muted-foreground">{t("Connect to the gateway to scan profile files.")}</p>
       ) : !gatewayFileReads ? (
-        <p className="text-xs text-muted-foreground">Profile file reads are unavailable on this connection.</p>
+        <p className="text-xs text-muted-foreground">{t("Profile file reads are unavailable on this connection.")}</p>
       ) : !globalThis.crypto?.subtle ? (
-        <p className="text-xs text-muted-foreground">Open Studio on HTTPS or localhost to use browser hashing.</p>
+        <p className="text-xs text-muted-foreground">{t("Open Studio on HTTPS or localhost to use browser hashing.")}</p>
       ) : !profileId ? (
-        <p className="text-xs text-muted-foreground">No profiles loaded.</p>
+        <p className="text-xs text-muted-foreground">{t("No profiles loaded.")}</p>
       ) : (
         <>
           <label className="grid gap-1 text-xs">
-            Profile
+            {t("Profile")}
             <select className="rounded-md border border-border bg-surface-2 p-2" value={profileId} onChange={(event) => setSelectedId(event.target.value)}>
               {agents.map(({ agentId, name }) => <option key={agentId} value={agentId}>{name && name !== agentId ? `${name} (${agentId})` : agentId}</option>)}
             </select>

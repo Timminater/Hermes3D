@@ -1,5 +1,6 @@
 "use client";
 
+import { plural, t, tError } from "@/i18n";
 import {
   type CSSProperties,
   type ReactNode,
@@ -376,8 +377,8 @@ const formatHermesValue = (value: string | null | undefined) => {
   return trimmed || "-";
 };
 
-const buildPhoneCallOutputLine = (text: string) => `[phone booth] ${text}`;
-const buildTextMessageOutputLine = (text: string) => `[messaging booth] ${text}`;
+const buildPhoneCallOutputLine = (text: string) => t("[phone booth] {text}", { text });
+const buildTextMessageOutputLine = (text: string) => t("[messaging booth] {text}", { text });
 
 const buildIdentityFileDraft = (identity: AgentIdentityValues) => {
   const draft = createEmptyPersonalityDraft();
@@ -390,18 +391,18 @@ const buildIdentityFileDraft = (identity: AgentIdentityValues) => {
 
 const resolveOfficeMutationGuardMessage = (guardReason?: string) => {
   if (guardReason === "not-connected") {
-    return "Connect to the gateway before changing the office fleet.";
+    return t("Connect to the gateway before changing the office fleet.");
   }
   if (guardReason === "create-block-active") {
-    return "Finish the active agent creation before starting another fleet change.";
+    return t("Finish the active agent creation before starting another fleet change.");
   }
   if (guardReason === "rename-block-active") {
-    return "Finish the active rename before changing the office fleet.";
+    return t("Finish the active rename before changing the office fleet.");
   }
   if (guardReason === "delete-block-active") {
-    return "Finish the active deletion before changing the office fleet.";
+    return t("Finish the active deletion before changing the office fleet.");
   }
-  return "The office fleet is busy right now.";
+  return t("The office fleet is busy right now.");
 };
 
 const PHONE_BOOTH_ASSISTANT_FALLBACK_RE =
@@ -930,7 +931,7 @@ export function OfficeScreen({
   const monitorHello = status === "connected" ? client.getLastHello() : null;
   const loadKanbanRunMonitor = useCallback<LoadKanbanRunMonitor>((agentId, selection) => {
     if (!monitorHello?.features?.methods?.includes("tasks.runMonitor") || isRemoteOfficeAgentId(agentId)) {
-      return Promise.reject(new Error("Native Kanban monitoring is unavailable."));
+      return Promise.reject(new Error(t("Native Kanban monitoring is unavailable.")));
     }
     return getKanbanRunMonitor(client, agentId, selection);
   }, [client, monitorHello]);
@@ -1143,7 +1144,7 @@ export function OfficeScreen({
     if (workspacePreferences?.onboardingCompleted !== null || showLegacyOnboarding || legacyOnboardingMigrated.current) return;
     legacyOnboardingMigrated.current = true;
     void saveWorkspacePreferences({ onboardingCompleted: true }).catch((error: unknown) => {
-      setWorkspaceSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+      setWorkspaceSaveError(error instanceof Error ? error.message : t("Could not save onboarding state."));
     });
   }, [saveWorkspacePreferences, showLegacyOnboarding, workspacePreferences]);
   const saveWorkspaceFurniture = useCallback(async (furniture: FurnitureItem[], expectedRevision: number) => {
@@ -1163,12 +1164,12 @@ export function OfficeScreen({
     if (!key || activeOrganizationKey.current !== key || !loadedDeskAssignments || organizationRevision !== officeOrganization.organization.revision ||
       placements.some(({ deskUid, agentId }) => !visibleLocalDeskAgentIds.has(agentId) ||
         !availableDeskInventory?.some((desk) => desk._uid === deskUid))) {
-      throw new Error("The office changed. Preview the assignments again.");
+      throw new Error(t("The office changed. Preview the assignments again."));
     }
     const assignments = Object.fromEntries(placements.map(({ deskUid, agentId }) => [deskUid, agentId]));
     await settingsCoordinator.applyPatchNow({ deskAllocations: { [key]: { organizationRevision, assignments, releases } } });
     const settings = await settingsCoordinator.loadSettings();
-    if (!settings) throw new Error("Studio could not confirm the desk assignments.");
+    if (!settings) throw new Error(t("Studio could not confirm the desk assignments."));
     const saved = resolveDeskAssignments(settings, key);
     const confirmed = Object.entries(assignments).every(([deskUid, agentId]) => saved[deskUid] === agentId) &&
       Object.entries(releases).every(([deskUid, agentId]) => saved[deskUid] !== agentId);
@@ -1182,7 +1183,7 @@ export function OfficeScreen({
         !Object.hasOwn(current, deskUid) && !occupied.has(agentId));
       return { ...current, ...Object.fromEntries(additions) };
     });
-    if (!confirmed) throw new Error("The organization or an assignment changed. Preview the desks again.");
+    if (!confirmed) throw new Error(t("The organization or an assignment changed. Preview the desks again."));
   }, [availableDeskInventory, deskAssignmentByDeskUid, loadedDeskAssignments, officeOrganization.key, officeOrganization.organization.revision,
     settingsCoordinator, visibleLocalDeskAgentIds]);
   const organizationReady = Boolean(officeOrganization.key && !officeOrganization.loading && !officeOrganization.error);
@@ -1329,13 +1330,13 @@ export function OfficeScreen({
     setOnboardingSaveError(null);
     try {
       const saved = await saveWorkspacePreferences({ onboardingCompleted: true });
-      if (saved.onboardingCompleted !== true) throw new Error("The shared office did not confirm setup completion.");
+      if (saved.onboardingCompleted !== true) throw new Error(t("The shared office did not confirm setup completion."));
       setDidDismissOnboarding(true);
       setWorkspaceSaveError(null);
       handleCloseOnboarding();
       setOfficeCameraCenterSignal((current) => current + 1);
     } catch (error) {
-      setOnboardingSaveError(error instanceof Error ? error.message : "Could not save onboarding state.");
+      setOnboardingSaveError(error instanceof Error ? error.message : t("Could not save onboarding state."));
     } finally {
       onboardingSaveInFlight.current = false;
       setOnboardingSaving(false);
@@ -1729,7 +1730,7 @@ export function OfficeScreen({
       await loadAgents({ silent: true });
     };
     void refresh().catch((error: unknown) => {
-      if (active && isHrCurrent() && !isGatewayDisconnectLikeError(error)) console.warn("Could not refresh the HR roster.", error);
+      if (active && isHrCurrent() && !isGatewayDisconnectLikeError(error)) console.warn(t("Could not refresh the HR roster."), error);
     });
     return () => { active = false; };
   }, [hrRosterSignature, hrScope, isHrCurrent, loadAgents]);
@@ -1830,14 +1831,14 @@ export function OfficeScreen({
   const runCompanyBuilderAiTask = useCallback(
     async (prompt: string, statusText: string) => {
       if (status !== "connected") {
-        throw new Error("Connect to a runtime before using the company builder.");
+        throw new Error(t("Connect to a runtime before using the company builder."));
       }
       const livePlannerAgent = resolveCompanyPlanningAgent({
         agents: stateRef.current.agents,
         preferredAgentId: selectedChatAgentId ?? state.selectedAgentId,
       });
       if (!livePlannerAgent) {
-        throw new Error("Create or load at least one agent before using AI suggestions.");
+        throw new Error(t("Create or load at least one agent before using AI suggestions."));
       }
       setCompanyBuilderStatusLine(statusText);
       return runHermesPlanningPrompt({
@@ -1858,7 +1859,7 @@ export function OfficeScreen({
       try {
         const improvedBrief = await runCompanyBuilderAiTask(
           buildImproveCompanyBriefPrompt(brief),
-          "Improving your company brief with the connected runtime.",
+          t("Improving your company brief with the connected runtime."),
         );
         setCompanyBuilderInput((current) => ({
           ...current,
@@ -1868,7 +1869,7 @@ export function OfficeScreen({
         return improvedBrief;
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to improve the company brief.";
+          error instanceof Error ? error.message : t("Failed to improve the company brief.");
         setCompanyBuilderError(message);
         throw error;
       } finally {
@@ -1885,7 +1886,7 @@ export function OfficeScreen({
       try {
         const response = await runCompanyBuilderAiTask(
           buildGenerateCompanyPlanPrompt(brief),
-          "Generating your AI company structure with the connected runtime.",
+          t("Generating your AI company structure with the connected runtime."),
         );
         const parsedPlan = parseCompanyPlanFromAssistantText(response);
         const nextInput: CompanyBuilderInput = {
@@ -1896,7 +1897,7 @@ export function OfficeScreen({
         return parsedPlan;
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to generate the company plan.";
+          error instanceof Error ? error.message : t("Failed to generate the company plan.");
         setCompanyBuilderError(message);
         throw error;
       } finally {
@@ -1928,7 +1929,7 @@ export function OfficeScreen({
   const handleCreateCompanyFromPlan = useCallback(
     async (params: { input: CompanyBuilderInput; plan: CompanyBuilderPlan }) => {
       if (status !== "connected") {
-        const message = "Connect to a runtime before creating the company.";
+        const message = t("Connect to a runtime before creating the company.");
         setCompanyBuilderError(message);
         throw new Error(message);
       }
@@ -1937,7 +1938,7 @@ export function OfficeScreen({
       const standalone = hello?.adapterType === "hermes";
       const primaryAgentId = standalone ? resolveAgentsListFromHelloSnapshot(hello.snapshot)?.defaultId : undefined;
       if (standalone && existingAgentIds.length > 0 && !primaryAgentId) {
-        const message = "The standalone gateway did not identify its primary agent.";
+        const message = t("The standalone gateway did not identify its primary agent.");
         setCompanyBuilderError(message);
         throw new Error(message);
       }
@@ -2051,7 +2052,7 @@ export function OfficeScreen({
         setCompanyBuilderOpen(false);
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to create the company.";
+          error instanceof Error ? error.message : t("Failed to create the company.");
         setCompanyBuilderError(message);
         throw error;
       } finally {
@@ -2072,16 +2073,16 @@ export function OfficeScreen({
   const createAgentStatusLine = useMemo(() => {
     if (!createAgentBlock) return null;
     if (createAgentBlock.phase === "queued") {
-      return "Waiting for active runs to finish before creating the new agent.";
+      return t("Waiting for active runs to finish before creating the new agent.");
     }
-    return `Creating ${createAgentBlock.agentName}.`;
+    return t("Creating {name}.", { name: createAgentBlock.agentName });
   }, [createAgentBlock]);
   const deleteAgentStatusLine = useMemo(() => {
     if (!deleteAgentBlock) return null;
     if (deleteAgentBlock.phase === "queued") {
-      return `Waiting for active runs to finish before deleting ${deleteAgentBlock.agentName}.`;
+      return t("Waiting for active runs to finish before deleting {name}.", { name: deleteAgentBlock.agentName });
     }
-    return `Deleting ${deleteAgentBlock.agentName}.`;
+    return t("Deleting {name}.", { name: deleteAgentBlock.agentName });
   }, [deleteAgentBlock]);
   const pendingNativeProfileRef = useRef<CreatedNativeProfile | null>(null);
   const handleCreateAgentFromIdentity = useCallback(
@@ -2154,9 +2155,9 @@ export function OfficeScreen({
                 const message =
                   error instanceof Error
                     ? error.message
-                    : "Failed to apply default permissions.";
+                    : t("Failed to apply default permissions.");
                 setError(
-                  `Agent created, but default permissions could not be applied: ${message}`,
+                  t("Agent created, but default permissions could not be applied: {message}", { message: tError(message) }),
                 );
               }
             }
@@ -2215,7 +2216,7 @@ export function OfficeScreen({
             name: nextName,
           });
           if (!renamed) {
-            throw new Error("Saved the wizard files, but could not rename the live agent.");
+            throw new Error(t("Saved the wizard files, but could not rename the live agent."));
           }
         }
         handleAvatarProfileSave(params.agentId, params.profile);
@@ -2226,7 +2227,7 @@ export function OfficeScreen({
         openAgentEditor(params.agentId, "IDENTITY.md");
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to finish creating the agent.";
+          error instanceof Error ? error.message : t("Failed to finish creating the agent.");
         setCreateAgentModalError(message);
       } finally {
         setCreateAgentBusy(false);
@@ -2259,13 +2260,13 @@ export function OfficeScreen({
       );
       if (!agent) return;
       const confirmed = window.confirm(
-        `Delete ${agent.name}? This removes the agent record from Hermes and clears its scheduled automations. Hermes3D will not touch workspace files.`,
+        t("Delete {name}? This removes the agent record from Hermes and clears its scheduled automations. Hermes3D will not touch workspace files.", { name: agent.name }),
       );
       if (!confirmed) return;
 
       await runAgentConfigMutationLifecycle({
         kind: "delete-agent",
-        label: `Delete ${agent.name}`,
+        label: t("Delete {name}", { name: agent.name }),
         isLocalGateway: false,
         deps: {
           enqueueConfigMutation,
@@ -2360,7 +2361,7 @@ export function OfficeScreen({
       });
       setCreateAgentBusy(false);
       setCreateAgentWizardOpen(false);
-      setError("Agent creation timed out.");
+      setError(t("Agent creation timed out."));
       void loadAgents({ forceSettings: true });
     }, remaining);
     return () => {
@@ -2707,7 +2708,7 @@ export function OfficeScreen({
               patch.status === "running" || Boolean(patch.runId);
             if (isNowWorking !== wasWorking) {
               prevWorkingRef.current[agentId] = isNowWorking;
-              const text = isNowWorking ? "started working" : "went idle";
+              const text = isNowWorking ? t("started working") : t("went idle");
               setFeedEvents((prev) =>
                 [
                   {
@@ -3299,7 +3300,11 @@ export function OfficeScreen({
           dispatch({
             type: "appendOutput",
             agentId,
-            line: buildPhoneCallOutputLine(promptText),
+            line: buildPhoneCallOutputLine(
+              body?.scenario && promptText === `What should I say to ${body.scenario.callee}?`
+                ? t("What should I say to {name}?", { name: body.scenario.callee })
+                : promptText,
+            ),
           });
         })
         .catch(() => {
@@ -3392,7 +3397,7 @@ export function OfficeScreen({
         dispatch({
           type: "appendOutput",
           agentId,
-          line: buildPhoneCallOutputLine(`Call with ${request.callee} finished.`),
+          line: buildPhoneCallOutputLine(t("Call with {name} finished.", { name: request.callee })),
         });
       }
       setOfficeTriggerState(
@@ -3461,7 +3466,11 @@ export function OfficeScreen({
           dispatch({
             type: "appendOutput",
             agentId,
-            line: buildTextMessageOutputLine(promptText),
+            line: buildTextMessageOutputLine(
+              body?.scenario && promptText === `What should I message ${body.scenario.recipient}?`
+                ? t("What should I message {name}?", { name: body.scenario.recipient })
+                : promptText,
+            ),
           });
         })
         .catch(() => {
@@ -3545,7 +3554,7 @@ export function OfficeScreen({
         dispatch({
           type: "appendOutput",
           agentId,
-          line: buildTextMessageOutputLine(`Message to ${request.recipient} sent.`),
+          line: buildTextMessageOutputLine(t("Message to {name} sent.", { name: request.recipient })),
         });
       }
       setOfficeTriggerState(
@@ -4053,7 +4062,7 @@ export function OfficeScreen({
       } | null;
       if (!response.ok) {
         throw new Error(
-          result?.error?.trim() || "Failed to transcribe voice input.",
+          result?.error?.trim() || t("Failed to transcribe voice input."),
         );
       }
       if (result?.ignored) {
@@ -4061,7 +4070,7 @@ export function OfficeScreen({
       }
       const transcript = result?.transcript?.trim() ?? "";
       if (!transcript) {
-        throw new Error("The transcription provider returned an empty transcript.");
+        throw new Error(t("The transcription provider returned an empty transcript."));
       }
       return transcript;
     },
@@ -4074,7 +4083,7 @@ export function OfficeScreen({
       payload: VoiceSendPayload,
     ) => {
       if (!agent) {
-        throw new Error("Target agent not found.");
+        throw new Error(t("Target agent not found."));
       }
       const transcript = await transcribeVoicePayload(payload);
       if (!transcript) return;
@@ -4086,7 +4095,7 @@ export function OfficeScreen({
   const handleVoiceSend = useCallback(
     async (payload: VoiceSendPayload) => {
       if (!focusedChatAgent) {
-        throw new Error("Select an agent before using push-to-talk.");
+        throw new Error(t("Select an agent before using push-to-talk."));
       }
       await sendVoicePayloadToAgent(focusedChatAgent, payload);
     },
@@ -4104,7 +4113,7 @@ export function OfficeScreen({
     enabled: status === "connected" && Boolean(mainAgent),
     onVoiceSend: async (payload) => {
       if (!mainAgent) {
-        throw new Error("Main agent not found.");
+        throw new Error(t("Main agent not found."));
       }
       await sendVoicePayloadToAgent(mainAgent, payload);
     },
@@ -4253,7 +4262,7 @@ export function OfficeScreen({
   const hermesLiveStateText = useMemo(() => {
     const lines = ["== LIVE HERMES STATE =="];
     if (state.agents.length === 0) {
-      lines.push("No agents loaded yet.");
+      lines.push(t("No agents loaded yet."));
       return lines.join("\n");
     }
 
@@ -4331,28 +4340,28 @@ export function OfficeScreen({
       ? remoteOfficePresenceUrl.trim().length > 0
       : remoteOfficeGatewayUrl.trim().length > 0);
   const remoteOfficeStatusText = !remoteOfficeVisible
-    ? "Remote office disabled."
+    ? t("Remote office disabled.")
     : remoteOfficeError
-      ? remoteOfficeError
+      ? tError(remoteOfficeError)
       : !remoteOfficeLoaded
-        ? "Loading remote office."
+        ? t("Loading remote office.")
         : remoteOfficeAgents.length > 0
-          ? `${remoteOfficeAgents.length} agents visible.`
+          ? plural(remoteOfficeAgents.length, "{count} agent visible.", "{count} agents visible.")
           : remoteOfficeSourceKind === "hermes_gateway"
-            ? "Connected to remote gateway. No agents visible yet."
+            ? t("Connected to remote gateway. No agents visible yet.")
           : remoteOfficeTokenConfigured
-            ? "Connected. No agents visible yet."
-            : "No agents visible yet.";
+            ? t("Connected. No agents visible yet.")
+            : t("No agents visible yet.");
   const remoteMessagingAvailable =
     remoteOfficeSourceKind === "hermes_gateway" &&
     remoteOfficeGatewayUrl.trim().length > 0;
   const remoteMessagingDisabledReason = remoteMessagingAvailable
     ? null
     : remoteOfficeSourceKind !== "hermes_gateway"
-      ? "Remote messaging currently works only with the remote gateway source."
+      ? t("Remote messaging currently works only with the remote gateway source.")
       : remoteOfficeGatewayUrl.trim().length === 0
-      ? "Remote messaging requires a remote gateway URL in office settings."
-      : "Remote messaging is unavailable until the remote gateway is configured.";
+      ? t("Remote messaging requires a remote gateway URL in office settings.")
+      : t("Remote messaging is unavailable until the remote gateway is configured.");
   const normalizedHermesConsoleSearch = hermesConsoleSearch
     .trim()
     .toLowerCase();
@@ -4605,9 +4614,9 @@ export function OfficeScreen({
       ? agent
       : { ...agent, status: "idle" as const }), [allVisibleAgents, status]);
   const connectionNotice = !connectPromptReady || status === "connecting"
-    ? "Office preview · connecting to runtime"
+    ? t("Office preview · connecting to runtime")
     : status === "disconnected"
-      ? "Office preview · runtime offline"
+      ? t("Office preview · runtime offline")
       : null;
 
   const runningCount = state.agents.filter(
@@ -4630,16 +4639,16 @@ export function OfficeScreen({
   const hrManagerDeskIndex = availableDeskInventory?.findIndex(({ _uid }) => loadedDeskAssignments?.[_uid] === HR_MANAGER_ID) ?? -1;
   const emptyFleetMessage =
     state.error?.trim() ||
-    "Connected to the gateway, but no agents were loaded into the office.";
+    t("Connected to the gateway, but no agents were loaded into the office.");
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
       {workspaceLoadError || workspaceSaveError ? (
         <div role="alert" className="absolute bottom-24 left-3 right-10 z-[34] rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:right-auto">
-          {workspaceLoadError ?? workspaceSaveError}
+          {tError(workspaceLoadError ?? workspaceSaveError ?? "")}
           {workspaceLoadError ? (
             <button type="button" className="ui-btn-secondary ml-2 px-2 py-1" onClick={() => void reloadWorkspacePreferences()}>
-              Retry loading office settings
+              {t("Retry loading office settings")}
             </button>
           ) : null}
         </div>
@@ -4659,7 +4668,7 @@ export function OfficeScreen({
               onClick={() => setConnectionPanelOpen((open) => !open)}
               className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
             >
-              Runtime connection
+              {t("Runtime connection")}
             </button>
           ) : null}
           {showOnboarding ? (
@@ -4671,7 +4680,7 @@ export function OfficeScreen({
               }}
               className="ui-btn-secondary pointer-events-auto min-h-9 px-2.5 text-xs"
             >
-              Set up office
+              {t("Set up office")}
             </button>
           ) : null}
         </div>
@@ -4679,13 +4688,13 @@ export function OfficeScreen({
       {connectionPanelOpen && status !== "connected" ? (
         <section
           id="office-connection-panel"
-          aria-label="Runtime connection"
+          aria-label={t("Runtime connection")}
           className="absolute inset-x-3 bottom-28 z-40 flex max-h-[min(65dvh,700px)] flex-col rounded-xl border border-border bg-background shadow-2xl sm:right-auto sm:w-[min(92vw,660px)]"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
-            <h2 className="text-sm font-semibold text-foreground">Runtime connection</h2>
+            <h2 className="text-sm font-semibold text-foreground">{t("Runtime connection")}</h2>
             <button type="button" className="ui-btn-secondary min-h-9 px-2.5 text-xs" onClick={() => setConnectionPanelOpen(false)}>
-              Close connection setup
+              {t("Close connection setup")}
             </button>
           </div>
           <div className="min-h-0 overflow-y-auto p-3">
@@ -4958,7 +4967,7 @@ export function OfficeScreen({
               setKanbanInstallProgress({
                 active: true,
                 percent: 8,
-                message: "Starting task-manager installation.",
+                message: t("Starting task-manager installation."),
                 error: null,
               });
               void (async () => {
@@ -4978,7 +4987,7 @@ export function OfficeScreen({
                   setKanbanInstallProgress({
                     active: true,
                     percent: 100,
-                    message: "Refreshing task-manager state in Hermes3D.",
+                    message: t("Refreshing task-manager state in Hermes3D."),
                     error: null,
                   });
                   setKanbanInstallPromptOpen(false);
@@ -4995,7 +5004,7 @@ export function OfficeScreen({
                     error:
                       error instanceof Error
                         ? error.message
-                        : "Failed to install task-manager.",
+                        : t("Failed to install task-manager."),
                   }));
                 }
               })();
@@ -5042,9 +5051,9 @@ export function OfficeScreen({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-200/80">
-                  Office fleet status
+                  {t("Office fleet status")}
                 </p>
-                <p className="mt-1 text-sm text-amber-50">{emptyFleetMessage}</p>
+                <p className="mt-1 text-sm text-amber-50">{tError(emptyFleetMessage)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button
@@ -5053,7 +5062,7 @@ export function OfficeScreen({
                   disabled={!canCreateAgent}
                   onClick={handleOpenCreateAgentWizard}
                 >
-                  Add Agent
+                  {t("Add Agent")}
                 </button>
                 <button
                   type="button"
@@ -5061,7 +5070,7 @@ export function OfficeScreen({
                   disabled={!canCreateAgent}
                   onClick={handleOpenCompanyBuilder}
                 >
-                  Build Company
+                  {t("Build Company")}
                 </button>
                 <button
                   type="button"
@@ -5070,7 +5079,7 @@ export function OfficeScreen({
                     void loadAgents({ forceSettings: true });
                   }}
                 >
-                  Retry
+                  {t("Retry")}
                 </button>
               </div>
             </div>
@@ -5082,7 +5091,7 @@ export function OfficeScreen({
         <div className="pointer-events-none fixed left-1/2 top-5 z-40 -translate-x-1/2 px-4">
           <div className="pointer-events-auto rounded-lg border border-red-400/30 bg-black/85 px-4 py-3 shadow-2xl backdrop-blur">
             <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-red-200/75">
-              Fleet mutation
+              {t("Fleet mutation")}
             </div>
             <div className="mt-1 text-sm text-red-50">{deleteAgentStatusLine}</div>
           </div>
@@ -5096,7 +5105,7 @@ export function OfficeScreen({
           inboxCount={unseenInboxCount}
           operationsPanels={{
             stations: {
-              label: "Stations",
+              label: t("Stations"),
               content: (
                 <StationsPanel
                   onOpen={openOfficeStation}
@@ -5108,7 +5117,7 @@ export function OfficeScreen({
               ),
             },
             organization: {
-              label: "Organization",
+              label: t("Organization"),
               content: organizationReady ? (
                 <OrganizationPanel
                   key={officeOrganization.key ?? undefined}
@@ -5122,14 +5131,14 @@ export function OfficeScreen({
                 />
               ) : (
                 <div className="space-y-2 p-4 text-sm text-slate-300">
-                  <p>{officeOrganization.error ?? (officeOrganization.loading ? "Loading organization…" : "Connect to a gateway to view its organization.")}</p>
+                  <p>{officeOrganization.error ? tError(officeOrganization.error) : (officeOrganization.loading ? t("Loading organization…") : t("Connect to a gateway to view its organization."))}</p>
                   {officeOrganization.error && <button type="button" className="ui-btn-secondary px-2 py-1"
-                    onClick={officeOrganization.reload}>Retry</button>}
+                    onClick={officeOrganization.reload}>{t("Retry")}</button>}
                 </div>
               ),
             },
             ...(hr.enabled ? { hr: {
-              label: "HR Office",
+              label: t("HR Office"),
               content: (
                 <HrOffice manager={hrManager} managerDesk={hrManagerDeskIndex < 0 ? undefined : hrManagerDeskIndex + 1}
                   onOpenManager={hrManagerPresent ? () => handleOpenAgentChat(HR_MANAGER_ID) : undefined}
@@ -5140,18 +5149,18 @@ export function OfficeScreen({
               ),
             } } : {}),
             team: {
-              label: "Team runs",
+              label: t("Team runs"),
               content: (
                 <>
                   {officeOrganization.key && officeOrganization.organization.departments.length > 0 && (
                     <label className="grid gap-1 px-3 pt-3 text-xs text-slate-300">
-                      Department for team runs
+                      {t("Department for team runs")}
                       <select className="rounded border border-white/15 bg-[#0b1119] px-2 py-1.5 text-sm text-slate-100"
                         value={departmentId} onChange={(event) => {
                           const key = officeOrganization.key;
                           if (key) setTeamDepartment({ key, id: event.target.value });
                         }}>
-                        <option value="">All departments</option>
+                        <option value="">{t("All departments")}</option>
                         {officeOrganization.organization.departments.map((department) =>
                           <option key={department.id} value={department.id}>{department.name}</option>)}
                       </select>
@@ -5162,7 +5171,7 @@ export function OfficeScreen({
               ),
             },
             projects: {
-              label: "Projects",
+              label: t("Projects"),
               content: (
                 <ProjectsPanel
                   key={`${activeProject.key}:${activeProject.ready}`}
@@ -5178,7 +5187,7 @@ export function OfficeScreen({
               ),
             },
             decisions: {
-              label: "Decisions",
+              label: t("Decisions"),
               count: decisionQueue.length,
               content: (
                 <DecisionsPanel
@@ -5194,7 +5203,7 @@ export function OfficeScreen({
               ),
             },
             health: {
-              label: "Health",
+              label: t("Health"),
               content: (
                 <ProfileHealthPanel
                   client={client}
@@ -5336,10 +5345,10 @@ export function OfficeScreen({
       {showHermesConsole ? (
         <section className="pointer-events-auto fixed bottom-3 left-3 z-30 flex w-[520px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-cyan-500/25 bg-black/78 shadow-2xl backdrop-blur">
           <div className="flex items-center justify-between border-b border-cyan-500/15 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-cyan-200/80">
-            <span>Agent Event Console</span>
+            <span>{t("Agent Event Console")}</span>
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-cyan-100/45">
-                agents {state.agents.length} | events{" "}
+                {t("agents")} {state.agents.length} {t("| events")}{" "}
                 {filteredHermesLogEntries.length}/{hermesLogEntries.length}
               </span>
               <button
@@ -5350,24 +5359,24 @@ export function OfficeScreen({
                 className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
               >
                 {hermesConsoleCopyStatus === "copied"
-                  ? "Copied"
+                  ? t("Copied")
                   : hermesConsoleCopyStatus === "error"
-                    ? "Copy Failed"
-                    : "Copy JSON"}
+                    ? t("Copy Failed")
+                    : t("Copy JSON")}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadHermesConsoleJson}
                 className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
               >
-                Download JSON
+                {t("Download JSON")}
               </button>
               <button
                 type="button"
                 onClick={handleClearHermesConsole}
                 className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
               >
-                Clear
+                {t("Clear")}
               </button>
               <button
                 type="button"
@@ -5376,7 +5385,7 @@ export function OfficeScreen({
                 }
                 className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
               >
-                {hermesConsoleCollapsed ? "Expand" : "Minimize"}
+                {hermesConsoleCollapsed ? t("Expand") : t("Minimize")}
               </button>
             </div>
           </div>
@@ -5390,7 +5399,7 @@ export function OfficeScreen({
                   onChange={(event) =>
                     setHermesConsoleSearch(event.target.value)
                   }
-                  placeholder="Search logs, payloads, thinking, user text."
+                  placeholder={t("Search logs, payloads, thinking, user text.")}
                   className="min-w-0 flex-1 rounded border border-cyan-500/20 bg-black/35 px-2 py-1 text-[10px] normal-case tracking-normal text-cyan-50 placeholder:text-cyan-100/30 focus:border-cyan-400/40 focus:outline-none"
                 />
                 {hermesConsoleSearch ? (
@@ -5399,7 +5408,7 @@ export function OfficeScreen({
                     onClick={() => setHermesConsoleSearch("")}
                     className="rounded border border-cyan-500/20 px-2 py-1 text-[9px] uppercase tracking-[0.16em] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
                   >
-                    Reset
+                    {t("Reset")}
                   </button>
                 ) : null}
               </div>
@@ -5407,7 +5416,7 @@ export function OfficeScreen({
             {hermesLiveStateMatchesSearch ? (
               <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2">
                 <div className="mb-1 text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-                  Live Hermes State
+                  {t("Live Hermes State")}
                 </div>
                 <pre className="whitespace-pre-wrap break-words text-cyan-100/80">
                   {renderHermesHighlightedText(
@@ -5418,17 +5427,17 @@ export function OfficeScreen({
               </div>
             ) : (
               <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
-                Live Hermes state does not match the current search.
+                {t("Live Hermes state does not match the current search.")}
               </div>
             )}
             <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-              Raw Hermes Gateway Events
+              {t("Raw Hermes Gateway Events")}
             </div>
             {filteredHermesLogEntries.length === 0 ? (
               <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
                 {hermesLogEntries.length === 0
-                  ? "No Hermes gateway events received yet."
-                  : "No Hermes events match the current search."}
+                  ? t("No Hermes gateway events received yet.")
+                  : t("No Hermes events match the current search.")}
               </div>
             ) : (
               filteredHermesLogEntries.map((entry) => {
@@ -5476,7 +5485,7 @@ export function OfficeScreen({
                     {entry.messageText ? (
                       <div className="mt-2 rounded border border-amber-400/20 bg-amber-950/25 px-2 py-1 text-amber-100">
                         <div className="text-[9px] uppercase tracking-[0.16em] text-amber-300/75">
-                          User / Message Text
+                          {t("User / Message Text")}
                         </div>
                         <div className="mt-1 whitespace-pre-wrap break-words">
                           {renderHermesHighlightedText(
@@ -5489,7 +5498,7 @@ export function OfficeScreen({
                     {entry.thinkingText ? (
                       <div className="mt-2 rounded border border-fuchsia-400/15 bg-fuchsia-950/15 px-2 py-1 text-fuchsia-100/90">
                         <div className="text-[9px] uppercase tracking-[0.16em] text-fuchsia-300/70">
-                          Thinking
+                          {t("Thinking")}
                         </div>
                         <div className="mt-1 whitespace-pre-wrap break-words">
                           {renderHermesHighlightedText(
@@ -5502,7 +5511,7 @@ export function OfficeScreen({
                     {entry.streamText ? (
                       <div className="mt-2 rounded border border-cyan-400/15 bg-cyan-950/18 px-2 py-1 text-cyan-50/90">
                         <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-                          Stream
+                          {t("Stream")}
                         </div>
                         <div className="mt-1 whitespace-pre-wrap break-words">
                           {renderHermesHighlightedText(
@@ -5515,7 +5524,7 @@ export function OfficeScreen({
                     {entry.toolText ? (
                       <div className="mt-2 rounded border border-violet-400/15 bg-violet-950/15 px-2 py-1 text-violet-100/90">
                         <div className="text-[9px] uppercase tracking-[0.16em] text-violet-300/70">
-                          Tool Output
+                          {t("Tool Output")}
                         </div>
                         <div className="mt-1 whitespace-pre-wrap break-words">
                           {renderHermesHighlightedText(
@@ -5527,7 +5536,7 @@ export function OfficeScreen({
                     ) : null}
                     <details className="mt-2">
                       <summary className="cursor-pointer text-[9px] uppercase tracking-[0.16em] text-cyan-300/55">
-                        Raw Payload
+                        {t("Raw Payload")}
                       </summary>
                       <pre className="mt-1 whitespace-pre-wrap break-words text-cyan-100/45">
                         {renderHermesHighlightedText(
@@ -5571,18 +5580,18 @@ export function OfficeScreen({
             {mobileChatOpen ? (
               <div className="flex shrink-0 items-center gap-2 border-b border-white/15 px-3 py-1.5">
                 <select
-                  aria-label="Chat agent"
+                  aria-label={t("Chat agent")}
                   className="min-h-11 min-w-0 flex-1 rounded border border-white/15 bg-slate-950 px-2 text-base text-white"
                   value={selectedChatAgentId ?? ""}
                   onChange={(event) => handleOpenAgentChat(event.target.value)}
                 >
-                  {!selectedChatAgentId && <option value="" disabled>Select an agent</option>}
+                  {!selectedChatAgentId && <option value="" disabled>{t("Select an agent")}</option>}
                   {chatRosterEntries.map((agent) => (
-                    <option key={agent.id} value={agent.id}>{agent.name}{agent.kind === "remote" ? " · Remote" : ""}</option>
+                    <option key={agent.id} value={agent.id}>{agent.name}{agent.kind === "remote" ? ` · ${t("Remote")}` : ""}</option>
                   ))}
                 </select>
                 <button type="button" className="min-h-11 shrink-0 rounded border border-white/15 px-3 text-sm text-white" onClick={closeChat}>
-                  Close chat
+                  {t("Close chat")}
                 </button>
               </div>
             ) : (
@@ -5595,7 +5604,7 @@ export function OfficeScreen({
                 {!chatRosterCollapsed ? (
                   <>
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-white/60">
-                      Agents
+                      {t("Agents")}
                     </span>
                     <span className="font-mono text-[10px] text-white/40">
                       {chatRosterEntries.length}
@@ -5611,8 +5620,8 @@ export function OfficeScreen({
                 type="button"
                 onClick={() => setChatRosterCollapsed((current) => !current)}
                 className="mx-2 mt-2 inline-flex items-center justify-center rounded border border-white/10 bg-white/5 px-2 py-2 text-white/65 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
-                aria-label={chatRosterCollapsed ? "Expand agent list" : "Collapse agent list"}
-                title={chatRosterCollapsed ? "Expand agent list" : "Collapse agent list"}
+                aria-label={chatRosterCollapsed ? t("Expand agent list") : t("Collapse agent list")}
+                title={chatRosterCollapsed ? t("Expand agent list") : t("Collapse agent list")}
               >
                 {chatRosterCollapsed ? (
                   <ChevronRight className="h-4 w-4" />
@@ -5644,7 +5653,7 @@ export function OfficeScreen({
                   </div>
                 ) : chatRosterEntries.length === 0 ? (
                   <div className="px-3 py-4 font-mono text-[11px] text-white/30">
-                    No agents.
+                    {t("No agents.")}
                   </div>
                 ) : (
                   chatRosterEntries.map((agent) => {
@@ -5669,16 +5678,16 @@ export function OfficeScreen({
                         </span>
                         {agent.liveSubagentCount ? (
                           <span className="shrink-0 font-mono text-[9px] text-emerald-300">
-                            {agent.liveSubagentCount} {agent.liveSubagentCount === 1 ? "subagent" : "subagents"}
+                            {plural(agent.liveSubagentCount, "{count} subagent", "{count} subagents")}
                           </span>
                         ) : null}
                         {agent.kind === "remote" ? (
                           <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300/60">
-                            Remote
+                            {t("Remote")}
                           </span>
                         ) : null}
                         <span className="sr-only">
-                          {agent.kind === "remote" ? "Remote agent" : "Local agent"}
+                          {agent.kind === "remote" ? t("Remote agent") : t("Local agent")}
                         </span>
                       </button>
                     );
@@ -5816,7 +5825,7 @@ export function OfficeScreen({
                 />
               ) : (
                 <div className="flex flex-1 items-center justify-center font-mono text-[12px] text-white/30">
-                  Select an agent to chat.
+                  {t("Select an agent to chat.")}
                 </div>
               )}
             </div>
@@ -5831,7 +5840,7 @@ export function OfficeScreen({
           {chatOpen ? (
             <>
               <ChevronDown className="h-3.5 w-3.5" />
-              <span>HIDE CHAT</span>
+              <span>{t("HIDE CHAT")}</span>
             </>
           ) : (
             <>
@@ -5869,20 +5878,20 @@ export function OfficeScreen({
             </div>
             <div className="flex flex-col">
               <span className="text-[10px] uppercase tracking-[0.18em] text-white/55">
-                Main agent
+                {t("Main agent")}
               </span>
               <span className="text-[12px] font-medium text-white">
                 {mainVoiceError
-                  ? mainVoiceError
+                  ? tError(mainVoiceError)
                   : mainVoiceState === "recording"
-                    ? "Listening. Release Option to send."
+                    ? t("Listening. Release Option to send.")
                     : mainVoiceState === "transcribing"
-                      ? "Transcribing your voice note."
+                      ? t("Transcribing your voice note.")
                       : mainVoiceState === "requesting"
-                        ? "Requesting microphone access."
+                        ? t("Requesting microphone access.")
                         : !mainVoiceSupported
-                          ? "Voice shortcuts are not supported in this browser."
-                          : "Voice shortcut ready."}
+                          ? t("Voice shortcuts are not supported in this browser.")
+                          : t("Voice shortcut ready.")}
               </span>
             </div>
           </div>
@@ -5891,12 +5900,12 @@ export function OfficeScreen({
 
       {debugEnabled ? (
         <section className="fixed bottom-3 right-3 z-50 max-h-[45vh] w-[560px] overflow-auto rounded border border-slate-700 bg-black/90 p-3 font-mono text-[11px] text-slate-100">
-          <div className="mb-2 font-semibold text-cyan-300">office debug</div>
+          <div className="mb-2 font-semibold text-cyan-300">{t("office debug")}</div>
           <div className="mb-2 text-slate-400">
-            status: {status} | agents: {state.agents.length}
+            {t("status:")} {status} {t("| agents:")} {state.agents.length}
           </div>
           {debugRows.length === 0 ? (
-            <div className="text-slate-500">No debug data yet.</div>
+            <div className="text-slate-500">{t("No debug data yet.")}</div>
           ) : (
             <div className="space-y-2">
               {debugRows.map((row) => (

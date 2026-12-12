@@ -8,6 +8,12 @@ import {
   type GitHubPullRequestSummary,
 } from "@/lib/office/github";
 import { validateJiraBaseUrl } from "@/lib/security/urlSafety";
+import {
+  buildStandupSpeech,
+  DEFAULT_JIRA_TITLE,
+  DEFAULT_STANDUP_TASK,
+  GITHUB_CHECKS_BLOCKER,
+} from "@/lib/office/standup/presentation";
 import type {
   StandupAgentSnapshot,
   StandupCommitSummary,
@@ -210,15 +216,21 @@ const loadJiraIssues = async (
         payload?.errorMessages?.join(" ") || "Failed to load Jira issues."
       );
     }
-    const issues: JiraIssueRecord[] = (payload?.issues ?? []).map((issue) => ({
-      id: issue.id ?? issue.key ?? randomUUID(),
-      key: issue.key ?? "JIRA",
-      title: coerceText(issue.fields?.summary) || "Untitled issue",
-      status: coerceText(issue.fields?.status?.name) || "Unknown",
-      url: issue.key ? `${jiraBaseUrl}/browse/${issue.key}` : null,
-      assigneeName: coerceText(issue.fields?.assignee?.displayName) || null,
-      assigneeEmail: coerceText(issue.fields?.assignee?.emailAddress) || null,
-    }));
+    const issues: JiraIssueRecord[] = (payload?.issues ?? []).map((issue) => {
+      const title = coerceText(issue.fields?.summary);
+      const status = coerceText(issue.fields?.status?.name);
+      return {
+        id: issue.id ?? issue.key ?? randomUUID(),
+        key: issue.key ?? "JIRA",
+        title: title || DEFAULT_JIRA_TITLE,
+        ...(title ? {} : { fallbackTitle: true }),
+        status: status || "Unknown",
+        ...(status ? {} : { fallbackStatus: true }),
+        url: issue.key ? `${jiraBaseUrl}/browse/${issue.key}` : null,
+        assigneeName: coerceText(issue.fields?.assignee?.displayName) || null,
+        assigneeEmail: coerceText(issue.fields?.assignee?.emailAddress) || null,
+      };
+    });
     return {
       issues,
       sourceState: buildSourceState("jira", {
@@ -285,20 +297,11 @@ const selectAgentIssues = (
     id: issue.id,
     key: issue.key,
     title: issue.title,
+    fallbackTitle: issue.fallbackTitle,
     status: issue.status,
+    fallbackStatus: issue.fallbackStatus,
     url: issue.url,
   }));
-};
-
-const buildSpeech = (agentName: string, currentTask: string, blockers: string[]) => {
-  const headline = `${agentName}: ${currentTask}`.trim();
-  if (headline.length <= 110 && blockers.length === 0) return headline;
-  if (blockers.length > 0) {
-    const blockerText = `Blocked by ${blockers[0]}.`;
-    const combined = `${headline}. ${blockerText}`.trim();
-    if (combined.length <= 120) return combined;
-  }
-  return `${headline.slice(0, 117).trimEnd()}...`;
 };
 
 export const buildStandupMeeting = async (params: {
@@ -323,24 +326,33 @@ export const buildStandupMeeting = async (params: {
       manual.jiraAssignee,
       jiraResult.issues
     );
-    const currentTask =
-      coerceText(manual.currentTask) ||
+    const manualTask = coerceText(manual.currentTask);
+    const suppliedTask =
+      manualTask ||
       activeTickets[0]?.title ||
       agent.latestPreview ||
       agent.lastUserMessage ||
-      githubResult.commits[0]?.title ||
-      "Reviewing current work.";
+      githubResult.commits[0]?.title;
+    const currentTask = suppliedTask || DEFAULT_STANDUP_TASK;
+    const generatedCopy: NonNullable<StandupSummaryCard["generatedCopy"]> = {};
+    if (!suppliedTask) {
+      generatedCopy.currentTask = "reviewing-work";
+    } else if (!manualTask && activeTickets[0]?.fallbackTitle) {
+      generatedCopy.currentTask = "untitled-issue";
+    }
     const blockers = splitBlockers(manual.blockers);
     if (blockers.length === 0 && githubResult.hasFailingChecks) {
-      blockers.push("GitHub checks are failing.");
+      blockers.push(GITHUB_CHECKS_BLOCKER);
+      generatedCopy.githubBlocker = true;
     }
     const manualNotes = [manual.note].map(coerceText).filter(Boolean);
     return {
       agentId: agent.agentId,
       agentName: agent.name,
-      speech: buildSpeech(agent.name, currentTask, blockers),
+      speech: buildStandupSpeech(agent.name, currentTask, blockers),
       currentTask,
       blockers,
+      generatedCopy,
       recentCommits: githubResult.commits.slice(0, 3),
       activeTickets,
       manualNotes,

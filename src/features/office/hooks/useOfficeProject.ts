@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import { useEffect, useState } from "react";
 
 import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
@@ -18,14 +20,14 @@ export function useOfficeProject(gatewayUrl: string, settingsCoordinator: Studio
     if (!key) return;
     let active = true;
     void settingsCoordinator.loadSettings({ maxAgeMs: 0 }).then((settings) => {
-      if (!settings) throw new Error("Studio settings are unavailable.");
+      if (!settings) throw new Error(t("Studio settings are unavailable."));
       if (active) setPreference({
         key,
         project: resolveOfficePreferencePublic(settings, key).activeProject,
         error: null,
       });
     }).catch(() => {
-      if (active) setPreference({ key, project: null, error: "Could not load the saved project." });
+      if (active) setPreference({ key, project: null, error: t("Could not load the saved project.") });
     });
     return () => { active = false; };
   }, [key, retry, settingsCoordinator]);
@@ -35,7 +37,7 @@ export function useOfficeProject(gatewayUrl: string, settingsCoordinator: Studio
     await settingsCoordinator.applyPatchNow({ office: { [key]: { activeProject: project } } });
     const saved = await settingsCoordinator.loadSettings();
     if (!saved || resolveOfficePreferencePublic(saved, key).activeProject !== project) {
-      throw new Error("Studio could not confirm the project change. Reload the projects panel and try again.");
+      throw new Error(t("Studio could not confirm the project change. Reload the projects panel and try again."));
     }
     setPreference((previous) => previous?.key === key ? { ...previous, project } : previous);
   }

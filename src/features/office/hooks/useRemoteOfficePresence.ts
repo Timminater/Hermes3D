@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   SummaryPreviewSnapshot,
@@ -103,7 +105,7 @@ export const useRemoteOfficePresence = ({
             "error" in payload &&
             typeof payload.error === "string"
               ? payload.error
-              : "Failed to load remote office presence.";
+              : t("Failed to load remote office presence.");
           throw new Error(
             errorMessage
           );
@@ -126,7 +128,7 @@ export const useRemoteOfficePresence = ({
         const message =
           loadError instanceof Error
             ? loadError.message
-            : "Failed to load remote office presence.";
+            : t("Failed to load remote office presence.");
         setError(message);
         if (lastLoggedErrorRef.current !== message) {
           console.warn("[remote-office] Presence polling failed.", {
@@ -233,7 +235,7 @@ export const useRemoteOfficePresence = ({
         const message =
           loadError instanceof Error
             ? loadError.message
-            : "Failed to load remote gateway presence.";
+            : t("Failed to load remote gateway presence.");
         setError(message);
         if (isGatewayDisconnectLikeError(loadError)) {
           gatewayConnected = false;

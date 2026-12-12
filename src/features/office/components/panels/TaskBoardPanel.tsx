@@ -1,5 +1,7 @@
 "use client";
 
+import { t } from "@/i18n";
+
 import type { ComponentProps } from "react";
 import type { AgentState } from "@/features/agents/state/store";
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
@@ -46,8 +48,8 @@ export function TaskBoardPanel({
   return (
     <TaskBoardView
       id="office-task-board"
-      title="Hermes Tasks"
-      subtitle="The Hermes agent task lifecycle at a glance."
+      title={t("Hermes Tasks")}
+      subtitle={t("The Hermes agent task lifecycle at a glance.")}
       project={project}
       agents={agents}
       cardsByStatus={cardsByStatus}

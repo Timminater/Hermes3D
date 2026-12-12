@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { formatLocale, t, tError } from "@/i18n";
 import { resolveAgentsListFromHelloSnapshot } from "@/features/agents/operations/agentFleetHydration";
 import type { AgentStoreSeed } from "@/features/agents/state/store";
 import type { GatewayClient, GatewayStatus } from "@/lib/gateway/GatewayClient";
@@ -54,7 +55,7 @@ const button = "rounded-md border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 
 const emptyAssignment = () => ({ agentId: "", task: "", rowId: randomUUID() });
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "The team run request failed.";
+  return error instanceof Error ? tError(error.message) : t("The team run request failed.");
 }
 
 export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props) {
@@ -138,7 +139,7 @@ function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
         setPending(null);
         setActionError(errorMessage(error));
       } else {
-        setActionError(`Submission could not be confirmed. Retry uses the same run identity. ${errorMessage(error)}`);
+        setActionError(t("Submission could not be confirmed. Retry uses the same run identity. {error}", { error: errorMessage(error) }));
       }
     } finally {
       sending.current = false;
@@ -168,8 +169,8 @@ function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
     return (
       <p className="p-4 text-sm text-slate-300">
         {status === "connected"
-          ? "Team runs require a standalone adapter with authenticated team runs enabled."
-          : "Connect to a gateway to view or start team runs."}
+          ? t("Team runs require a standalone adapter with authenticated team runs enabled.")
+          : t("Connect to a gateway to view or start team runs.")}
       </p>
     );
   }
@@ -178,21 +179,21 @@ function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
   return (
     <div className="h-full space-y-5 overflow-y-auto p-4 text-sm text-slate-100">
       <form className="space-y-3" onSubmit={(event) => void submit(event)}>
-        <h2 className="font-semibold text-cyan-100">New team run</h2>
-        {specialists.length < 2 && <p className="text-slate-300">Add at least two specialist agents to start a team run.</p>}
+        <h2 className="font-semibold text-cyan-100">{t("New team run")}</h2>
+        {specialists.length < 2 && <p className="text-slate-300">{t("Add at least two specialist agents to start a team run.")}</p>}
         <fieldset className="space-y-3 disabled:opacity-60" disabled={Boolean(pending) || specialists.length < 2}>
           <label className="block space-y-1">
-            <span>Shared goal</span>
+            <span>{t("Shared goal")}</span>
             <textarea className={controls} rows={2} maxLength={MAX_TEXT} value={goal} onChange={(event) => setGoal(event.target.value)} />
           </label>
           {rows.map((row, index) => (
             <fieldset key={row.rowId} className="space-y-2 rounded-md border border-white/10 p-2.5">
-              <legend className="px-1 text-slate-300">Assignment {index + 1}</legend>
+              <legend className="px-1 text-slate-300">{t("Assignment {number}", { number: index + 1 })}</legend>
               <label className="block space-y-1">
-                <span>Agent</span>
+                <span>{t("Agent")}</span>
                 <select className={controls} value={row.agentId} onChange={(event) => updateRow(row.rowId, { agentId: event.target.value })}>
-                  <option value="">Select a specialist</option>
-                  {row.agentId && !specialists.some((agent) => agent.agentId === row.agentId) && <option value={row.agentId} disabled>Unavailable specialist</option>}
+                  <option value="">{t("Select a specialist")}</option>
+                  {row.agentId && !specialists.some((agent) => agent.agentId === row.agentId) && <option value={row.agentId} disabled>{t("Unavailable specialist")}</option>}
                   {specialists.map((agent) => (
                     <option key={agent.agentId} value={agent.agentId} disabled={rows.some((other) => other.rowId !== row.rowId && other.agentId === agent.agentId)}>
                       {agent.name}{agent.role ? ` · ${agent.role}` : ""}
@@ -201,39 +202,39 @@ function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
                 </select>
               </label>
               <label className="block space-y-1">
-                <span>Task</span>
+                <span>{t("Task")}</span>
                 <textarea className={controls} rows={2} maxLength={MAX_TEXT} value={row.task} onChange={(event) => updateRow(row.rowId, { task: event.target.value })} />
               </label>
               {rows.length > 2 && (
                 <button className="text-xs text-slate-300 underline" type="button" onClick={() => setRows((current) => current.filter((entry) => entry.rowId !== row.rowId))}>
-                  Remove assignment {index + 1}
+                  {t("Remove assignment {number}", { number: index + 1 })}
                 </button>
               )}
             </fieldset>
           ))}
           {rows.length < Math.min(MAX_MEMBERS, specialists.length) && (
             <button type="button" className={button} onClick={() => setRows((current) => [...current, emptyAssignment()])}>
-              Add assignment
+              {t("Add assignment")}
             </button>
           )}
         </fieldset>
         <button type="submit" className={button} disabled={submitting || (!pending && !valid)}>
-          {submitting ? "Submitting…" : pending ? "Retry submission" : "Start team run"}
+          {submitting ? t("Submitting…") : pending ? t("Retry submission") : t("Start team run")}
         </button>
         {actionError && <p role="alert" className="text-rose-200">{actionError}</p>}
       </form>
-      <section className="space-y-3 border-t border-cyan-400/20 pt-4" aria-label="Team run results">
-        <h2 className="font-semibold text-cyan-100">Recent team runs</h2>
+      <section className="space-y-3 border-t border-cyan-400/20 pt-4" aria-label={t("Team run results")}>
+        <h2 className="font-semibold text-cyan-100">{t("Recent team runs")}</h2>
         {pollError && <p role="alert" className="text-rose-200">{pollError}</p>}
-        {!pollError && !recent && <p role="status" className="text-slate-300">Loading team runs…</p>}
-        {recent?.length === 0 && <p className="text-slate-300">No team runs yet.</p>}
+        {!pollError && !recent && <p role="status" className="text-slate-300">{t("Loading team runs…")}</p>}
+        {recent?.length === 0 && <p className="text-slate-300">{t("No team runs yet.")}</p>}
         {Boolean(recent?.length) && (
           <label className="block space-y-1">
-            <span className="sr-only">Select a team run</span>
+            <span className="sr-only">{t("Select a team run")}</span>
             <select className={controls} value={activeRunId ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
               {recent?.map((run) => (
                 <option key={run.runId} value={run.runId}>
-                  {run.goal.slice(0, 60)} · {LABELS[run.status]} · {new Date(run.createdAt).toLocaleString()}
+                  {run.goal.slice(0, 60)} · {t(LABELS[run.status])} · {new Date(run.createdAt).toLocaleString(formatLocale())}
                 </option>
               ))}
             </select>
@@ -242,19 +243,21 @@ function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
         {result && (
           <div className="space-y-2">
             <p className="whitespace-pre-wrap break-words">{result.goal}</p>
-            <p role="status" className="text-slate-300">{LABELS[result.status]} · {result.members.filter((member) => member.status === "completed").length} of {result.members.length} completed</p>
+            <p role="status" className="text-slate-300">{t(LABELS[result.status])} · {t("{done} of {total} completed", {
+              done: result.members.filter((member) => member.status === "completed").length, total: result.members.length,
+            })}</p>
             {result.status === "running" && (
               <button type="button" className={button} disabled={cancelling} onClick={() => void cancel(result.runId)}>
-                {cancelling ? "Stopping…" : "Cancel team run"}
+                {cancelling ? t("Stopping…") : t("Cancel team run")}
               </button>
             )}
             {result.members.map((member) => (
               <details key={member.runId} className="rounded-md border border-white/10 p-2.5">
-                <summary className="cursor-pointer break-words">{member.agentName} · {LABELS[member.status]}</summary>
+                <summary className="cursor-pointer break-words">{member.agentName} · {t(LABELS[member.status])}</summary>
                 <p className="mt-2 whitespace-pre-wrap break-words text-slate-300">{member.task}</p>
                 {member.response && <p className="mt-2 whitespace-pre-wrap break-words">{member.response}</p>}
-                {member.responseTruncated && <p className="mt-2 text-slate-300">Result preview truncated.</p>}
-                {member.error && <p className="mt-2 break-words text-rose-200">{member.error}</p>}
+                {member.responseTruncated && <p className="mt-2 text-slate-300">{t("Result preview truncated.")}</p>}
+                {member.error && <p className="mt-2 break-words text-rose-200">{tError(member.error)}</p>}
               </details>
             ))}
           </div>
