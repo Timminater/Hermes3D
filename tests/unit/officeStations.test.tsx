@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StationsPanel } from "@/features/office/components/panels/StationsPanel";
+import { resolveStationFurniture } from "@/lib/office/stations";
 import { GithubImmersiveScreen } from "@/features/office/screens/GithubImmersiveScreen";
 import { StationSimulationPrompt } from "@/features/retro-office/overlays/StationSimulationPrompt";
 
@@ -45,4 +46,31 @@ it.each(["phone", "sms"] as const)("asks for intentional start of the %s simulat
   expect(onStart).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
   expect(onStart).toHaveBeenCalledOnce();
+});
+
+it("waits for shared furniture before opening a station and uses the hydrated item UID", () => {
+  const initial = [{ _uid: "local-default", type: "server_terminal", x: 100, y: 120 }];
+  const saved = [{ _uid: "workspace-terminal", type: "server_terminal", x: 635, y: 490 }];
+
+  expect(resolveStationFurniture("github", initial, "loading")).toEqual({ kind: "pending" });
+  expect(resolveStationFurniture("github", saved, "ready")).toEqual({
+    kind: "ready",
+    uid: "workspace-terminal",
+  });
+  expect(resolveStationFurniture("github", [], "ready")).toMatchObject({
+    kind: "error",
+    message: expect.stringContaining("missing"),
+  });
+});
+
+it("reports a shared furniture load failure and opens a ready local station immediately", () => {
+  const local = [{ _uid: "courtyard-phone", type: "phone_booth", x: 1096, y: 123 }];
+  expect(resolveStationFurniture("phone", local, "unavailable")).toMatchObject({
+    kind: "error",
+    message: expect.stringContaining("Retry"),
+  });
+  expect(resolveStationFurniture("phone", local, "ready")).toEqual({
+    kind: "ready",
+    uid: "courtyard-phone",
+  });
 });

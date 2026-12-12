@@ -4706,6 +4706,7 @@ export function OfficeScreen({
           layoutPreset="office"
           sharedFurniture={workspacePreferences?.furniture}
           sharedFurnitureRevision={workspacePreferences?.furnitureRevision}
+          sharedFurnitureLoadFailed={Boolean(workspaceLoadError)}
           onSaveSharedFurniture={saveWorkspaceFurniture}
           officeCenterSignal={officeCameraCenterSignal}
           animationState={officeAnimationState}

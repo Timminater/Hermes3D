@@ -199,7 +199,7 @@ import {
 } from "@/features/retro-office/core/speechTurns";
 import { ConversationChatterAudio } from "@/features/retro-office/systems/conversationChatterAudio";
 import { createOfficeRoomSound, spatialRoomSound, type SoundRoom } from "@/features/retro-office/systems/roomSound";
-import { OFFICE_STATIONS, type OfficeRoomAudioPreference, type OfficeStation, type OfficeStationRequest } from "@/lib/office/stations";
+import { resolveStationFurniture, type OfficeRoomAudioPreference, type OfficeStation, type OfficeStationRequest } from "@/lib/office/stations";
 import { StationSimulationPrompt } from "@/features/retro-office/overlays/StationSimulationPrompt";
 import {
   loadFurniture,
@@ -271,7 +271,7 @@ import {
   WallPictures as SceneWallPictures,
 } from "@/features/retro-office/scene/environment";
 import {
-  CAMERA_PRESETS as CAMERA_PRESET_MAP,
+  resolveOfficeCameraPreset,
   CameraAnimator as CameraPresetAnimator,
   computeOverviewCameraPosition,
   FollowCamController as FollowCamSystem,
@@ -2696,6 +2696,7 @@ function RetroOfficeScene({
   layoutPreset = "office",
   sharedFurniture,
   sharedFurnitureRevision,
+  sharedFurnitureLoadFailed = false,
   onSaveSharedFurniture,
   deskAssignmentByDeskUid = EMPTY_STRING_RECORD,
   cleaningCues = EMPTY_CLEANING_CUES,
@@ -2820,6 +2821,7 @@ function RetroOfficeScene({
   layoutPreset?: OfficeLayoutPreset;
   sharedFurniture?: FurnitureItem[] | null;
   sharedFurnitureRevision?: number;
+  sharedFurnitureLoadFailed?: boolean;
   onSaveSharedFurniture?: (items: FurnitureItem[], expectedRevision: number) => Promise<number>;
   deskAssignmentByDeskUid?: Record<string, string>;
   cleaningCues?: OfficeCleaningCue[];
@@ -5653,26 +5655,34 @@ function RetroOfficeScene({
 
   useEffect(() => {
     if (!stationRequest || streamOutput) return;
+    const layout = onSaveSharedFurniture && !sharedFurnitureHydrated
+      ? sharedFurnitureLoadFailed ? "unavailable" : "loading"
+      : "ready";
+    const target = resolveStationFurniture(stationRequest.station, furniture, layout);
+    if (target.kind === "pending") return;
+
     const timer = window.setTimeout(() => {
-      const station = OFFICE_STATIONS.find((entry) => entry.id === stationRequest.station);
-      const item = furniture.find((entry) => entry.type === station?.furniture);
-      if (!station || !item) {
-        onStationRequestResult?.(stationRequest, "This workstation is missing from the current layout.");
+      if (target.kind === "error") {
+        onStationRequestResult?.(stationRequest, target.message);
         return;
       }
       if (editMode) {
         onStationRequestResult?.(stationRequest, "Finish editing the office layout before opening a workstation.");
         return;
       }
-      if ((station.id === "phone" && phoneBoothAgentId) || (station.id === "sms" && smsBoothAgentId)) {
+      if ((stationRequest.station === "phone" && phoneBoothAgentId) ||
+          (stationRequest.station === "sms" && smsBoothAgentId)) {
         onStationRequestResult?.(stationRequest, "An agent is already using this booth.");
         return;
       }
-      handleDeskClick(item._uid, station.id);
+      handleDeskClick(target.uid, stationRequest.station);
       onStationRequestResult?.(stationRequest, null);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [editMode, furniture, handleDeskClick, onStationRequestResult, phoneBoothAgentId, smsBoothAgentId, stationRequest, streamOutput]);
+  }, [
+    editMode, furniture, handleDeskClick, onSaveSharedFurniture, onStationRequestResult,
+    phoneBoothAgentId, sharedFurnitureHydrated, sharedFurnitureLoadFailed, smsBoothAgentId, stationRequest, streamOutput,
+  ]);
 
   const sendAssignedAgentToDesk = useCallback(
     (deskItem: FurnitureItem) => {
@@ -6967,7 +6977,7 @@ function RetroOfficeScene({
                 title={title}
                 onClick={() => {
                   claimCamera();
-                  cameraPresetRef.current = CAMERA_PRESET_MAP[key];
+                  cameraPresetRef.current = resolveOfficeCameraPreset(key, officeLayout, overviewPreset);
                 }}
                 className="w-7 h-7 flex items-center justify-center rounded-md bg-[#1c1610]/80 text-amber-500/60 border border-amber-900/20 hover:bg-[#2a1e14] hover:text-amber-400 backdrop-blur-sm transition-colors"
               >
