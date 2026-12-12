@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tError } from "@/i18n";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { AgentState } from "@/features/agents/state/store";
@@ -52,12 +53,12 @@ const AgentFileProvenance = ({
     <div className="rounded-md border border-border/50 bg-black/20 px-3 py-2 text-[11px] text-muted-foreground">
       {workspace ? (
         <div>
-          Workspace: <span className="font-mono text-foreground">{workspace}</span>
+          {t("Workspace: ")}<span className="font-mono text-foreground">{workspace}</span>
         </div>
       ) : null}
       {path ? (
         <div>
-          File: <span className="font-mono text-foreground">{path}</span>
+          {t("File: ")}<span className="font-mono text-foreground">{path}</span>
         </div>
       ) : null}
     </div>
@@ -87,12 +88,15 @@ export const AgentBrainPanel = ({
     agentFilesSaving,
     agentFilesDirty,
     agentFilesError,
+    agentFileErrors,
     setAgentFileContent,
     saveAgentFiles,
     initializeAgentFiles,
   } = useAgentFilesEditor({ client, agentId: selectedAgent?.agentId ?? null });
   const draft = useMemo(() => parsePersonalityFiles(agentFiles), [agentFiles]);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const hello = client?.getLastHello?.();
+  const canRename = hello?.adapterType !== "hermes-agent" || hello.features?.methods?.includes("agents.update");
   const missingPersonalityFiles = useMemo(
     () => PERSONALITY_FILE_NAMES.filter((name) => !agentFiles[name].exists),
     [agentFiles]
@@ -112,7 +116,7 @@ export const AgentBrainPanel = ({
     if (agentFilesLoading || agentFilesSaving || !agentFilesDirty) return;
     setSaveError(null);
     const saved = await saveAgentFiles();
-    if (!saved || !selectedAgent || !onRename) {
+    if (!saved || !selectedAgent || !canRename || !onRename) {
       return;
     }
     const nextName = draft.identity.name.trim();
@@ -122,12 +126,13 @@ export const AgentBrainPanel = ({
     }
     const renamed = await onRename(selectedAgent.agentId, nextName);
     if (!renamed) {
-      setSaveError("Saved IDENTITY.md, but could not rename the live agent.");
+      setSaveError(t("Saved IDENTITY.md, but could not rename the live agent."));
     }
   }, [
     agentFilesDirty,
     agentFilesLoading,
     agentFilesSaving,
+    canRename,
     draft.identity.name,
     onRename,
     saveAgentFiles,
@@ -161,17 +166,18 @@ export const AgentBrainPanel = ({
     (name: Exclude<AgentFileName, "IDENTITY.md">) => {
       const file = agentFiles[name];
       const trimmedContent = file.content.trim();
-      const statusCopy = !file.exists
-        ? `This agent does not have a custom ${name} yet. Saving here will create the real workspace file.`
+      const fileError = agentFileErrors[name];
+      const statusCopy = fileError ?? (!file.exists
+        ? t("This agent does not have a custom {name} yet. Saving here will create the real workspace file.", { name })
         : !trimmedContent
-          ? `This agent's ${name} exists, but it is currently empty.`
-          : null;
+          ? t("This agent's {name} exists, but it is currently empty.", { name })
+          : null);
       return (
         <AgentBrainPanelSection title={AGENT_FILE_META[name].title}>
-          <div className="text-xs text-muted-foreground">{AGENT_FILE_META[name].hint}</div>
+          <div className="text-xs text-muted-foreground">{t(AGENT_FILE_META[name].hint)}</div>
           {statusCopy ? (
             <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              {statusCopy}
+              {tError(statusCopy)}
             </div>
           ) : null}
           <AgentFileProvenance path={file.path} workspace={file.workspace} />
@@ -179,8 +185,8 @@ export const AgentBrainPanel = ({
             aria-label={AGENT_FILE_META[name].title}
             className="h-[min(56vh,480px)] w-full resize-y rounded-md border border-border/80 bg-background px-4 py-3 font-mono text-sm leading-6 text-foreground outline-none"
             value={file.content}
-            placeholder={!file.exists ? `No ${name} yet.` : ""}
-            disabled={agentFilesLoading || agentFilesSaving}
+            placeholder={!file.exists ? t("No {name} yet.", { name }) : ""}
+            disabled={agentFilesLoading || agentFilesSaving || Boolean(agentFilesError || fileError)}
             onChange={(event) => {
               setAgentFileContent(name, event.target.value);
             }}
@@ -188,7 +194,7 @@ export const AgentBrainPanel = ({
         </AgentBrainPanelSection>
       );
     },
-    [agentFiles, agentFilesLoading, agentFilesSaving, setAgentFileContent],
+    [agentFileErrors, agentFiles, agentFilesError, agentFilesLoading, agentFilesSaving, setAgentFileContent],
   );
 
   const renderIdentityEditor = useCallback(
@@ -196,11 +202,12 @@ export const AgentBrainPanel = ({
       <section className="space-y-3 border-t border-border/55 pt-8 first:border-t-0 first:pt-0">
         <h3 className="text-sm font-medium text-foreground">{AGENT_FILE_META["IDENTITY.md"].title}</h3>
         <div className="text-xs text-muted-foreground">
-          {AGENT_FILE_META["IDENTITY.md"].hint}
+          {t(AGENT_FILE_META["IDENTITY.md"].hint)}
         </div>
         <div className="text-xs text-muted-foreground">
-          Changing <span className="font-medium text-foreground">Name</span> here also renames the live agent
-          when you save.
+          {agentFileErrors["IDENTITY.md"] ? tError(agentFileErrors["IDENTITY.md"]) : (canRename
+            ? t("Changing Name also renames the live agent when you save.")
+            : t("Name is saved in this profile’s identity file."))}
         </div>
         <AgentFileProvenance
           path={agentFiles["IDENTITY.md"].path}
@@ -208,14 +215,14 @@ export const AgentBrainPanel = ({
         />
         <AgentIdentityFields
           values={draft.identity}
-          disabled={agentFilesLoading || agentFilesSaving}
+          disabled={agentFilesLoading || agentFilesSaving || Boolean(agentFilesError || agentFileErrors["IDENTITY.md"])}
           onChange={(field, value) => {
             setIdentityField(field, value);
           }}
         />
       </section>
     ),
-    [agentFiles, agentFilesLoading, agentFilesSaving, draft.identity, setIdentityField],
+    [agentFileErrors, agentFiles, agentFilesError, agentFilesLoading, agentFilesSaving, canRename, draft.identity, setIdentityField],
   );
 
   const renderedSections = useMemo(() => {
@@ -246,12 +253,12 @@ export const AgentBrainPanel = ({
         >
           {agentFilesError ? (
             <div className="ui-alert-danger mb-4 rounded-md px-3 py-2 text-xs">
-              {agentFilesError}
+              {tError(agentFilesError)}
             </div>
           ) : null}
           {saveError ? (
             <div className="ui-alert-danger mb-4 rounded-md px-3 py-2 text-xs">
-              {saveError}
+              {tError(saveError)}
             </div>
           ) : null}
 
@@ -265,7 +272,7 @@ export const AgentBrainPanel = ({
                   void handleInitializeMissingFiles();
                 }}
               >
-                Initialize missing files
+                {t("Initialize missing files")}
               </button>
             ) : null}
             <button
@@ -274,7 +281,7 @@ export const AgentBrainPanel = ({
               disabled={agentFilesLoading || agentFilesSaving}
               onClick={onCancel}
             >
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="button"
@@ -284,7 +291,7 @@ export const AgentBrainPanel = ({
                 void handleSave();
               }}
             >
-              Save
+              {t("Save")}
             </button>
           </div>
 

@@ -16,9 +16,12 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import threading
 import time
 from typing import Any, Optional, Tuple
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 try:
     from websockets.sync.client import connect as ws_connect
@@ -26,9 +29,13 @@ except ImportError:  # pragma: no cover - websockets ships with hermes-agent
     ws_connect = None  # type: ignore[assignment]
 
 _log = logging.getLogger(__name__)
+_socket_log = logging.getLogger(f"{__name__}.transport")
+_socket_log.propagate = False
+_socket_log.addHandler(logging.NullHandler())
 
 _QUEUE_MAX = 128
 _CONNECT_TIMEOUT_S = 2.0
+_TICKET_LIMIT = 4_096
 
 # Bound on how long process exit waits for queued frames. Long enough to cover
 # a loopback connect, short enough that a one-shot CLI still feels instant. A
@@ -46,11 +53,36 @@ _MAX_FRAME_AGE_S = 20.0
 _STOP = object()
 
 
+class _RejectRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_request = build_opener(ProxyHandler({}), _RejectRedirect())
+
+
+def _mint_protocol_header(url: str, token: str) -> str:
+    origin = urlsplit(url)
+    scheme = "https" if origin.scheme == "wss" else "http"
+    endpoint = urlunsplit((scheme, origin.netloc, "/api/auth/ws-ticket", "", ""))
+    request = Request(endpoint, method="POST", headers={"X-Hermes-Session-Token": token})
+    with _request.open(request, timeout=_CONNECT_TIMEOUT_S) as response:
+        body = response.read(_TICKET_LIMIT + 1)
+    if len(body) > _TICKET_LIMIT:
+        raise ValueError("Hermes ticket response was too large")
+    payload = json.loads(body)
+    ticket = payload.get("ticket") if isinstance(payload, dict) else None
+    if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", ticket):
+        raise ValueError("Hermes returned an invalid WebSocket ticket")
+    return f"hermes-gateway-v1, hermes-gateway-ticket.{ticket}"
+
+
 class OfficePublisher:
     """Ship JSON frames to ``/api/pub`` without ever blocking the caller."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, token: str) -> None:
         self._url = url
+        self._token = token
         self._queue: "queue.Queue[Any]" = queue.Queue(maxsize=_QUEUE_MAX)
         self._socket: Optional[Any] = None
         self._worker: Optional[threading.Thread] = None
@@ -74,11 +106,11 @@ class OfficePublisher:
             return False
 
         self._ensure_worker()
-        try:
-            self._queue.put_nowait((time.monotonic(), line))
-        except queue.Full:
-            return False
         with self._lock:
+            try:
+                self._queue.put_nowait((time.monotonic(), line))
+            except queue.Full:
+                return False
             self._pending += 1
         return True
 
@@ -100,17 +132,21 @@ class OfficePublisher:
         if time.monotonic() < self._next_attempt_at:
             return False
         try:
+            protocol = _mint_protocol_header(self._url, self._token)
+            # The dashboard does not select a subprotocol on the event bus.
             self._socket = ws_connect(  # type: ignore[misc]
                 self._url,
+                additional_headers={"Sec-WebSocket-Protocol": protocol},
                 open_timeout=_CONNECT_TIMEOUT_S,
-                max_size=None,
+                proxy=None,
+                logger=_socket_log,
             )
         except Exception as exc:
             self._socket = None
             gap = _BACKOFF_S[min(self._failures, len(_BACKOFF_S) - 1)]
             self._failures += 1
             self._next_attempt_at = time.monotonic() + gap
-            _log.debug("hermes3d-office-bridge: connect failed (%s); retry in %ss", exc, gap)
+            _log.debug("hermes3d-office-bridge: connect failed (%s); retry in %ss", type(exc).__name__, gap)
             return False
 
         self._failures = 0
@@ -134,7 +170,7 @@ class OfficePublisher:
                 try:
                     self._socket.send(line)  # type: ignore[union-attr]
                 except Exception as exc:
-                    _log.debug("hermes3d-office-bridge: send failed: %s", exc)
+                    _log.debug("hermes3d-office-bridge: send failed (%s)", type(exc).__name__)
                     self._close_socket()
             finally:
                 with self._lock:

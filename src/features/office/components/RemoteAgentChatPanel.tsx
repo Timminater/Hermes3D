@@ -1,11 +1,13 @@
+import { formatLocale, t, tError } from "@/i18n";
 import {
   memo,
   useEffect,
   useMemo,
   useRef,
-  useState,
   type KeyboardEvent,
 } from "react";
+import { useMobileChatMode } from "@/hooks/useMobileChatViewport";
+import { shouldSendOnComposerEnter } from "@/lib/isTypingTarget";
 import type { RuntimeAgentMessageMode } from "@/lib/runtime/agentMessaging";
 
 export type RemoteAgentChatMessage = {
@@ -37,12 +39,38 @@ type RemoteAgentChatPanelProps = {
   onHandoff: (message: string) => void;
 };
 
-const formatTimestamp = (timestampMs: number) =>
-  new Intl.DateTimeFormat(undefined, {
+const formatTimestamp = (timestampMs: number) => {
+  const locale = formatLocale();
+  return new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
+    hour12: !locale,
   }).format(new Date(timestampMs));
+};
+
+function formatRemoteError(message: string) {
+  const limit = /^Remote (message|handoff) must be (\d+) characters or fewer\.$/.exec(message);
+  if (!limit) return tError(message);
+  const source = limit[1] === "message"
+    ? "Remote message must be {limit} characters or fewer."
+    : "Remote handoff must be {limit} characters or fewer.";
+  const locale = formatLocale();
+  return t(source, { limit: locale ? Number(limit[2]).toLocaleString(locale) : limit[2] });
+}
+
+function formatSystemMessage(message: string) {
+  const status = /^(Handoff queued|Delivery failed|Handoff failed): ([\s\S]*)$/.exec(message);
+  switch (status?.[1]) {
+    case "Handoff queued":
+      return t("Handoff queued: {message}", { message: status[2] });
+    case "Delivery failed":
+      return t("Delivery failed: {error}", { error: formatRemoteError(status[2]) });
+    case "Handoff failed":
+      return t("Handoff failed: {error}", { error: formatRemoteError(status[2]) });
+    default:
+      return t(message);
+  }
+}
 
 export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
   agentName,
@@ -65,22 +93,19 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
   onSend,
   onHandoff,
 }: RemoteAgentChatPanelProps) {
-  const [draftValue, setDraftValue] = useState(draft);
+  const mobile = useMobileChatMode();
+  const draftValue = draft;
   const feedRef = useRef<HTMLDivElement | null>(null);
   const sendDisabled = !canSend || sending || handoffing || !draftValue.trim();
   const handoffDisabled = !canSend || sending || handoffing || !draftValue.trim();
   const helperText = useMemo(() => {
-    if (disabledReason?.trim()) return disabledReason.trim();
-    if (sending) return "Forwarding your message to the remote gateway.";
+    if (disabledReason?.trim()) return tError(disabledReason.trim());
+    if (sending) return t("Forwarding your message to the remote gateway.");
     if (mode === "interval") {
-      return "Interval thread. Use this for ongoing coordination and checkpoints.";
+      return t("Interval thread. Use this for ongoing coordination and checkpoints.");
     }
-    return "Direct relay. Remote replies are not mirrored here yet.";
+    return t("Direct relay. Remote replies are not mirrored here yet.");
   }, [disabledReason, mode, sending]);
-
-  useEffect(() => {
-    setDraftValue(draft);
-  }, [draft]);
 
   useEffect(() => {
     if (!feedRef.current) return;
@@ -100,25 +125,48 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey) return;
+    if (!shouldSendOnComposerEnter(event.nativeEvent, mobile)) return;
     event.preventDefault();
     handleSend();
   };
 
+  const handoffFields = (
+    <div className={`mt-3 grid gap-2 ${mobile ? "max-h-[25svh] overflow-y-auto" : ""}`}>
+      <textarea
+        value={handoffContext}
+        onChange={(event) => onHandoffContextChange(event.target.value)}
+        placeholder={t("Handoff context")}
+        className={`min-h-[68px] w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-white outline-none transition focus:border-amber-400/40 ${mobile ? "text-base" : "text-xs"}`}
+      />
+      <input
+        value={handoffDeliverables}
+        onChange={(event) => onHandoffDeliverablesChange(event.target.value)}
+        placeholder={t("Deliverables, comma-separated")}
+        className={`h-10 w-full rounded border border-white/10 bg-black/20 px-3 text-white outline-none transition focus:border-amber-400/40 ${mobile ? "text-base" : "text-xs"}`}
+      />
+      <input
+        value={handoffAcceptance}
+        onChange={(event) => onHandoffAcceptanceChange(event.target.value)}
+        placeholder={t("Acceptance criteria")}
+        className={`h-10 w-full rounded border border-white/10 bg-black/20 px-3 text-white outline-none transition focus:border-amber-400/40 ${mobile ? "text-base" : "text-xs"}`}
+      />
+    </div>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[#0e0a04]">
-      <div className="border-b border-white/10 px-4 py-3">
+      <div className="mobile-chat-secondary border-b border-white/10 px-4 py-3">
         <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-300/70">
-          Remote Agent
+          {t("Remote Agent")}
         </div>
         <div className="mt-1 text-sm font-medium text-white">{agentName}</div>
         <div className="mt-2 font-mono text-[11px] text-white/45">{helperText}</div>
       </div>
 
-      <div ref={feedRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div ref={feedRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.length === 0 ? (
           <div className="rounded border border-dashed border-white/10 bg-black/10 px-3 py-3 font-mono text-[11px] text-white/35">
-            Send a plain-text note to this remote agent.
+            {t("Send a plain-text note to this remote agent.")}
           </div>
         ) : (
           messages.map((message) => (
@@ -133,7 +181,7 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
               }`}
             >
               <div className="whitespace-pre-wrap break-words text-[13px] leading-5">
-                {message.text}
+                {message.role === "system" ? formatSystemMessage(message.text) : message.text}
               </div>
               <div className="mt-2 font-mono text-[10px] text-white/35">
                 {formatTimestamp(message.timestampMs)}
@@ -143,64 +191,51 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
         )}
       </div>
 
-      <div className="border-t border-white/10 px-4 py-3">
-        {error ? (
-          <div className="mb-3 rounded border border-red-500/35 bg-red-500/10 px-3 py-2 font-mono text-[11px] text-red-100">
-            {error}
+      <div className={`border-t border-white/10 px-4 py-3 ${mobile ? "flex min-h-0 flex-col" : ""}`}>
+        <div className={mobile ? "min-h-0 overflow-y-auto" : undefined}>
+          {error ? (
+            <div className="mb-3 rounded border border-red-500/35 bg-red-500/10 px-3 py-2 font-mono text-[11px] text-red-100">
+              {formatRemoteError(error)}
+            </div>
+          ) : null}
+          <div className="mobile-chat-secondary mb-3 flex items-center gap-2">
+            {(["direct", "interval"] as const).map((entry) => {
+              const selected = mode === entry;
+              return (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => onModeChange(entry)}
+                  className={`rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition ${
+                    selected
+                      ? "border-cyan-400/40 bg-cyan-500/12 text-cyan-100"
+                      : "border-white/10 bg-black/10 text-white/55 hover:border-cyan-400/25 hover:text-cyan-50"
+                  }`}
+                >
+                  {t(entry)}
+                </button>
+              );
+            })}
           </div>
-        ) : null}
-        <div className="mb-3 flex items-center gap-2">
-          {(["direct", "interval"] as const).map((entry) => {
-            const selected = mode === entry;
-            return (
-              <button
-                key={entry}
-                type="button"
-                onClick={() => onModeChange(entry)}
-                className={`rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition ${
-                  selected
-                    ? "border-cyan-400/40 bg-cyan-500/12 text-cyan-100"
-                    : "border-white/10 bg-black/10 text-white/55 hover:border-cyan-400/25 hover:text-cyan-50"
-                }`}
-              >
-                {entry}
-              </button>
-            );
-          })}
-        </div>
-        <textarea
-          value={draftValue}
-          onChange={(event) => {
-            const nextValue = event.target.value;
-            setDraftValue(nextValue);
-            onDraftChange(nextValue);
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder="Message the remote agent."
-          className="min-h-[92px] w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-sm text-white outline-none transition focus:border-cyan-400/50"
-        />
-        <div className="mt-3 grid gap-2">
           <textarea
-            value={handoffContext}
-            onChange={(event) => onHandoffContextChange(event.target.value)}
-            placeholder="Handoff context"
-            className="min-h-[68px] w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-xs text-white outline-none transition focus:border-amber-400/40"
+            value={draftValue}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            enterKeyHint={mobile ? "enter" : undefined}
+            placeholder={t("Message the remote agent.")}
+            className={`w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-white outline-none transition focus:border-cyan-400/50 ${mobile ? "h-16 text-base" : "min-h-[92px] text-sm"}`}
           />
-          <input
-            value={handoffDeliverables}
-            onChange={(event) => onHandoffDeliverablesChange(event.target.value)}
-            placeholder="Deliverables, comma-separated"
-            className="h-10 w-full rounded border border-white/10 bg-black/20 px-3 text-xs text-white outline-none transition focus:border-amber-400/40"
-          />
-          <input
-            value={handoffAcceptance}
-            onChange={(event) => onHandoffAcceptanceChange(event.target.value)}
-            placeholder="Acceptance criteria"
-            className="h-10 w-full rounded border border-white/10 bg-black/20 px-3 text-xs text-white outline-none transition focus:border-amber-400/40"
-          />
+          {mobile ? (
+            <details className="mt-1 text-slate-300">
+              <summary className="cursor-pointer text-sm">{t("Handoff details")}</summary>
+              {handoffFields}
+            </details>
+          ) : handoffFields}
         </div>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <div className="font-mono text-[10px] text-white/35">Enter sends. Shift+Enter adds a line.</div>
+        <div className="mt-3 flex shrink-0 items-center justify-between gap-3">
+          <div className="font-mono text-[10px] text-white/55">
+            {mobile ? t("Enter adds a line.") : t("Enter sends. Shift+Enter adds a line.")}
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -208,15 +243,15 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
               disabled={handoffDisabled}
               className="rounded border border-amber-400/30 bg-amber-500/8 px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-amber-100 transition hover:border-amber-300/55 hover:bg-amber-500/12 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {handoffing ? "Handing off..." : "Handoff"}
+              {handoffing ? t("Handing off...") : t("Handoff")}
             </button>
             <button
               type="button"
               onClick={handleSend}
               disabled={sendDisabled}
-              className="rounded border border-cyan-400/40 bg-cyan-500/10 px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45"
+              className={`rounded border border-cyan-400/40 bg-cyan-500/10 px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45 ${mobile ? "min-h-11" : ""}`}
             >
-              {sending ? "Sending..." : "Send"}
+              {sending ? t("Sending...") : t("Send")}
             </button>
           </div>
         </div>

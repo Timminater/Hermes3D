@@ -23,7 +23,9 @@ export type StandupTicketSummary = {
   id: string;
   key: string;
   title: string;
+  fallbackTitle?: true;
   status: string;
+  fallbackStatus?: true;
   url: string | null;
 };
 
@@ -48,6 +50,11 @@ export type StandupSummaryCard = {
   speech: string;
   currentTask: string;
   blockers: string[];
+  /** Present on Studio-generated cards. Older snapshots have no copy provenance. */
+  generatedCopy?: {
+    currentTask?: "reviewing-work" | "untitled-issue";
+    githubBlocker?: true;
+  };
   recentCommits: StandupCommitSummary[];
   activeTickets: StandupTicketSummary[];
   manualNotes: string[];
@@ -56,6 +63,8 @@ export type StandupSummaryCard = {
 
 export type StandupMeeting = {
   id: string;
+  /** Digest of the configured gateway URL that supplied the stand-up roster. */
+  handoffGatewayKey?: string;
   trigger: StandupTriggerKind;
   phase: StandupPhase;
   scheduledFor: string | null;

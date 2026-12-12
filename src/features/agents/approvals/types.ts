@@ -2,6 +2,8 @@ export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
 
 export type PendingExecApproval = {
   id: string;
+  decisions?: ExecApprovalDecision[];
+  managedByBackend?: boolean;
   agentId: string | null;
   sessionKey: string | null;
   command: string;

@@ -1,0 +1,288 @@
+[
+  {
+    "id": "R34",
+    "url": "https://github.com/onursi/Hermes3D/commit/1b698e6efc6b6d2dd721504f72e28c9c9e9ce995",
+    "author": "Onur Sinoplu",
+    "title": "Decisions for all sessions",
+    "licenseMatch": true,
+    "phase": 1,
+    "implementationCommits": [
+      "c84258577aea3a66f3cf65a5262fc27e52c55e86",
+      "f581e1d1ebed6e1052c25c61f6d5a65eee1666ba"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Only approval events delivered by the gateway can appear. An external prompt with no gateway event cannot be discovered."
+  },
+  {
+    "id": "R35",
+    "url": "https://github.com/kpimchanoknaboon-prog/Hermes3D/commit/57db00b3f11e698fa8b5725b643db9e4e1f3614c",
+    "author": "AO",
+    "title": "Live subagents and tokens per reply",
+    "licenseMatch": true,
+    "phase": 1,
+    "implementationCommits": [
+      "0111a86a50cdd5acff8442a78c9d1e3da1fc1a7e",
+      "51ddb1905a257a165ce03ec9c65d5e02af2769a2",
+      "f581e1d1ebed6e1052c25c61f6d5a65eee1666ba"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Live subagent and output token tests use recorded protocol shapes. Provider usage and detached child visibility depend on native events."
+  },
+  {
+    "id": "R36",
+    "url": "https://github.com/EuphoriaLux/Hermes3D/commit/b92984e3b7ac72aa86fd9f2ee3a259727a8b981e",
+    "author": "Twisto",
+    "title": "Active Kanban run at the desk monitor",
+    "licenseMatch": true,
+    "phase": 1,
+    "implementationCommits": [
+      "40b0a45805a44bfeeb40902f20fb5284af6925e5",
+      "f581e1d1ebed6e1052c25c61f6d5a65eee1666ba"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Verify terminal previews with your native worker tools. Persisted output can be truncated and redaction cannot cover every secret."
+  },
+  {
+    "id": "R40",
+    "url": "https://github.com/iamlukethedev/Hermes3D/commit/ff07d55673706ad975df700445122c1643ee979f",
+    "author": "Twisto",
+    "title": "Profile file health",
+    "licenseMatch": true,
+    "phase": 1,
+    "implementationCommits": [
+      "1fe493e3a3329d833ebdb1237be452f96f79d561",
+      "59a8805b9048bcbbfaa5801f272ced4e5ace8ea3"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "File status and baseline checks use gateway fixtures. Verify the profile-file extension and HTTPS on the target installation."
+  },
+  {
+    "id": "R46",
+    "url": "https://github.com/wahyusurya/Hermes3D/commit/11b157ab077c64db92fdb33063cd757ac734dcc4",
+    "author": "wahyusurya",
+    "title": "Office profile visibility",
+    "licenseMatch": true,
+    "phase": 1,
+    "implementationCommits": [
+      "c84258577aea3a66f3cf65a5262fc27e52c55e86"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Visibility is local to browser storage. Test the read-only view with the browser profile that will host it."
+  },
+  {
+    "id": "R33",
+    "url": "https://github.com/satset19/Hermes3D/commit/6dc56588921bc3b9a6db7f64457bb9840461f1ff",
+    "author": "Sat",
+    "title": "Team run coordination",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "493d299c10b6d8a09e2ba497ea51887e3b44d606",
+      "f581e1d1ebed6e1052c25c61f6d5a65eee1666ba"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Local standalone adapter and simulated completion provider. Verify tool support and quotas on the configured provider before enabling delegation.",
+    "supportingRevisions": [
+      {
+        "id": "R33",
+        "url": "https://github.com/satset19/Hermes3D/commit/7434db918b76e43a9389a88149b0c08031ad067f",
+        "author": "Sat",
+        "title": "Adapter integration and lifecycle tracking",
+        "licenseMatch": true
+      },
+      {
+        "id": "R33",
+        "url": "https://github.com/satset19/Hermes3D/commit/5a6a3f66b729a53ba65be9dbde81ec7f7048432c",
+        "author": "Sat",
+        "title": "Stream cancellation and preserving turn state across restarts",
+        "licenseMatch": true
+      }
+    ]
+  },
+  {
+    "id": "R37",
+    "url": "https://github.com/wahyusurya/Hermes3D/commit/eabea7ba330e43b546f3c020af2c234b1b336b60",
+    "author": "wahyusurya",
+    "title": "Active repository",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "a456f6a2ac8ef6105a395b702e25c34e27e55258",
+      "59a8805b9048bcbbfaa5801f272ced4e5ace8ea3"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Authenticated GitHub review and comment actions were simulated. Test the owner policy with your own GitHub CLI account."
+  },
+  {
+    "id": "R38",
+    "url": "https://github.com/sprout-main/Hermes3D/commit/4019204e724c178e25521add6bfb659dde789321",
+    "author": "sprout-main",
+    "title": "Departments and reporting lines",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "939870851071af70198318b33a57447fb89637f0"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Test simultaneous edits across separate Studio clients on the intended shared settings volume."
+  },
+  {
+    "id": "R39",
+    "url": "https://github.com/EuphoriaLux/Hermes3D/commit/0859570331629db1b9eeaa19634635a2bd62c8ca",
+    "author": "Twisto",
+    "title": "Stand-up actions on native Kanban",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "bdeed0ce2add9be47775093a369fea4edb5afccb",
+      "59a8805b9048bcbbfaa5801f272ced4e5ace8ea3"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Verified concurrent requests in one Studio process and recovery in a second process. Simultaneous writers in separate Studio deployments were not exercised."
+  },
+  {
+    "id": "R41",
+    "url": "https://github.com/onursi/Hermes3D/commit/fd7aa14deececf29aa5208ef525f20fc092ee0b0",
+    "author": "Codex",
+    "title": "Project briefing with sources",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "a456f6a2ac8ef6105a395b702e25c34e27e55258",
+      "59a8805b9048bcbbfaa5801f272ced4e5ace8ea3"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Briefing uses fixture task and pull request data. Check repository permissions with the configured GitHub CLI."
+  },
+  {
+    "id": "R44",
+    "url": "https://github.com/iamlukethedev/Hermes3D/commit/042a0d6fa383ffe6901bc0be7a26853d813ece8d",
+    "author": "fazaalfarisi2812-ui",
+    "title": "Desk assignment by department",
+    "licenseMatch": true,
+    "phase": 2,
+    "implementationCommits": [
+      "939870851071af70198318b33a57447fb89637f0"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "The allocator is limited to the saved Standard 3D layout. Verify the preview with the target office furniture."
+  },
+  {
+    "id": "R45",
+    "url": "https://github.com/onursi/Hermes3D/commit/3c6f2caf9145c19a13ea4c4fdcca3232f7cdda51",
+    "author": "Codex",
+    "title": "Mobile chat",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "473356b3f8b079afe76246179ee2c3e2bf4c9e5a",
+      "f377ad91cfe297a4ddd666fbf3057eb22d776b22",
+      "e7dfe9891439a33dec40d431fb6e1a93e7675a40",
+      "e7abed2e638322f62a5175ea9453fb39c0344071"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Mobile viewport and keyboard changes are simulated in Chromium. A hardware phone and OS keyboard were not tested."
+  },
+  {
+    "id": "R48",
+    "url": "https://github.com/dellanio/Hermes3D/commit/47729da01463f0855909b9d412d05d51bfdfe611",
+    "author": "Dellanio",
+    "title": "Alternative floor plan",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "57eb092185f5a52ad549877a153a0d9d92ba7994",
+      "fcd9cd23d960a44361c2d594b820f1f80907e958",
+      "e7dfe9891439a33dec40d431fb6e1a93e7675a40"
+    ],
+    "status": "implemented",
+    "validation": "passed",
+    "remaining": ""
+  },
+  {
+    "id": "R49",
+    "url": "https://github.com/kpimchanoknaboon-prog/Hermes3D/commit/f1e4e97437476699534a20bf57d00aef3da27912",
+    "author": "AO",
+    "title": "Speaker camera",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "b750500cbb75ae000b3feebb3c99bbc1ce318bd9"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Chromium exercises the source. An OBS installation and live broadcast were not used."
+  },
+  {
+    "id": "R50",
+    "url": "https://github.com/DavidChnn/Hermes3D/commit/4f54f56b9a5ec76316e43222cdb81589a6da1a7c",
+    "author": "DavidChnn",
+    "title": "Office stations",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "2d2c881bffe37469cfb80f45e62ca68df508e138",
+      "fcd9cd23d960a44361c2d594b820f1f80907e958"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "The QA and communications fixtures remain local. External GitHub actions were not performed."
+  },
+  {
+    "id": "R51",
+    "url": "https://github.com/onursi/Hermes3D/commit/ad963390f6c2eaaafa72f1e9245153a9f00348ee",
+    "author": "Codex",
+    "title": "Room sound controls",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "2d2c881bffe37469cfb80f45e62ca68df508e138"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Audio node routing and volume are tested programmatically. Check spatial perception with real speakers or headphones."
+  },
+  {
+    "id": "R52",
+    "url": "https://github.com/kpimchanoknaboon-prog/Hermes3D/commit/b35b66ecb31ee93964989ecdb347642caada8045",
+    "author": "AO",
+    "title": "Avatar selection",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "b750500cbb75ae000b3feebb3c99bbc1ce318bd9"
+    ],
+    "status": "implemented",
+    "validation": "partial",
+    "remaining": "Verify the simplified hit volume with custom accessories, target devices and touch hardware."
+  },
+  {
+    "id": "R53",
+    "url": "https://github.com/onursi/Hermes3D/commit/b73c09b8b737c1ccfa5ea6656210f0eaf7641210",
+    "author": "Onur Sinoplu",
+    "title": "Office rendering benchmark",
+    "licenseMatch": true,
+    "phase": 3,
+    "implementationCommits": [
+      "44b9961acce9fbc136fb2d06fa41beac38e7a797",
+      "e058a72d2192694a3e332f87989be026300cabf1",
+      "ad74078d33c3033802fc6f734777f0f9e82e1802",
+      "374d8be492163aa6b9d9e8b04a5204a11d6e2dfd"
+    ],
+    "status": "implemented",
+    "validation": "passed",
+    "remaining": ""
+  }
+]

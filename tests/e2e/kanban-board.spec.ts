@@ -3,7 +3,7 @@ import { stubStudioRoute } from "./helpers/studioRoute";
 
 test.skip(
   process.env.HERMES3D_E2E_GATEWAY !== "1",
-  "Requires a reachable gateway-backed office shell."
+  "Writes to the shared task store. Run against an isolated Studio state directory."
 );
 
 test.beforeEach(async ({ page }) => {
@@ -25,6 +25,10 @@ test("creates and edits a kanban card from HQ", async ({ page }) => {
 
   await expect(page.getByText("Create marketing website")).toBeVisible();
   await expect(titleInput).toHaveValue("Create marketing website");
+  const deletion = page.waitForResponse((response) => response.url().endsWith("/api/task-store") &&
+    response.request().method() === "DELETE" && response.ok());
+  await page.getByRole("button", { name: "Delete Task" }).click();
+  await deletion;
 });
 
 test("persists kanban cards to studio settings", async ({ page }) => {
@@ -33,9 +37,8 @@ test("persists kanban cards to studio settings", async ({ page }) => {
   await page.getByRole("button", { name: "Open headquarters sidebar" }).click();
   await page.getByRole("tab", { name: "Kanban" }).click();
   await page.getByRole("button", { name: "New Task" }).click();
-  await page.getByLabel("Title").fill("Persistent task card");
-
-  const request = await page.waitForRequest((req) => {
+  const title = `Persistent task card ${Date.now()}`;
+  const persistence = page.waitForRequest((req) => {
     if (!req.url().includes("/api/studio") || req.method() !== "PUT") {
       return false;
     }
@@ -44,16 +47,23 @@ test("persists kanban cards to studio settings", async ({ page }) => {
     };
     const entries = Object.values(payload.taskBoard ?? {});
     return entries.some((entry) =>
-      (entry.cards ?? []).some((card) => card.title === "Persistent task card")
+      (entry.cards ?? []).some((card) => card.title === title)
     );
   });
 
+  await page.getByLabel("Title").fill(title);
+  await page.getByRole("button", { name: "Save task text" }).click();
+  const request = await persistence;
   const payload = JSON.parse(request.postData() ?? "{}") as {
     taskBoard?: Record<string, { cards?: Array<{ title?: string }> }>;
   };
   expect(
     Object.values(payload.taskBoard ?? {}).some((entry) =>
-      (entry.cards ?? []).some((card) => card.title === "Persistent task card")
+      (entry.cards ?? []).some((card) => card.title === title)
     )
   ).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Open headquarters sidebar" }).click();
+  await page.getByRole("tab", { name: "Kanban" }).click();
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
 });

@@ -9,10 +9,13 @@ describe("useRuntimeConnection", () => {
     vi.restoreAllMocks();
   });
 
-  it("selects the hermes provider from the active adapter type", async () => {
+  it.each([
+    ["legacy gateway without a role tag", { type: "hello-ok", protocol: 3 }, true],
+    ["standalone adapter", { adapterType: "hermes", features: { methods: ["chat.send", "agents.files.get", "agents.files.set"] } }, false],
+  ])("selects the Hermes provider for a %s", async (_role, hello, supportsCron) => {
     vi.doMock("@/lib/gateway/GatewayClient", () => ({
       useGatewayConnection: () => ({
-        client: {},
+        client: { getLastHello: () => hello },
         status: "connected",
         gatewayUrl: "ws://localhost:18789",
         token: "",
@@ -41,7 +44,9 @@ describe("useRuntimeConnection", () => {
         "div",
         null,
         createElement("div", { "data-testid": "providerId" }, state.providerId),
-        createElement("div", { "data-testid": "providerLabel" }, state.providerLabel)
+        createElement("div", { "data-testid": "providerLabel" }, state.providerLabel),
+        createElement("div", { "data-testid": "cron" }, String(state.supportsCapability("cron"))),
+        createElement("div", { "data-testid": "files" }, String(state.supportsCapability("files")))
       );
     };
 
@@ -49,6 +54,8 @@ describe("useRuntimeConnection", () => {
 
     expect(screen.getByTestId("providerId")).toHaveTextContent("hermes");
     expect(screen.getByTestId("providerLabel")).toHaveTextContent("Hermes");
+    expect(screen.getByTestId("cron")).toHaveTextContent(String(supportsCron));
+    expect(screen.getByTestId("files")).toHaveTextContent("true");
   });
 
   it("selects the custom provider from the active adapter type", async () => {

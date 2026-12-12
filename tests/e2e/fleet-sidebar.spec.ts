@@ -18,10 +18,9 @@ test("shows_office_shell_from_root_redirect", async ({ page }) => {
 test("persists_gateway_fields_to_studio_settings", async ({ page }) => {
   await page.goto("/");
 
-  await page.getByLabel("Upstream URL").fill("ws://gateway.example:18789");
-  await page.getByLabel("Upstream token").fill("token-123");
-
-  const request = await page.waitForRequest((req) => {
+  await page.getByRole("button", { name: "Runtime connection", exact: true }).click();
+  const setup = page.getByRole("region", { name: "Runtime connection" });
+  const waitForGatewaySave = page.waitForRequest((req) => {
     if (!req.url().includes("/api/studio") || req.method() !== "PUT") {
       return false;
     }
@@ -29,6 +28,9 @@ test("persists_gateway_fields_to_studio_settings", async ({ page }) => {
     const gateway = (payload.gateway ?? {}) as { url?: string; token?: string };
     return gateway.url === "ws://gateway.example:18789" && gateway.token === "token-123";
   });
+  await setup.getByLabel("Upstream URL").fill("ws://gateway.example:18789");
+  await setup.getByLabel("Upstream token").fill("token-123");
+  const request = await waitForGatewaySave;
   const payload = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
   const gateway = (payload.gateway ?? {}) as { url?: string; token?: string };
   expect(gateway.url).toBe("ws://gateway.example:18789");
@@ -53,5 +55,5 @@ test("shows_chat_entrypoint_in_office_shell", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("button", { name: "CHAT" })).toBeVisible();
-  await expect(page.getByTitle("Voice reply settings")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Studio settings" })).toBeVisible();
 });

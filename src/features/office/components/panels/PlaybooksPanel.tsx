@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatLocale, getLocale, t, tError } from "@/i18n";
+
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AgentState } from "@/features/agents/state/store";
 import type { OfficeStandupController } from "@/features/office/hooks/useOfficeStandupController";
@@ -128,8 +130,8 @@ const PLAYBOOK_TEMPLATES: TemplateDefinition[] = [
 ];
 
 const formatRelativeDateTime = (timestampMs?: number) => {
-  if (!timestampMs || !Number.isFinite(timestampMs)) return "Unknown";
-  return new Date(timestampMs).toLocaleString([], {
+  if (!timestampMs || !Number.isFinite(timestampMs)) return t("Unknown");
+  return new Date(timestampMs).toLocaleString(formatLocale() ?? [], {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -143,12 +145,14 @@ export function PlaybooksPanel({
   cronEnabled = true,
   agents,
   standup,
+  standupHandoff,
 }: {
   client: GatewayClient;
   status: GatewayStatus;
   cronEnabled?: boolean;
   agents: AgentState[];
   standup: OfficeStandupController;
+  standupHandoff?: ReactNode;
 }) {
   const [jobs, setJobs] = useState<CronJobSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -160,6 +164,15 @@ export function PlaybooksPanel({
   const [runBusyJobId, setRunBusyJobId] = useState<string | null>(null);
   const [deleteBusyJobId, setDeleteBusyJobId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  const connected = status === "connected";
+  const hello = connected ? client.getLastHello?.() : null;
+  const nativeCron = hello?.adapterType === "hermes-agent";
+  const methods = hello?.features?.methods;
+  const canList = connected && cronEnabled && (!nativeCron || methods?.includes("cron.list"));
+  const canCreate = connected && cronEnabled && (!nativeCron || methods?.includes("cron.add"));
+  const canRun = connected && cronEnabled && (!nativeCron || methods?.includes("cron.run"));
+  const canRemove = connected && cronEnabled && (!nativeCron || methods?.includes("cron.remove"));
 
   const agentById = useMemo(
     () => new Map(agents.map((agent) => [agent.agentId, agent])),
@@ -219,7 +232,7 @@ export function PlaybooksPanel({
   }, [standup.config, standupAgentId]);
 
   const loadJobs = useCallback(async () => {
-    if (!cronEnabled || status !== "connected") {
+    if (!canList) {
       setJobs([]);
       setError(null);
       setLoading(false);
@@ -231,7 +244,7 @@ export function PlaybooksPanel({
       const result = await listCronJobs(client, { includeDisabled: true });
       setJobs(sortCronJobsByUpdatedAt(result.jobs));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to load playbooks.";
+      const message = err instanceof Error ? err.message : t("Failed to load playbooks.");
       setError(message);
       if (!isGatewayDisconnectLikeError(err)) {
         console.error(message);
@@ -239,21 +252,21 @@ export function PlaybooksPanel({
     } finally {
       setLoading(false);
     }
-  }, [client, cronEnabled, status]);
+  }, [canList, client]);
 
   useEffect(() => {
     void loadJobs();
   }, [loadJobs]);
 
   const handleCreate = useCallback(async () => {
-    if (!cronEnabled) {
-      setError("This runtime does not expose scheduled playbooks.");
+    if (!canCreate) {
+      setError(t("Playbook creation is unavailable on this connection."));
       return;
     }
     if (!activeTemplate) return;
     const agent = agentById.get(selectedAgentId);
     if (!agent) {
-      setError("Pick an agent before launching a playbook.");
+      setError(t("Pick an agent before launching a playbook."));
       return;
     }
 
@@ -261,62 +274,68 @@ export function PlaybooksPanel({
     setError(null);
     setActionMessage(null);
     try {
-      await createCronJob(client, activeTemplate.buildInput(agent, nameOverride.trim()));
-      setActionMessage(`Created "${nameOverride.trim() || activeTemplate.name}".`);
+      const input = activeTemplate.buildInput(agent, nameOverride.trim());
+      if (nativeCron) {
+        delete input.sessionKey;
+        input.sessionTarget = "isolated";
+        if (input.payload.kind === "agentTurn") delete input.payload.thinking;
+      }
+      await createCronJob(client, input);
+      setActionMessage(t('Created "{name}".', { name: input.name }));
       setSelectedTemplateId(null);
       setSelectedAgentId("");
       setNameOverride("");
       await loadJobs();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to create playbook.";
+      const message = err instanceof Error ? err.message : t("Failed to create playbook.");
       setError(message);
     } finally {
       setCreateBusy(false);
     }
-  }, [activeTemplate, agentById, client, cronEnabled, loadJobs, nameOverride, selectedAgentId]);
+  }, [activeTemplate, agentById, canCreate, client, loadJobs, nameOverride, nativeCron, selectedAgentId]);
 
   const handleRunNow = useCallback(
-    async (jobId: string) => {
-      if (!cronEnabled) {
-        setError("This runtime does not expose scheduled playbooks.");
+    async (jobId: string, agentId?: string) => {
+      if (!canRun) {
+        setError(t("Run Now is unavailable on this connection."));
         return;
       }
       setRunBusyJobId(jobId);
       setError(null);
       setActionMessage(null);
       try {
-        const result = await runCronJobNow(client, jobId);
-        setActionMessage(result.ok ? "Playbook triggered." : "Playbook trigger failed.");
+        const result = await runCronJobNow(client, jobId, agentId);
+        setActionMessage(result.ok ? t("Playbook triggered.") : t("Playbook trigger failed."));
         await loadJobs();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to run playbook.");
+        setError(err instanceof Error ? err.message : t("Failed to run playbook."));
       } finally {
         setRunBusyJobId(null);
       }
     },
-    [client, cronEnabled, loadJobs]
+    [canRun, client, loadJobs]
   );
 
   const handleDelete = useCallback(
-    async (jobId: string) => {
-      if (!cronEnabled) {
-        setError("This runtime does not expose scheduled playbooks.");
+    async (jobId: string, agentId?: string) => {
+      if (!canRemove) {
+        setError(t("Playbook deletion is unavailable on this connection."));
         return;
       }
       setDeleteBusyJobId(jobId);
       setError(null);
       setActionMessage(null);
       try {
-        const result = await removeCronJob(client, jobId);
-        setActionMessage(result.ok && result.removed ? "Playbook removed." : "Playbook was not removed.");
+        const result = await removeCronJob(client, jobId, agentId);
+        setActionMessage(result.ok && result.removed ? t("Playbook removed.") : t("Playbook was not removed."));
         await loadJobs();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to delete playbook.");
+        setError(err instanceof Error ? err.message : t("Failed to delete playbook."));
       } finally {
         setDeleteBusyJobId(null);
       }
     },
-    [client, cronEnabled, loadJobs]
+    [canRemove, client, loadJobs]
   );
 
   const handleSaveStandupConfig = useCallback(async () => {
@@ -340,9 +359,9 @@ export function PlaybooksPanel({
           jql: jiraJql.trim(),
         },
       });
-      setActionMessage("Standup settings saved.");
+      setActionMessage(t("Standup settings saved."));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save standup settings.");
+      setError(err instanceof Error ? err.message : t("Failed to save standup settings."));
     }
   }, [
     jiraApiToken,
@@ -361,7 +380,7 @@ export function PlaybooksPanel({
 
   const handleSaveManualNotes = useCallback(async () => {
     if (!standupAgentId) {
-      setError("Pick an agent before saving standup notes.");
+      setError(t("Pick an agent before saving standup notes."));
       return;
     }
     setError(null);
@@ -373,9 +392,9 @@ export function PlaybooksPanel({
         blockers: manualBlockers.trim(),
         note: manualNote.trim(),
       });
-      setActionMessage("Standup notes saved.");
+      setActionMessage(t("Standup notes saved."));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save standup notes.");
+      setError(err instanceof Error ? err.message : t("Failed to save standup notes."));
     }
   }, [
     manualBlockers,
@@ -392,27 +411,29 @@ export function PlaybooksPanel({
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/70">
-              Playbooks
+              {t("Playbooks")}
             </div>
             <div className="mt-1 font-mono text-[11px] text-white/40">
-              Launch reusable schedules for the whole headquarters.
+              {t("Launch reusable schedules for the whole headquarters.")}
             </div>
           </div>
           <button
             type="button"
             onClick={() => void loadJobs()}
-            disabled={!cronEnabled}
+            disabled={!canList}
             className="rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
           >
-            Refresh
+            {t("Refresh")}
           </button>
         </div>
-        {!cronEnabled ? (
+        {!connected || !canList || !canCreate ? (
           <div className="mt-2 font-mono text-[11px] text-white/35">
-            This runtime does not expose scheduled playbooks.
+            {!connected ? t("Connect to a runtime to manage playbooks.") : !canList
+              ? t("Scheduled playbooks are unavailable on this connection.")
+              : t("Playbook creation is unavailable on this connection.")}
           </div>
         ) : null}
-        {error ? <div className="mt-2 font-mono text-[11px] text-rose-300">{error}</div> : null}
+        {error ? <div className="mt-2 font-mono text-[11px] text-rose-300">{tError(error)}</div> : null}
         {actionMessage ? (
           <div className="mt-2 font-mono text-[11px] text-emerald-300">{actionMessage}</div>
         ) : null}
@@ -421,16 +442,16 @@ export function PlaybooksPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="border-b border-cyan-500/10 px-4 py-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-            Active Jobs
+            {t("Active Jobs")}
           </div>
           <div className="mt-3 space-y-2">
-            {loading ? (
-              <div className="font-mono text-[11px] text-white/40">Loading scheduled jobs.</div>
+            {!canList ? null : loading ? (
+              <div className="font-mono text-[11px] text-white/40">{t("Loading scheduled jobs.")}</div>
             ) : jobs.length === 0 ? (
-              <div className="font-mono text-[11px] text-white/35">No active playbooks yet.</div>
+              <div className="font-mono text-[11px] text-white/35">{t("No active playbooks yet.")}</div>
             ) : (
               jobs.map((job) => {
-                const agentName = agentById.get(job.agentId ?? "")?.name || job.agentId || "Unknown";
+                const agentName = agentById.get(job.agentId ?? "")?.name || job.agentId || t("Unknown");
                 return (
                   <div
                     key={job.id}
@@ -444,32 +465,32 @@ export function PlaybooksPanel({
                         <div className="mt-1 font-mono text-[11px] text-white/45">{agentName}</div>
                       </div>
                       <div className="shrink-0 rounded border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-200">
-                        {job.state.lastStatus ?? "ready"}
+                        {t(job.state.lastStatus ?? "ready")}
                       </div>
                     </div>
 
                     <div className="mt-3 space-y-1 font-mono text-[11px] text-white/65">
                       <div>{formatCronSchedule(job.schedule)}</div>
-                      <div>Next run: {formatRelativeDateTime(job.state.nextRunAtMs)}</div>
-                      <div>Last run: {formatRelativeDateTime(job.state.lastRunAtMs)}</div>
+                      <div>{t("Next run:")}{" "}{formatRelativeDateTime(job.state.nextRunAtMs)}</div>
+                      <div>{t("Last run:")}{" "}{formatRelativeDateTime(job.state.lastRunAtMs)}</div>
                     </div>
 
                     <div className="mt-3 flex gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleRunNow(job.id)}
-                        disabled={runBusyJobId === job.id || deleteBusyJobId === job.id}
+                        onClick={() => void handleRunNow(job.id, job.agentId)}
+                        disabled={!canRun || runBusyJobId === job.id || deleteBusyJobId === job.id}
                         className="rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-amber-200 transition-colors hover:border-amber-400/50 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {runBusyJobId === job.id ? "Running" : "Run now"}
+                        {runBusyJobId === job.id ? t("Running") : t("Run now")}
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDelete(job.id)}
-                        disabled={deleteBusyJobId === job.id || runBusyJobId === job.id}
+                        onClick={() => void handleDelete(job.id, job.agentId)}
+                        disabled={!canRemove || deleteBusyJobId === job.id || runBusyJobId === job.id}
                         className="rounded border border-rose-500/25 bg-rose-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-200 transition-colors hover:border-rose-400/50 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {deleteBusyJobId === job.id ? "Deleting" : "Delete"}
+                        {deleteBusyJobId === job.id ? t("Deleting") : t("Delete")}
                       </button>
                     </div>
                   </div>
@@ -484,10 +505,10 @@ export function PlaybooksPanel({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-200/85">
-                  Automated Standup
+                  {t("Automated Standup")}
                 </div>
                 <div className="mt-1 font-mono text-[11px] leading-5 text-white/50">
-                  Configure the daily meeting, Jira source, and manual notes board.
+                  {t("Configure the daily meeting, Jira source, and manual notes board.")}
                 </div>
               </div>
               <button
@@ -495,7 +516,7 @@ export function PlaybooksPanel({
                 onClick={() => void standup.startMeeting("manual")}
                 className="rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-100 transition-colors hover:border-emerald-400/50 hover:text-white"
               >
-                Start now
+                {t("Start now")}
               </button>
             </div>
 
@@ -506,12 +527,12 @@ export function PlaybooksPanel({
                   checked={standupScheduleEnabled}
                   onChange={(event) => setStandupScheduleEnabled(event.target.checked)}
                 />
-                Enable scheduled standup.
+                {t("Enable scheduled standup.")}
               </label>
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Cron expression
+                  {t("Cron expression")}
                 </span>
                 <input
                   value={standupCronExpr}
@@ -522,7 +543,7 @@ export function PlaybooksPanel({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Timezone
+                  {t("Timezone")}
                 </span>
                 <input
                   value={standupTimezone}
@@ -533,7 +554,7 @@ export function PlaybooksPanel({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Seconds per speaker
+                  {t("Seconds per speaker")}
                 </span>
                 <input
                   value={standupSpeakerSeconds}
@@ -548,7 +569,7 @@ export function PlaybooksPanel({
                   checked={standupAutoOpenBoard}
                   onChange={(event) => setStandupAutoOpenBoard(event.target.checked)}
                 />
-                Auto-open the standup board when a meeting starts.
+                {t("Auto-open the standup board when a meeting starts.")}
               </label>
 
               <label className="flex items-center gap-2 font-mono text-[11px] text-white/75">
@@ -557,12 +578,12 @@ export function PlaybooksPanel({
                   checked={jiraEnabled}
                   onChange={(event) => setJiraEnabled(event.target.checked)}
                 />
-                Enable Jira source.
+                {t("Enable Jira source.")}
               </label>
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Jira base URL
+                  {t("Jira base URL")}
                 </span>
                 <input
                   value={jiraBaseUrl}
@@ -574,7 +595,7 @@ export function PlaybooksPanel({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Jira email
+                  {t("Jira email")}
                 </span>
                 <input
                   value={jiraEmail}
@@ -585,7 +606,7 @@ export function PlaybooksPanel({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Jira API token
+                  {t("Jira API token")}
                 </span>
                 <input
                   type="password"
@@ -595,20 +616,20 @@ export function PlaybooksPanel({
                     setJiraApiTokenConfigured(event.target.value.trim().length > 0);
                   }}
                   placeholder={
-                    jiraApiTokenConfigured ? "Stored on Studio host. Enter to replace." : ""
+                    jiraApiTokenConfigured ? t("Stored on Studio host. Enter to replace.") : ""
                   }
                   className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
                 />
                 {jiraApiTokenConfigured ? (
                   <span className="text-[10px] text-white/45">
-                    A Jira API token is already stored on the Studio host.
+                    {t("A Jira API token is already stored on the Studio host.")}
                   </span>
                 ) : null}
               </label>
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Jira project key
+                  {t("Jira project key")}
                 </span>
                 <input
                   value={jiraProjectKey}
@@ -619,7 +640,7 @@ export function PlaybooksPanel({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Jira JQL override
+                  {t("Jira JQL override")}
                 </span>
                 <textarea
                   value={jiraJql}
@@ -635,25 +656,25 @@ export function PlaybooksPanel({
                 disabled={standup.saving}
                 className="rounded border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-emerald-100 transition-colors hover:border-emerald-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {standup.saving ? "Saving standup settings" : "Save standup settings"}
+                {standup.saving ? t("Saving standup settings") : t("Save standup settings")}
               </button>
             </div>
 
             <div className="mt-4 border-t border-white/10 pt-4">
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                Manual board input
+                {t("Manual board input")}
               </div>
               <div className="mt-3 grid gap-3">
                 <label className="flex flex-col gap-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                    Agent
+                    {t("Agent")}
                   </span>
                   <select
                     value={standupAgentId}
                     onChange={(event) => setStandupAgentId(event.target.value)}
                     className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
                   >
-                    <option value="">Select an agent</option>
+                    <option value="">{t("Select an agent")}</option>
                     {agents.map((agent) => (
                       <option key={agent.agentId} value={agent.agentId}>
                         {agent.name || agent.agentId}
@@ -664,7 +685,7 @@ export function PlaybooksPanel({
 
                 <label className="flex flex-col gap-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                    Jira assignee hint
+                    {t("Jira assignee hint")}
                   </span>
                   <input
                     value={manualJiraAssignee}
@@ -675,7 +696,7 @@ export function PlaybooksPanel({
 
                 <label className="flex flex-col gap-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                    Current task
+                    {t("Current task")}
                   </span>
                   <input
                     value={manualTask}
@@ -686,7 +707,7 @@ export function PlaybooksPanel({
 
                 <label className="flex flex-col gap-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                    Blockers
+                    {t("Blockers")}
                   </span>
                   <textarea
                     value={manualBlockers}
@@ -698,7 +719,7 @@ export function PlaybooksPanel({
 
                 <label className="flex flex-col gap-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                    Manual note
+                    {t("Manual note")}
                   </span>
                   <textarea
                     value={manualNote}
@@ -713,24 +734,25 @@ export function PlaybooksPanel({
                   onClick={() => void handleSaveManualNotes()}
                   className="rounded border border-cyan-500/25 bg-cyan-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-100 transition-colors hover:border-cyan-400/50 hover:text-white"
                 >
-                  Save manual notes
+                  {t("Save manual notes")}
                 </button>
               </div>
             </div>
 
             {standup.meeting ? (
               <div className="mt-4 rounded border border-white/8 bg-white/[0.03] px-3 py-3 font-mono text-[11px] text-white/65">
-                <div>Meeting phase: {standup.meeting.phase}</div>
-                <div>Participants: {standup.meeting.participantOrder.length}</div>
+                <div>{t("Meeting phase:")}{" "}{t(standup.meeting.phase)}</div>
+                <div>{t("Participants:")}{" "}{getLocale() === "nl" ? standup.meeting.participantOrder.length.toLocaleString("nl-NL") : standup.meeting.participantOrder.length}</div>
                 <div>
-                  Current speaker: {standup.meeting.currentSpeakerAgentId ?? "Waiting"}
+                  {t("Current speaker:")}{" "}{standup.meeting.currentSpeakerAgentId ?? t("Waiting")}
                 </div>
               </div>
             ) : null}
+            {standupHandoff ? <div className="mt-3">{standupHandoff}</div> : null}
           </div>
 
           <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-            Templates
+            {t("Templates")}
           </div>
           <div className="mt-3 space-y-2">
             {PLAYBOOK_TEMPLATES.map((template) => {
@@ -756,10 +778,10 @@ export function PlaybooksPanel({
                     className="w-full text-left"
                   >
                     <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-white/85">
-                      {template.name}
+                      {t(template.name)}
                     </div>
                     <div className="mt-1 font-mono text-[11px] leading-5 text-white/50">
-                      {template.description}
+                      {t(template.description)}
                     </div>
                   </button>
 
@@ -767,14 +789,14 @@ export function PlaybooksPanel({
                     <div className="mt-3 space-y-3 border-t border-cyan-500/10 pt-3">
                       <label className="flex flex-col gap-1">
                         <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                          Agent
+                          {t("Agent")}
                         </span>
                         <select
                           value={selectedAgentId}
                           onChange={(event) => setSelectedAgentId(event.target.value)}
                           className="rounded border border-white/10 bg-black/50 px-2 py-2 font-mono text-[11px] text-white/80 outline-none"
                         >
-                          <option value="">Select an agent</option>
+                          <option value="">{t("Select an agent")}</option>
                           {agents.map((agent) => (
                             <option key={agent.agentId} value={agent.agentId}>
                               {agent.name || agent.agentId}
@@ -785,7 +807,7 @@ export function PlaybooksPanel({
 
                       <label className="flex flex-col gap-1">
                         <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                          Name override
+                          {t("Name override")}
                         </span>
                         <input
                           value={nameOverride}
@@ -798,10 +820,10 @@ export function PlaybooksPanel({
                       <button
                         type="button"
                         onClick={() => void handleCreate()}
-                        disabled={createBusy}
+                        disabled={!canCreate || createBusy || !agentById.has(selectedAgentId)}
                         className="w-full rounded border border-cyan-500/25 bg-cyan-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-100 transition-colors hover:border-cyan-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {createBusy ? "Creating playbook" : "Launch playbook"}
+                        {createBusy ? t("Creating playbook") : t("Launch playbook")}
                       </button>
                     </div>
                   ) : null}

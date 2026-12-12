@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { formatLocale, t } from "@/i18n";
 
 import type { OfficeSceneBridge } from "@/features/office/phaser/OfficeSceneBridge";
 import { AgentEffectsSystem } from "@/features/office/phaser/systems/AgentEffectsSystem";
@@ -10,6 +11,11 @@ export const createOfficeViewerScene = (params: {
   bridge: OfficeSceneBridge;
 }): Phaser.Scene => {
   const { PhaserLib, bridge } = params;
+  const locale = formatLocale();
+  const fpsFormat = locale && new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const countFormat = locale && new Intl.NumberFormat(locale);
+  const texturesLabel = t("textures");
+  const heapLabel = t("heapMb");
 
   class ViewerScene extends PhaserLib.Scene {
     private unsubscribe: (() => void) | null = null;
@@ -99,12 +105,14 @@ export const createOfficeViewerScene = (params: {
         const usedMb = memory
           ? Math.round(memory.usedJSHeapSize / 1024 / 1024)
           : null;
+        const fpsDisplay = fpsFormat ? fpsFormat.format(fps) : fps.toFixed(1);
+        const texturesDisplay = countFormat ? countFormat.format(textureCount) : textureCount;
+        let metrics = `fps ${fpsDisplay}  ${texturesLabel} ${texturesDisplay}`;
+        if (usedMb !== null) {
+          metrics += `  ${heapLabel} ${countFormat ? countFormat.format(usedMb) : usedMb}`;
+        }
         this.metricsText.setVisible(true);
-        this.metricsText.setText(
-          usedMb === null
-            ? `fps ${fps.toFixed(1)}  textures ${textureCount}`
-            : `fps ${fps.toFixed(1)}  textures ${textureCount}  heapMb ${usedMb}`,
-        );
+        this.metricsText.setText(metrics);
       } else if (this.metricsText) {
         this.metricsText.setVisible(false);
       }

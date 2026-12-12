@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { resolveExecApprovalEventEffects, type ExecApprovalEventEffects } from "@/features/agents/approvals/execApprovalLifecycleWorkflow";
 import type { AgentState } from "@/features/agents/state/store";
 import { parseAgentIdFromSessionKey, type EventFrame } from "@/lib/gateway/GatewayClient";
@@ -70,8 +71,8 @@ const resolveCronDecision = (params: {
     };
   }
 
-  const header = `Cron finished (${status || "unknown"}): ${jobId}`;
-  const body = summary || error || "(no output)";
+  const header = t("Cron finished ({status}): {jobId}", { status: t(status || "unknown"), jobId });
+  const body = summary || error || t("(no output)");
   return {
     cronDedupeKeyToRecord: dedupeKey,
     cronTranscriptIntent: {

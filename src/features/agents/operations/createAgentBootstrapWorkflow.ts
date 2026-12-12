@@ -1,3 +1,4 @@
+import { t, tError } from "@/i18n";
 export type CreateBootstrapFacts = {
   completion: { agentId: string; agentName: string };
   createdAgent: { agentId: string; sessionKey: string } | null;
@@ -16,13 +17,13 @@ export type CreateBootstrapCommand =
   | { kind: "set-mobile-pane"; pane: "chat" };
 
 const buildMissingCreatedAgentMessage = (agentName: string): string =>
-  `Agent "${agentName}" was created, but Studio could not load it yet.`;
+  t("Agent \"{agentName}\" was created, but Studio could not load it yet.", { agentName });
 
 const buildBootstrapGlobalErrorMessage = (errorMessage: string): string =>
-  `Agent created, but default permissions could not be applied: ${errorMessage}`;
+  t("Agent created, but default permissions could not be applied: {errorMessage}", { errorMessage: tError(errorMessage) });
 
 const buildBootstrapModalErrorMessage = (errorMessage: string): string =>
-  `Default permissions failed: ${errorMessage}`;
+  t("Default permissions failed: {errorMessage}", { errorMessage: tError(errorMessage) });
 
 export function planCreateAgentBootstrapCommands(
   facts: CreateBootstrapFacts

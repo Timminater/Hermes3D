@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { buildAgentMainSessionKey, type GatewayClient } from "@/lib/gateway/GatewayClient";
 import {
   removeGatewayAgentFromConfigOnly,
@@ -8,7 +9,7 @@ import type { SkillRemoveRequest, SkillRemoveResult } from "@/lib/skills/types";
 const normalizeRequired = (value: string, field: string): string => {
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new Error(`${field} is required.`);
+    throw new Error(t("{field} is required.", { field }));
   }
   return trimmed;
 };
@@ -66,6 +67,9 @@ export const removeSkillViaGatewayAgent = async (params: {
   client: GatewayClient;
   request: SkillRemoveRequest;
 }): Promise<SkillRemoveResult> => {
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    throw new Error("Use the native Hermes skill manager to remove skills in this profile.");
+  }
   const skillKey = normalizeRequired(params.request.skillKey, "skillKey");
   const source = params.request.source;
   const baseDir = normalizeRequired(params.request.baseDir, "baseDir");

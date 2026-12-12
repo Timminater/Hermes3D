@@ -1,3 +1,4 @@
+import { isKanbanManagedTaskId } from "@/lib/tasks/gateway";
 import {
   defaultTaskBoardPreference,
   type TaskBoardCard,
@@ -9,6 +10,7 @@ type TaskBoardAction =
   | { type: "hydrate"; preference: TaskBoardPreference }
   | { type: "upsert"; card: TaskBoardCard }
   | { type: "upsertMany"; cards: TaskBoardCard[] }
+  | { type: "replaceKanban"; cards: TaskBoardCard[] }
   | { type: "update"; cardId: string; patch: Partial<TaskBoardCard> }
   | { type: "move"; cardId: string; status: TaskBoardStatus }
   | { type: "remove"; cardId: string }
@@ -27,6 +29,32 @@ const compareCards = (left: TaskBoardCard, right: TaskBoardCard) => {
 export const sortTaskBoardCards = (cards: TaskBoardCard[]): TaskBoardCard[] =>
   [...cards].sort(compareCards);
 
+// Agent updates can rebuild cards with identical fields. Compare by value
+// so the board can retain its state and skip unnecessary persistence.
+const sameValue = (left: unknown, right: unknown): boolean => {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
+  }
+  if (left && right && typeof left === "object" && typeof right === "object") {
+    const leftRecord = left as Record<string, unknown>;
+    const rightRecord = right as Record<string, unknown>;
+    const leftKeys = Object.keys(leftRecord);
+    const rightKeys = Object.keys(rightRecord);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every((key) =>
+      Object.hasOwn(rightRecord, key) && sameValue(leftRecord[key], rightRecord[key]),
+    );
+  }
+  return false;
+};
+
+export const sameTaskBoardCard = (left: TaskBoardCard, right: TaskBoardCard): boolean =>
+  sameValue(left, right);
+
+const sameCardList = (left: TaskBoardCard[], right: TaskBoardCard[]): boolean =>
+  left.length === right.length && left.every((card, index) => sameTaskBoardCard(card, right[index]));
+
 export const upsertTaskBoardCard = (
   cards: TaskBoardCard[],
   nextCard: TaskBoardCard,
@@ -35,6 +63,7 @@ export const upsertTaskBoardCard = (
   if (!cardId) return cards;
   const existingIndex = cards.findIndex((card) => card.id === cardId);
   if (existingIndex < 0) return sortTaskBoardCards([...cards, nextCard]);
+  if (sameTaskBoardCard(cards[existingIndex], nextCard)) return cards;
   const next = [...cards];
   next[existingIndex] = nextCard;
   return sortTaskBoardCards(next);
@@ -45,22 +74,38 @@ export const taskBoardReducer = (
   action: TaskBoardAction,
 ): TaskBoardPreference => {
   switch (action.type) {
-    case "hydrate":
+    case "hydrate": {
+      const cards = sortTaskBoardCards(action.preference.cards);
+      if (
+        state.selectedCardId === action.preference.selectedCardId &&
+        sameCardList(state.cards, cards)
+      ) {
+        return state;
+      }
       return {
-        cards: sortTaskBoardCards(action.preference.cards),
+        cards,
         selectedCardId: action.preference.selectedCardId,
       };
-    case "upsert":
-      return {
-        ...state,
-        cards: upsertTaskBoardCard(state.cards, action.card),
-      };
+    }
+    case "upsert": {
+      const cards = upsertTaskBoardCard(state.cards, action.card);
+      return cards === state.cards ? state : { ...state, cards };
+    }
+    case "replaceKanban": {
+      const cards = sortTaskBoardCards([
+        ...state.cards.filter((card) => !isKanbanManagedTaskId(card.id)),
+        ...action.cards,
+      ]);
+      if (sameCardList(state.cards, cards)) return state;
+      return { ...state, cards, selectedCardId: cards.some((card) => card.id === state.selectedCardId)
+        ? state.selectedCardId : null };
+    }
     case "upsertMany": {
       let cards = state.cards;
       for (const card of action.cards) {
         cards = upsertTaskBoardCard(cards, card);
       }
-      return { ...state, cards };
+      return cards === state.cards ? state : { ...state, cards };
     }
     case "update": {
       const existing = state.cards.find((card) => card.id === action.cardId);

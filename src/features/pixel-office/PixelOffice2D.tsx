@@ -4,11 +4,18 @@
 // scene, pushes live Hermes state through the bridge, and hosts the HUD,
 // settings modal, and agent context menu.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Boxes, Settings2, UserPlus, X } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Boxes, PanelsTopLeft, Settings2, UserPlus, X } from "lucide-react";
 
+import { getLocale, t } from "@/i18n";
+import { DEFAULT_OFFICE_TITLE } from "@/lib/studio/settings";
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
+import type { OfficeOrganization } from "@/features/office/organization/organizationState";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
+import type { OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
+import { loadOfficeLayout, saveOfficeLayout } from "@/features/retro-office/core/courtyardPersistence";
+import { buildDepartmentRoomPlan } from "@/features/retro-office/core/departmentRooms";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import type { OfficeAnimationState } from "@/lib/office/eventTriggers";
 import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
@@ -16,11 +23,14 @@ import {
   buildPixelAgentInputs,
   isCleaningActive,
 } from "@/features/pixel-office/buildPixelInputs";
+import { allocatePixelRoomDesks, buildDepartmentPixelMap } from "@/features/pixel-office/map/departmentMap";
 import { buildHermesHqMap } from "@/features/pixel-office/map/hermesHqMap";
 import {
   createPixelSceneBridge,
   type PixelSceneBridge,
 } from "@/features/pixel-office/PixelSceneBridge";
+
+const formatCount = (count: number) => getLocale() === "nl" ? count.toLocaleString("nl-NL") : String(count);
 
 type ContextMenuState = {
   agentId: string;
@@ -30,6 +40,8 @@ type ContextMenuState = {
 
 export type PixelOffice2DProps = {
   agents: OfficeAgent[];
+  organization?: OfficeOrganization;
+  deskAssignmentByDeskUid?: Readonly<Record<string, string>>;
   animationState?: OfficeAnimationState | null;
   streamingTextByAgentId?: Record<string, string | null>;
   renderMode: OfficeRenderMode;
@@ -68,19 +80,14 @@ export type PixelOffice2DProps = {
   onRemoteOfficePresenceUrlChange?: (url: string) => void;
   onRemoteOfficeGatewayUrlChange?: (url: string) => void;
   onRemoteOfficeTokenChange?: (token: string) => void;
-  voiceRepliesEnabled: boolean;
-  voiceRepliesVoiceId: string | null;
-  voiceRepliesSpeed: number;
-  voiceRepliesLoaded: boolean;
-  onVoiceRepliesToggle?: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange?: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange?: (speed: number) => void;
-  onVoiceRepliesPreview?: (voiceId: string | null, voiceName: string) => void;
+  audioSettings: OfficeAudioSettingsProps;
 };
 
 export function PixelOffice2D(props: PixelOffice2DProps) {
   const {
     agents,
+    organization,
+    deskAssignmentByDeskUid,
     animationState = null,
     streamingTextByAgentId = {},
     renderMode,
@@ -102,8 +109,26 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
   const bridgeRef = useRef<PixelSceneBridge | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [officeLayout, setOfficeLayout] = useState(loadOfficeLayout);
+  const layout = officeLayout === "departments" ? "departments" : "standard";
+  const changeLayout = useCallback((next: OfficeLayout) => {
+    saveOfficeLayout(next);
+    setOfficeLayout(next);
+  }, []);
 
-  const map = useMemo(() => buildHermesHqMap(), []);
+  const roomPlan = useMemo(
+    () => layout === "departments" ? buildDepartmentRoomPlan(organization) : null,
+    [layout, organization],
+  );
+  const hq = useMemo(buildHermesHqMap, []);
+  const roomGeometry = useMemo(() => roomPlan ? JSON.stringify(roomPlan.rooms) : null, [roomPlan]);
+  const buildMap = useEffectEvent(() => roomPlan ? buildDepartmentPixelMap(roomPlan, hq) : hq);
+  const roomDeskByAgentId = useMemo(() => roomPlan ? allocatePixelRoomDesks({
+    sharedDesks: hq.desks,
+    plan: roomPlan,
+    agentIds: agents.map((agent) => agent.id),
+    assignments: deskAssignmentByDeskUid,
+  }) : undefined, [agents, deskAssignmentByDeskUid, hq.desks, roomPlan]);
 
   if (!bridgeRef.current) {
     bridgeRef.current = createPixelSceneBridge({
@@ -131,8 +156,9 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       agents: inputs,
       bubbleTextByAgentId,
       cleaningActive: isCleaningActive(animationState),
+      roomDeskByAgentId,
     });
-  }, [agents, animationState, bridge, streamingTextByAgentId]);
+  }, [agents, animationState, bridge, roomDeskByAgentId, streamingTextByAgentId]);
 
   useEffect(() => {
     pushBridgeState();
@@ -166,12 +192,14 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         "@/features/pixel-office/scene/PixelOfficeScene"
       );
       if (canceled || !rootRef.current) return;
-      const scene = createPixelOfficeScene({ PhaserLib, bridge, map });
+      const scene = createPixelOfficeScene({ PhaserLib, bridge, map: buildMap() });
       const game = new PhaserLib.Game({
         type: PhaserLib.AUTO,
         parent: rootRef.current,
         backgroundColor: "#b5dc9c",
         scene: [scene],
+        // The studio controls are DOM siblings of the canvas and own their taps.
+        input: { windowEvents: false },
         render: {
           antialias: false,
           pixelArt: true,
@@ -190,7 +218,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       gameRef.current?.destroy(true);
       gameRef.current = null;
     };
-  }, [bridge, map]);
+  }, [bridge, roomGeometry]);
 
   const contextAgent = contextMenu
     ? (agents.find((agent) => agent.id === contextMenu.agentId) ?? null)
@@ -201,40 +229,44 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
   const errorCount = agents.filter((agent) => agent.status === "error").length;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#6fb544]">
+    <div
+      className="relative h-full w-full overflow-hidden bg-[#6fb544]"
+      data-office-layout={layout}
+      data-department-count={organization?.departments.length ?? 0}
+    >
       <div className="absolute inset-0" ref={rootRef} />
 
       {/* Office title — top left. */}
       <div className="absolute top-3 left-3 z-20 flex items-center gap-2 select-none">
         <div className="rounded-md border border-black/25 bg-[#11131c]/85 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-100 backdrop-blur-sm">
-          {officeTitleLoaded ? officeTitle : ""}
+          {officeTitleLoaded ? (officeTitle === DEFAULT_OFFICE_TITLE ? t(DEFAULT_OFFICE_TITLE) : officeTitle) : ""}
         </div>
         <div className="rounded-md border border-black/25 bg-[#11131c]/70 px-2 py-1.5 text-[10px] font-mono text-white/70 backdrop-blur-sm">
-          2D PIXEL
+          {t("2D PIXEL")}
         </div>
         <div className="flex items-center gap-2 rounded-md border border-black/25 bg-[#11131c]/70 px-2 py-1.5 text-[10px] font-mono backdrop-blur-sm">
-          <span className="text-emerald-300/85">{workingCount} working</span>
+          <span className="text-emerald-300/85">{t("{count} working", { count: formatCount(workingCount) })}</span>
           <span className="text-white/25">·</span>
-          <span className="text-amber-300/85">{idleCount} idle</span>
+          <span className="text-amber-300/85">{t("{count} idle", { count: formatCount(idleCount) })}</span>
           {errorCount > 0 ? (
             <>
               <span className="text-white/25">·</span>
-              <span className="text-rose-300/85">{errorCount} error</span>
+              <span className="text-rose-300/85">{t("{count} error", { count: formatCount(errorCount) })}</span>
             </>
           ) : null}
         </div>
       </div>
 
       {/* Toolbar — top right. */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+      <div className="absolute right-3 top-14 z-20 flex items-center gap-2 sm:top-3">
         {onAddAgent ? (
           <button
             onClick={onAddAgent}
-            title="Add agent"
+            title={t("Add agent")}
             className="flex h-7 items-center justify-center gap-1 rounded-md border border-cyan-500/35 bg-[#071018]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-cyan-200 transition-all backdrop-blur-sm hover:border-cyan-400/55 hover:text-white"
           >
             <UserPlus size={12} />
-            <span>Add</span>
+            <span>{t("Add")}</span>
           </button>
         ) : null}
         <div
@@ -245,13 +277,13 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                 ? "border-amber-400/25 bg-amber-500/10 text-amber-100"
                 : "border-rose-400/25 bg-rose-500/10 text-rose-100"
           }`}
-          title={`Runtime: ${activeAdapterType} (${gatewayStatus})`}
+          title={t("Runtime: {adapter} ({status})", { adapter: activeAdapterType, status: t(gatewayStatus) })}
         >
-          {activeAdapterType} • {gatewayStatus}
+          {activeAdapterType} • {t(gatewayStatus)}
         </div>
         <button
           onClick={() => onRenderModeChange("3d")}
-          title="Switch to the 3D office"
+          title={t("Switch to the 3D office")}
           className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#11131c]/85 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
         >
           <Boxes size={12} />
@@ -259,8 +291,9 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         </button>
         <button
           onClick={() => setSettingsOpen(true)}
-          title="Studio settings"
-          className={`flex h-7 w-7 items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
+          title={t("Studio settings")}
+          aria-label={t("Studio settings")}
+          className={`flex h-7 w-7 touch-manipulation items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
             settingsOpen
               ? "border-amber-500/50 bg-amber-500/30 text-amber-300"
               : "border-white/15 bg-[#11131c]/85 text-white/60 hover:text-amber-300"
@@ -270,10 +303,22 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         </button>
       </div>
 
+      {onKanbanInteract ? (
+        <button
+          type="button"
+          onClick={onKanbanInteract}
+          className="absolute left-3 top-14 z-20 flex h-9 items-center gap-1 rounded-md border border-white/15 bg-[#11131c]/85 px-2 text-xs font-semibold text-white/85 sm:top-16"
+          aria-label={t("Open Kanban desk")}
+        >
+          <PanelsTopLeft size={14} />
+          Kanban
+        </button>
+      ) : null}
+
       {/* Controls hint — bottom center (event console and chat own the corners). */}
       <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 pointer-events-none select-none">
         <div className="rounded-full bg-black/50 px-3 py-1 text-[10px] font-mono text-white/55 backdrop-blur-sm">
-          drag to pan · scroll to zoom · click an agent to chat
+          {t("drag to pan · tap an agent to chat")}
         </div>
       </div>
 
@@ -290,7 +335,10 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
           />
           <div
             className="fixed z-50 min-w-[140px] overflow-hidden rounded-lg border border-white/12 bg-[#0b0e16]/95 shadow-2xl backdrop-blur-sm"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            style={{
+              left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 180)),
+              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 155)),
+            }}
           >
             <div className="border-b border-white/8 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/50">
               {contextAgent.name}
@@ -302,7 +350,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                 onAgentChatSelect?.(contextMenu.agentId);
               }}
             >
-              Open chat
+              {t("Open chat")}
             </button>
             {onAgentEdit ? (
               <button
@@ -312,7 +360,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                   onAgentEdit(contextMenu.agentId);
                 }}
               >
-                Edit agent
+                {t("Edit agent")}
               </button>
             ) : null}
             {onAgentDelete ? (
@@ -323,7 +371,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                   onAgentDelete(contextMenu.agentId);
                 }}
               >
-                Delete agent
+                {t("Delete agent")}
               </button>
             ) : null}
           </div>
@@ -332,22 +380,22 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
 
       {/* Studio settings modal (same panel the 3D office uses). */}
       {settingsOpen ? (
-        <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
+        <div className="absolute inset-0 z-40 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
                 <div className="font-mono text-[10px] font-semibold tracking-[0.28em] text-cyan-300/75">
-                  STUDIO SETTINGS
+                  {t("STUDIO SETTINGS")}
                 </div>
                 <div className="mt-1 text-[11px] text-white/45">
-                  Customize the office banner and spoken replies across the app.
+                  {t("Customize the office banner and spoken replies across the app.")}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-cyan-500/10 bg-black/20 text-cyan-100/70 transition-colors hover:border-cyan-400/30 hover:text-cyan-100"
-                aria-label="Close studio settings"
+                className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-md border border-cyan-500/10 bg-black/20 text-cyan-100/70 transition-colors hover:border-cyan-400/30 hover:text-cyan-100"
+                aria-label={t("Close studio settings")}
               >
                 <X size={12} />
               </button>
@@ -356,6 +404,8 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
               <SettingsPanel
                 renderMode={renderMode}
                 onRenderModeChange={onRenderModeChange}
+                officeLayout={layout}
+                onOfficeLayoutChange={changeLayout}
                 gatewayStatus={props.gatewayStatus}
                 gatewayUrl={props.gatewayUrl}
                 gatewayToken={props.gatewayToken}
@@ -404,20 +454,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                 onRemoteOfficeTokenChange={(token) =>
                   props.onRemoteOfficeTokenChange?.(token)
                 }
-                voiceRepliesEnabled={props.voiceRepliesEnabled}
-                voiceRepliesVoiceId={props.voiceRepliesVoiceId}
-                voiceRepliesSpeed={props.voiceRepliesSpeed}
-                voiceRepliesLoaded={props.voiceRepliesLoaded}
-                onVoiceRepliesToggle={(enabled) => props.onVoiceRepliesToggle?.(enabled)}
-                onVoiceRepliesVoiceChange={(voiceId) =>
-                  props.onVoiceRepliesVoiceChange?.(voiceId)
-                }
-                onVoiceRepliesSpeedChange={(speed) =>
-                  props.onVoiceRepliesSpeedChange?.(speed)
-                }
-                onVoiceRepliesPreview={(voiceId, voiceName) =>
-                  props.onVoiceRepliesPreview?.(voiceId, voiceName)
-                }
+                audioSettings={props.audioSettings}
               />
             </div>
           </div>

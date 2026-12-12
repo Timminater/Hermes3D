@@ -1,3 +1,5 @@
+import { redactUrl } from "../../server/hermes-agent/jsonrpc-client.js";
+
 export const DOCTOR_STATUSES = {
   pass: "PASS",
   warn: "WARN",
@@ -68,9 +70,7 @@ export const HERMES_AGENT_WS_PATH = "/api/ws";
 const TAILSCALE_TLS_PORTS = new Set(["443", "8443", "10000"]);
 
 const HERMES_AGENT_ENDPOINT_FIX =
-  "Hermes3D connects through its own adapter, not the hermes-agent dashboard. " +
-  "Run `npm run hermes-adapter` with HERMES_API_URL pointing at the Hermes " +
-  "OpenAI-compatible API (port 8642), then connect to the adapter on port 18789.";
+  "Select Hermes Agent (direct), use a native listener that issues WebSocket tickets, and configure its deployment session token.";
 
 /**
  * Mirror of `inspectUpstreamGatewayUrl` in
@@ -100,13 +100,22 @@ export const inspectUpstreamGatewayUrl = (rawUrl, adapterType = "") => {
   // exactly the right one to point at.
   const targetsHermesAgent = trimString(adapterType).toLowerCase() === "hermes-agent";
 
+  if (targetsHermesAgent && (parsed.username || parsed.password || parsed.search || parsed.hash)) {
+    findings.push({
+      code: "hermes_agent_url_contains_credentials",
+      severity: "error",
+      message: "Hermes Agent requires an address without user information, query parameters or a fragment.",
+      fix: "Enter the server address and deployment session token in their separate fields.",
+    });
+  }
+
   if (!targetsHermesAgent && port === HERMES_AGENT_DASHBOARD_PORT) {
     findings.push({
       code: "hermes_agent_dashboard_port",
       severity: "error",
       message:
         `Port ${HERMES_AGENT_DASHBOARD_PORT} is the hermes-agent dashboard, which speaks ` +
-        "JSON-RPC 2.0 over /api/ws with single-use ticket auth. Hermes3D cannot talk to it.",
+        "JSON-RPC 2.0 over /api/ws with single-use ticket auth.",
       fix: HERMES_AGENT_ENDPOINT_FIX,
     });
   }
@@ -169,9 +178,10 @@ export const resolveRuntimeContext = ({
   env = process.env,
 }) => {
   const gateway = isRecord(settings?.gateway) ? settings.gateway : null;
+  const upstreamUrl = trimString(upstreamGateway?.url);
   const adapterType = normalizeAdapterType(
-    gateway?.adapterType ??
-      upstreamGateway?.adapterType ??
+    (upstreamUrl ? upstreamGateway?.adapterType : undefined) ??
+      gateway?.adapterType ?? upstreamGateway?.adapterType ??
       env.HERMES3D_GATEWAY_ADAPTER_TYPE,
     "hermes",
   );
@@ -185,24 +195,10 @@ export const resolveRuntimeContext = ({
     profiles[key] = { url, token };
   }
 
-  const upstreamUrl = trimString(upstreamGateway?.url);
-  const selectedProfile = profiles[adapterType]
-    ? profiles[adapterType]
-    : upstreamUrl
-      ? {
-          url: upstreamUrl,
-          token: trimString(upstreamGateway?.token),
-        }
-      : {
-          url: DEFAULT_GATEWAY_URL_BY_ADAPTER[adapterType],
-          token: "",
-        };
-  if (selectedProfile?.url && !profiles[adapterType]) {
-    profiles[adapterType] = {
-      url: selectedProfile.url,
-      token: selectedProfile.token ?? "",
-    };
-  }
+  const selectedProfile = upstreamUrl
+    ? { url: upstreamUrl, token: trimString(upstreamGateway?.token) }
+    : profiles[adapterType] ?? { url: DEFAULT_GATEWAY_URL_BY_ADAPTER[adapterType], token: "" };
+  if (selectedProfile.url) profiles[adapterType] = selectedProfile;
 
   return {
     adapterType,
@@ -292,7 +288,7 @@ export const buildProfileWarnings = ({ runtimeContext }) => {
   for (const [url, adapters] of urlToAdapters.entries()) {
     if (adapters.length < 2) continue;
     warnings.push(
-      `Multiple runtime profiles share the same endpoint (${url}): ${adapters.join(", ")}. That is fine for one-runtime-at-a-time local use, but simultaneous runtimes need distinct URLs or ports.`,
+      `Multiple runtime profiles share the same endpoint (${redactUrl(url)}): ${adapters.join(", ")}. That is fine for one-runtime-at-a-time local use, but simultaneous runtimes need distinct URLs or ports.`,
     );
   }
 
@@ -580,7 +576,7 @@ export const formatDoctorReport = ({
   lines.push("");
   lines.push(`Runtime provider: ${runtimeContext.adapterType}`);
   lines.push(
-    `Selected profile: ${runtimeContext.gatewayUrl || "(not configured)"}`,
+    `Selected profile: ${runtimeContext.gatewayUrl ? redactUrl(runtimeContext.gatewayUrl) : "(not configured)"}`,
   );
   lines.push(
     `Gateway token: ${runtimeContext.tokenConfigured ? "configured" : "missing"}`,
@@ -591,7 +587,7 @@ export const formatDoctorReport = ({
   if (configuredProfiles.length > 0) {
     lines.push("Configured profiles:");
     for (const [adapterType, profile] of configuredProfiles) {
-      lines.push(`  - ${adapterType}: ${profile.url}`);
+      lines.push(`  - ${adapterType}: ${redactUrl(profile.url)}`);
     }
   }
   lines.push(
@@ -626,7 +622,17 @@ export const buildDoctorJsonReport = ({
 }) => ({
   doctor: "hermes3doctor",
   summary,
-  runtimeContext,
+  runtimeContext: {
+    adapterType: runtimeContext.adapterType,
+    gatewayUrl: runtimeContext.gatewayUrl ? redactUrl(runtimeContext.gatewayUrl) : "",
+    tokenConfigured: runtimeContext.tokenConfigured,
+    profiles: Object.fromEntries(
+      Object.entries(runtimeContext.profiles ?? {}).map(([adapterType, profile]) => [
+        adapterType,
+        { url: redactUrl(profile.url), tokenConfigured: Boolean(profile.token) },
+      ]),
+    ),
+  },
   paths,
   checks,
   counts: {

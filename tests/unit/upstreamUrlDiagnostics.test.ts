@@ -65,6 +65,14 @@ describe("upstream gateway URL diagnostics", () => {
     ).toEqual(["tls_on_plain_tailnet_port"]);
   });
 
+  it("blocks native gateway addresses with a legacy credential query", () => {
+    const url = "wss://host.example/api/ws?token=legacy-credential";
+    const findings = inspectUpstreamGatewayUrl(url, "hermes-agent");
+    expect(inspectUpstreamGatewayUrlFromDoctor(url, "hermes-agent")).toEqual(findings);
+    expect(hasBlockingUpstreamUrlFinding(findings)).toBe(true);
+    expect(JSON.stringify(findings)).not.toContain("legacy-credential");
+  });
+
   it("flags the Hermes OpenAI-compatible API port", () => {
     expect(codesFor("ws://localhost:8642")).toEqual(["hermes_openai_api_port"]);
   });
@@ -119,7 +127,7 @@ describe("upstream gateway URL diagnostics", () => {
     expect(warnings.some((warning: string) => warning.includes("hermes-agent dashboard"))).toBe(
       true,
     );
-    expect(warnings.some((warning: string) => warning.includes("npm run hermes-adapter"))).toBe(
+    expect(warnings.some((warning: string) => warning.includes("Select Hermes Agent (direct)"))).toBe(
       true,
     );
   });

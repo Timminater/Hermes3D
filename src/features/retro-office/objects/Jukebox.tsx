@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { Billboard, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
@@ -169,7 +170,7 @@ export function JukeboxModel({
             maxWidth={0.55}
             textAlign="center"
           >
-            {enabled ? (playing ? "♪  NOW PLAYING" : "SOUNDHERMES") : "NOT INSTALLED"}
+            {enabled ? (playing ? t("♪  NOW PLAYING") : t("SOUNDHERMES")) : t("NOT INSTALLED")}
           </Text>
         </Billboard>
 
@@ -255,7 +256,7 @@ export function JukeboxModel({
         {!enabled && (localHovered || isHovered) && (
           <Billboard position={[0, 2.0, 0]} follow={false}>
             <Text fontSize={0.07} color="#facc15" anchorX="center" anchorY="middle" outlineWidth={0.01} outlineColor="#000">
-              Click to install SOUNDHERMES
+              {t("Click to install SOUNDHERMES")}
             </Text>
           </Billboard>
         )}

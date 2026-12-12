@@ -1,3 +1,4 @@
+import { plural, t } from "@/i18n";
 /**
  * AgentsStep — Shows discovered agents after gateway connection.
  */
@@ -14,7 +15,7 @@ export const AgentsStep = ({ agentCount, connected }: AgentsStepProps) => {
       <div className="flex flex-col items-center justify-center gap-3 py-8">
         <WifiOff className="h-8 w-8 text-white/30" />
         <p className="text-sm text-white/60">
-          Connect to your gateway first to discover agents.
+          {t("Connect to your gateway first to discover agents.")}
         </p>
       </div>
     );
@@ -27,21 +28,19 @@ export const AgentsStep = ({ agentCount, connected }: AgentsStepProps) => {
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/5">
             <Bot className="h-6 w-6 text-white/40" />
           </div>
-          <p className="text-sm font-medium text-white">No agents found</p>
+          <p className="text-sm font-medium text-white">{t("No agents found")}</p>
           <p className="max-w-xs text-center text-xs text-white/55">
-            Your gateway is connected, but no agents are configured yet.
-            You can create agents from the Hermes3D fleet sidebar after
-            completing this wizard.
+            {t("Your gateway is connected, but no agents are configured yet. You can create agents from the Hermes3D fleet sidebar after completing this wizard.")}
           </p>
         </div>
 
         <div className="rounded-lg border border-white/8 bg-white/[0.02] px-4 py-3">
-          <p className="text-xs font-medium text-white/80">Quick start:</p>
+          <p className="text-xs font-medium text-white/80">{t("Quick start:")}</p>
           <ol className="mt-2 space-y-1.5 text-[11px] text-white/55">
-            <li>1. Click the + button in the fleet sidebar</li>
-            <li>2. Choose a name and model for your agent</li>
-            <li>3. Configure skills and personality</li>
-            <li>4. Watch your agent appear at their desk!</li>
+            <li>{t("1. Click the + button in the fleet sidebar")}</li>
+            <li>{t("2. Choose a name and model for your agent")}</li>
+            <li>{t("3. Configure skills and personality")}</li>
+            <li>{t("4. Watch your agent appear at their desk!")}</li>
           </ol>
         </div>
       </div>
@@ -54,17 +53,17 @@ export const AgentsStep = ({ agentCount, connected }: AgentsStepProps) => {
         <Users className="h-5 w-5 text-amber-300" />
         <div>
           <p className="text-sm font-semibold text-white">
-            {agentCount} agent{agentCount !== 1 ? "s" : ""} discovered
+            {plural(agentCount, "{count} agent discovered", "{count} agents discovered")}
           </p>
           <p className="text-[11px] text-white/55">
-            Your AI team is ready and waiting in the office.
+            {t("Your AI team is ready and waiting in the office.")}
           </p>
         </div>
       </div>
 
       <div className="space-y-2">
         <p className="text-xs font-medium text-white/70">
-          What you can do with agents:
+          {t("What you can do with agents:")}
         </p>
         <div className="grid grid-cols-2 gap-2">
           {[
@@ -77,8 +76,8 @@ export const AgentsStep = ({ agentCount, connected }: AgentsStepProps) => {
               key={label}
               className="rounded-md border border-white/5 bg-white/[0.02] px-3 py-2"
             >
-              <p className="text-[11px] font-semibold text-white">{label}</p>
-              <p className="text-[10px] text-white/45">{desc}</p>
+              <p className="text-[11px] font-semibold text-white">{t(label)}</p>
+              <p className="text-[10px] text-white/45">{t(desc)}</p>
             </div>
           ))}
         </div>

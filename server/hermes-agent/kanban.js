@@ -13,8 +13,7 @@
  * "working" queues it as `ready` and the dispatcher takes it from there.
  */
 
-const http = require("node:http");
-const https = require("node:https");
+const { requestHermesJson } = require("./http");
 
 /** Office card ids carry this prefix so mutations can be routed back here. */
 const KANBAN_TASK_ID_PREFIX = "kanban:";
@@ -48,7 +47,8 @@ const asTrimmed = (value) =>
 const toIsoTime = (seconds) => {
   const numeric = Number(seconds);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return new Date(numeric * 1000).toISOString();
+  const date = new Date(numeric * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
 
 const NOTE_MAX_CHARS = 280;
@@ -62,13 +62,13 @@ const toNote = (label, value) => {
 };
 
 /** One hermes kanban task -> the office `GatewayTaskRecord` shape. */
-const toHermes3dKanbanTaskRecord = (task) => {
+const toHermes3dKanbanTaskRecord = (task, board) => {
   if (!task || typeof task !== "object") return null;
   const taskId = asTrimmed(task.id);
-  const title = asTrimmed(task.title);
-  if (!taskId || !title) return null;
+  const title = typeof task.title === "string" ? task.title : "";
+  if (!taskId || !title.trim()) return null;
 
-  const status = READ_STATUS[asTrimmed(task.status)] ?? "inbox";
+  const status = Object.hasOwn(READ_STATUS, task.status) ? READ_STATUS[task.status] : "inbox";
   const createdAt = toIsoTime(task.created_at) ?? new Date(0).toISOString();
   const updatedAt =
     toIsoTime(task.completed_at) ?? toIsoTime(task.started_at) ?? createdAt;
@@ -79,7 +79,7 @@ const toHermes3dKanbanTaskRecord = (task) => {
   ].filter(Boolean);
 
   return {
-    id: `${KANBAN_TASK_ID_PREFIX}${taskId}`,
+    id: `${KANBAN_TASK_ID_PREFIX}${board ? `${board}:` : ""}${taskId}`,
     title,
     description: typeof task.body === "string" ? task.body : "",
     status,
@@ -99,13 +99,13 @@ const toHermes3dKanbanTaskRecord = (task) => {
 };
 
 /** The whole `GET /board` response -> a flat office task list. */
-const toHermes3dKanbanTasks = (board) => {
+const toHermes3dKanbanTasks = (board, slug) => {
   const columns = Array.isArray(board?.columns) ? board.columns : [];
   const records = [];
   for (const column of columns) {
     const tasks = Array.isArray(column?.tasks) ? column.tasks : [];
     for (const task of tasks) {
-      const record = toHermes3dKanbanTaskRecord(task);
+      const record = toHermes3dKanbanTaskRecord(task, slug);
       if (record) records.push(record);
     }
   }
@@ -120,14 +120,18 @@ const toHermes3dKanbanTasks = (board) => {
  */
 const toKanbanPatchBody = (patch) => {
   const body = {};
-  const title = asTrimmed(patch?.title);
-  if (title) body.title = title;
+  if (patch?.title !== undefined) {
+    if (typeof patch.title !== "string" || !patch.title.trim()) throw new Error("Task title is required.");
+    body.title = patch.title;
+  }
   if (typeof patch?.description === "string") body.body = patch.description;
   if (patch?.assignedAgentId !== undefined) {
     body.assignee = asTrimmed(patch.assignedAgentId) || "";
   }
-  const status = WRITE_STATUS[asTrimmed(patch?.status)];
-  if (status) body.status = status;
+  if (patch?.status !== undefined) {
+    if (!Object.hasOwn(WRITE_STATUS, patch.status)) throw new Error("Unsupported Kanban task status.");
+    body.status = WRITE_STATUS[patch.status];
+  }
   if (patch?.archived === true) body.status = "archived";
   return body;
 };
@@ -140,82 +144,28 @@ const kanbanOriginFromWsUrl = (wsUrl) => {
   return { protocol, hostname: parsed.hostname, port: parsed.port };
 };
 
-const REQUEST_TIMEOUT_MS = 10_000;
+/** New cards only become ready for dispatch on explicit request. */
+const toKanbanCreateBody = (input) => {
+  const title = asTrimmed(input?.title);
+  if (!title) throw new Error("Task title is required.");
+  const triage = input.status !== "scheduled" && input.status !== "working";
+  const body = { title, triage, idempotency_key: input.idempotencyKey };
+  if (typeof input.description === "string") body.body = input.description;
+  const assignee = asTrimmed(input.assignedAgentId);
+  if (assignee) body.assignee = assignee;
+  return body;
+};
 
-/**
- * Minimal JSON client for `/api/plugins/kanban/*`.
- *
- * Uses node's http module rather than fetch because the Tailscale Serve
- * topology sometimes requires overriding the Host header to a loopback name —
- * the same fallback the WebSocket client negotiates — and fetch forbids that.
- */
-const kanbanRequest = ({ wsUrl, token, useLoopbackHost, method, path, body }) =>
-  new Promise((resolve, reject) => {
-    let origin;
-    try {
-      origin = kanbanOriginFromWsUrl(wsUrl);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-    const transport = origin.protocol === "https:" ? https : http;
-    const payload = body === undefined ? null : JSON.stringify(body);
-    const request = transport.request(
-      {
-        protocol: origin.protocol,
-        hostname: origin.hostname,
-        port: origin.port || undefined,
-        method,
-        path: `/api/plugins/kanban${path}`,
-        headers: {
-          Accept: "application/json",
-          "X-Hermes-Session-Token": String(token ?? ""),
-          ...(payload
-            ? {
-                "Content-Type": "application/json",
-                "Content-Length": Buffer.byteLength(payload),
-              }
-            : {}),
-          ...(useLoopbackHost ? { Host: "127.0.0.1" } : {}),
-        },
-      },
-      (response) => {
-        const chunks = [];
-        response.on("data", (chunk) => chunks.push(chunk));
-        response.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          const statusCode = response.statusCode ?? 0;
-          if (statusCode < 200 || statusCode >= 300) {
-            let detail = text.slice(0, 300);
-            try {
-              detail = JSON.parse(text)?.detail ?? detail;
-            } catch {}
-            reject(
-              new Error(`kanban API responded with HTTP ${statusCode}: ${detail}`),
-            );
-            return;
-          }
-          try {
-            resolve(text ? JSON.parse(text) : {});
-          } catch {
-            reject(new Error("kanban API returned invalid JSON."));
-          }
-        });
-      },
-    );
-    request.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      request.destroy(new Error("kanban API request timed out."));
-    });
-    request.on("error", reject);
-    if (payload) request.write(payload);
-    request.end();
-  });
+const kanbanRequest = ({ path, ...options }) =>
+  requestHermesJson({ ...options, path: `/api/plugins/kanban${path}` });
 
 module.exports = {
   KANBAN_TASK_ID_PREFIX,
   toHermes3dKanbanTaskRecord,
   toHermes3dKanbanTasks,
   toKanbanPatchBody,
+  toKanbanCreateBody,
+  toIsoTime,
   kanbanOriginFromWsUrl,
   kanbanRequest,
 };

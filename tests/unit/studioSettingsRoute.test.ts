@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET, PUT } from "@/app/api/studio/route";
 
@@ -13,11 +13,35 @@ describe("studio settings route", () => {
   let tempDir: string | null = null;
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.HERMES_STATE_DIR = priorStateDir;
     if (tempDir) {
       fs.rmSync(tempDir, { recursive: true, force: true });
       tempDir = null;
     }
+  });
+
+  it("persists and clears active projects independently per gateway", async () => {
+    tempDir = makeTempDir("studio-settings-project");
+    process.env.HERMES_STATE_DIR = tempDir;
+    vi.stubEnv("STUDIO_GITHUB_OWNERS", "allowed");
+    const first = "ws://first.example";
+    const second = "ws://second.example";
+    const update = (office: unknown) => PUT(new Request("http://localhost/api/studio", {
+      method: "PUT", body: JSON.stringify({ office }),
+    }));
+
+    expect((await update({
+      [first]: { title: "Control Room", activeProject: "Allowed/First" },
+      [second]: { activeProject: "allowed/second" },
+    })).status).toBe(200);
+    expect((await update({ [first]: { activeProject: "disallowed/project" } })).status).toBe(400);
+    expect((await update({ [first]: { activeProject: "allowed/.." } })).status).toBe(400);
+    expect((await (await GET()).json()).settings.office[first].activeProject).toBe("allowed/first");
+    expect((await update({ [first]: { activeProject: null } })).status).toBe(200);
+    const { settings } = await (await GET()).json();
+    expect(settings.office[first]).toMatchObject({ title: "Control Room", activeProject: null });
+    expect(settings.office[second].activeProject).toBe("allowed/second");
   });
 
   it("GET returns default settings when missing", async () => {

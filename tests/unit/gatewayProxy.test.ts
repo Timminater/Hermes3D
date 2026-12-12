@@ -122,7 +122,7 @@ describe("createGatewayProxy", () => {
     const proxy = createGatewayProxy({
       loadUpstreamSettings: async () => ({
         url: `http://127.0.0.1:${deadPort}`,
-        token: "",
+        token: "fixture-deployment-token",
         adapterType: "hermes-agent",
       }),
       allowWs: (req: { url?: string }) => req.url === "/api/gateway/ws",

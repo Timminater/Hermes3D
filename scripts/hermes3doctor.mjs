@@ -24,6 +24,7 @@ import {
 } from "./lib/hermes3doctor-core.mjs";
 
 const require = createRequire(import.meta.url);
+const { HermesAgentJsonRpcClient, redactUrl } = require("../server/hermes-agent/jsonrpc-client.js");
 const {
   loadUpstreamGatewaySettings,
   resolveStateDir,
@@ -232,7 +233,36 @@ const probeCustomRuntimeHealth = async (runtimeUrl) => {
   };
 };
 
-const probeProfileHealth = async ({ adapterType, url }) => {
+const probeNativeGateway = (url, token, timeoutMs = 7_000) =>
+  new Promise((resolve) => {
+    let client;
+    try {
+      client = new HermesAgentJsonRpcClient({ url, token, handshakeTimeoutMs: timeoutMs });
+    } catch (error) {
+      resolve({ ok: false, message: error.message });
+      return;
+    }
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      client.terminate();
+      resolve(result);
+    };
+    const timer = setTimeout(
+      () => finish({ ok: false, message: "Timed out waiting for the Hermes Agent gateway." }),
+      timeoutMs,
+    );
+    client.once("ready", () => finish({ ok: true, message: "Ticketed Hermes Agent gateway reached ready." }));
+    client.on("error", (error) => finish({ ok: false, message: error.message }));
+    client.once("close", (code) => finish({ ok: false, message: `Hermes Agent closed the socket (${code}).` }));
+    client.connect();
+  });
+
+const probeProfileHealth = async ({ adapterType, url, token }) => {
+  if (adapterType === "hermes-agent") return probeNativeGateway(url, token);
+
   if (isCustomRuntimeAdapter(adapterType)) {
     const result = await probeCustomRuntimeHealth(url);
     return {
@@ -303,7 +333,7 @@ async function main() {
       ? checkPass(
           "Runtime profiles",
           "Runtime profile",
-          `${runtimeContext.adapterType} selected at ${runtimeContext.gatewayUrl}`,
+          `${runtimeContext.adapterType} selected at ${redactUrl(runtimeContext.gatewayUrl)}`,
         )
       : checkFail(
           "Runtime profiles",
@@ -423,14 +453,15 @@ async function main() {
     if (!url) continue;
     const isSelected = adapterType === runtimeContext.adapterType;
     const label = `${adapterType} profile${isSelected ? " (selected)" : ""}`;
-    const health = await probeProfileHealth({ adapterType, url });
+    const health = await probeProfileHealth({ adapterType, url, token: profile.token });
+    const displayUrl = redactUrl(url);
     checks.push(
       health.ok
-        ? checkPass("Profile health", label, `${url} -> ${health.message}`)
+        ? checkPass("Profile health", label, `${displayUrl} -> ${health.message}`)
         : checkFail(
             "Profile health",
             label,
-            `${url} -> ${health.message}`,
+            `${displayUrl} -> ${health.message}`,
             buildGatewayFailureActions({
               adapterType,
               message: health.message,

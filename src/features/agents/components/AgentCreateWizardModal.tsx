@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tError } from "@/i18n";
 import { useMemo, useState } from "react";
 
 import {
@@ -186,7 +187,7 @@ export function AgentCreateWizardModal({
   const activeStep = wizardSteps[activeStepIndex] ?? wizardSteps[0];
   const isWorking = busy || finishing;
   const isFinalStep = step === "HEARTBEAT.md";
-  const statusCopy = finishing ? "Saving the agent files and avatar." : statusLine;
+  const statusCopy = finishing ? t("Saving the agent files and avatar.") : statusLine;
 
   const updateDraft = <K extends keyof PersonalityBuilderDraft>(
     key: K,
@@ -237,13 +238,13 @@ export function AgentCreateWizardModal({
   const stepActionLabel =
     step === "identity" && !createdAgentId
       ? busy
-        ? "Creating..."
-        : "Create and continue"
+        ? t("Creating...")
+        : t("Create and continue")
       : isFinalStep
         ? isWorking
-          ? "Saving..."
-          : "Finish wizard"
-        : "Next";
+          ? t("Saving...")
+          : t("Finish wizard")
+        : t("Next");
 
   if (!open) return null;
 
@@ -252,7 +253,7 @@ export function AgentCreateWizardModal({
       className="fixed inset-0 z-[140] flex items-center justify-center bg-background/84 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Create agent wizard"
+      aria-label={t("Create agent wizard")}
       onClick={() => {
         if (!isWorking) {
           onClose(createdAgentId);
@@ -267,13 +268,13 @@ export function AgentCreateWizardModal({
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-                New agent wizard
+                {t("New agent wizard")}
               </div>
               <div className="mt-1 text-lg font-semibold text-foreground">
-                Create an agent step by step
+                {t("Create an agent step by step")}
               </div>
               <div className="mt-1 text-sm text-muted-foreground">
-                Start with identity, then build the rest of the profile before finishing.
+                {t("Start with identity, then build the rest of the profile before finishing.")}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -285,7 +286,7 @@ export function AgentCreateWizardModal({
                   onClose(createdAgentId);
                 }}
               >
-                Close
+                {t("Close")}
               </button>
               {activeStepIndex > 0 ? (
                 <button
@@ -299,7 +300,7 @@ export function AgentCreateWizardModal({
                     }
                   }}
                 >
-                  Back
+                  {t("Back")}
                 </button>
               ) : null}
               <button
@@ -329,12 +330,12 @@ export function AgentCreateWizardModal({
                         : "border-border/45 bg-background/40 text-muted-foreground"
                   }`}
                 >
-                  {index + 1}. {wizardStep.label}
+                  {index + 1}. {t(wizardStep.label)}
                 </span>
               );
             })}
           </div>
-          <div className="mt-4 text-sm text-muted-foreground">{activeStep.hint}</div>
+          <div className="mt-4 text-sm text-muted-foreground">{t(activeStep.hint)}</div>
           {statusCopy ? (
             <div className="mt-4 rounded-md border border-border/45 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
               {statusCopy}
@@ -342,7 +343,7 @@ export function AgentCreateWizardModal({
           ) : null}
           {submitError ? (
             <div className="ui-alert-danger mt-4 rounded-md px-3 py-2 text-xs">
-              {submitError}
+              {tError(submitError)}
             </div>
           ) : null}
         </div>
@@ -351,9 +352,9 @@ export function AgentCreateWizardModal({
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
             <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
               <section className="space-y-3">
-                <h3 className="text-sm font-medium text-foreground">Identity</h3>
+                <h3 className="text-sm font-medium text-foreground">{t("Identity")}</h3>
                 <div className="text-xs text-muted-foreground">
-                  Confirm the live agent name first, then fill in the rest of `IDENTITY.md`.
+                  {t("Confirm the live agent name first, then fill in the rest of `IDENTITY.md`.")}
                 </div>
                 <AgentIdentityFields
                   values={draft.identity}
@@ -368,8 +369,7 @@ export function AgentCreateWizardModal({
               </section>
 
               <div className="mt-6 rounded-xl border border-border/45 bg-muted/20 p-4 text-sm text-muted-foreground">
-                Creating the agent in this step makes it available in Hermes immediately so the
-                wizard can save the full profile through the gateway in later steps.
+                {t("Creating the agent in this step makes it available in Hermes immediately so the wizard can save the full profile through the gateway in later steps.")}
               </div>
             </div>
           </div>
@@ -378,7 +378,7 @@ export function AgentCreateWizardModal({
             {step === "avatar" ? (
               <AgentAvatarEditorPanel
                 agentId={createdAgentId}
-                agentName={draft.identity.name.trim() || "New Agent"}
+                agentName={draft.identity.name.trim() || t("New Agent")}
                 initialProfile={draftAvatarProfile}
                 showActions={false}
                 onDraftChange={(profile) => {
@@ -392,12 +392,12 @@ export function AgentCreateWizardModal({
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
                 <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 pb-8">
                   <section className="space-y-3">
-                    <h3 className="text-sm font-medium text-foreground">Soul</h3>
+                    <h3 className="text-sm font-medium text-foreground">{t("Soul")}</h3>
                     <div className="grid gap-4">
                       <WizardTextAreaField
-                        label="Core truths"
+                        label={t("Core truths")}
                         value={draft.soul.coreTruths}
-                        placeholder="e.g. Protect the user's time. Prefer clarity over theatrics."
+                        placeholder={t("e.g. Protect the user's time. Prefer clarity over theatrics.")}
                         disabled={isWorking}
                         rows={5}
                         onChange={(value) => {
@@ -405,9 +405,9 @@ export function AgentCreateWizardModal({
                         }}
                       />
                       <WizardTextAreaField
-                        label="Boundaries"
+                        label={t("Boundaries")}
                         value={draft.soul.boundaries}
-                        placeholder="e.g. Do not bluff. Say when something is uncertain."
+                        placeholder={t("e.g. Do not bluff. Say when something is uncertain.")}
                         disabled={isWorking}
                         rows={5}
                         onChange={(value) => {
@@ -415,9 +415,9 @@ export function AgentCreateWizardModal({
                         }}
                       />
                       <WizardTextAreaField
-                        label="Vibe"
+                        label={t("Vibe")}
                         value={draft.soul.vibe}
-                        placeholder="e.g. Friendly, direct, and lightly playful."
+                        placeholder={t("e.g. Friendly, direct, and lightly playful.")}
                         disabled={isWorking}
                         rows={4}
                         onChange={(value) => {
@@ -425,9 +425,9 @@ export function AgentCreateWizardModal({
                         }}
                       />
                       <WizardTextAreaField
-                        label="Continuity"
+                        label={t("Continuity")}
                         value={draft.soul.continuity}
-                        placeholder="e.g. Keep naming, preferences, and previous decisions consistent."
+                        placeholder={t("e.g. Keep naming, preferences, and previous decisions consistent.")}
                         disabled={isWorking}
                         rows={4}
                         onChange={(value) => {
@@ -442,39 +442,39 @@ export function AgentCreateWizardModal({
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
                 <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 pb-8">
                   <section className="space-y-3">
-                    <h3 className="text-sm font-medium text-foreground">User</h3>
+                    <h3 className="text-sm font-medium text-foreground">{t("User")}</h3>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <WizardField
-                        label="Name"
+                        label={t("Name")}
                         value={draft.user.name}
-                        placeholder="e.g. Luke"
+                        placeholder={t("e.g. Luke")}
                         disabled={isWorking}
                         onChange={(value) => {
                           updateDraft("user", { ...draft.user, name: value });
                         }}
                       />
                       <WizardField
-                        label="What to call them"
+                        label={t("What to call them")}
                         value={draft.user.callThem}
-                        placeholder="e.g. Luke"
+                        placeholder={t("e.g. Luke")}
                         disabled={isWorking}
                         onChange={(value) => {
                           updateDraft("user", { ...draft.user, callThem: value });
                         }}
                       />
                       <WizardField
-                        label="Pronouns"
+                        label={t("Pronouns")}
                         value={draft.user.pronouns}
-                        placeholder="e.g. he/him"
+                        placeholder={t("e.g. he/him")}
                         disabled={isWorking}
                         onChange={(value) => {
                           updateDraft("user", { ...draft.user, pronouns: value });
                         }}
                       />
                       <WizardField
-                        label="Timezone"
+                        label={t("Timezone")}
                         value={draft.user.timezone}
-                        placeholder="e.g. America/Chicago"
+                        placeholder={t("e.g. America/Chicago")}
                         disabled={isWorking}
                         onChange={(value) => {
                           updateDraft("user", { ...draft.user, timezone: value });
@@ -482,9 +482,9 @@ export function AgentCreateWizardModal({
                       />
                       <div className="sm:col-span-2">
                         <WizardField
-                          label="Notes"
+                          label={t("Notes")}
                           value={draft.user.notes}
-                          placeholder="e.g. Prefers concise answers and fast iteration."
+                          placeholder={t("e.g. Prefers concise answers and fast iteration.")}
                           disabled={isWorking}
                           onChange={(value) => {
                             updateDraft("user", { ...draft.user, notes: value });
@@ -493,9 +493,9 @@ export function AgentCreateWizardModal({
                       </div>
                       <div className="sm:col-span-2">
                         <WizardTextAreaField
-                          label="Context"
+                          label={t("Context")}
                           value={draft.user.context}
-                          placeholder="e.g. Building Hermes3D, likes practical UI improvements, and wants direct feedback."
+                          placeholder={t("e.g. Building Hermes3D, likes practical UI improvements, and wants direct feedback.")}
                           disabled={isWorking}
                           rows={7}
                           onChange={(value) => {
@@ -511,8 +511,8 @@ export function AgentCreateWizardModal({
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
                 <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 pb-8">
                   <section className="space-y-3">
-                    <h3 className="text-sm font-medium text-foreground">{activeStep.label}</h3>
-                    <div className="text-xs text-muted-foreground">{activeStep.hint}</div>
+                    <h3 className="text-sm font-medium text-foreground">{t(activeStep.label)}</h3>
+                    <div className="text-xs text-muted-foreground">{t(activeStep.hint)}</div>
                     <textarea
                       className={`${textAreaClassName} min-h-[56vh] font-mono`}
                       value={
@@ -527,12 +527,12 @@ export function AgentCreateWizardModal({
                                 : ""
                       }
                       placeholder={
-                        AGENT_FILE_PLACEHOLDERS[
+                        t(AGENT_FILE_PLACEHOLDERS[
                           step as Extract<
                             WizardStepId,
                             "AGENTS.md" | "TOOLS.md" | "MEMORY.md" | "HEARTBEAT.md"
                           >
-                        ]
+                        ])
                       }
                       disabled={isWorking}
                       onChange={(event) => {

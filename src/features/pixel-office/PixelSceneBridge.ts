@@ -7,6 +7,8 @@ export type PixelInteractiveStationKind = "jukebox" | "kanban";
 
 export type PixelBridgeState = {
   agents: PixelAgentInput[];
+  /** Resolved room seating for the department office. */
+  roomDeskByAgentId?: ReadonlyMap<string, string>;
   /** Streaming text tails shown as speech bubbles, keyed by agent id. */
   bubbleTextByAgentId: Record<string, string>;
   /** True while cleaning cues are active (spawns the janitor NPC). */

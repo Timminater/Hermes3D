@@ -4,7 +4,7 @@ import {
   updateGatewayAgentSkillsAllowlist,
 } from "@/lib/gateway/agentConfig";
 import { filterOsCompatibleSkills } from "@/lib/skills/presentation";
-import type { SkillStatusEntry } from "@/lib/skills/types";
+import { updateSkill, type SkillStatusEntry } from "@/lib/skills/types";
 
 const normalizeSkillName = (value: string): string => value.trim();
 
@@ -33,6 +33,14 @@ export const setAgentSkillEnabled = async (params: {
   const visibleSkillNames = resolveVisibleAgentSkillNames(params.visibleSkills);
   if (visibleSkillNames.length === 0) {
     throw new Error("Cannot update skill access: no skills available for this agent.");
+  }
+
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    const skill = params.visibleSkills.find((entry) => entry.name === resolvedSkillName);
+    if (!skill) throw new Error("Skill is unavailable for the selected Hermes profile.");
+    const result = await updateSkill(params.client, { agentId: params.agentId, skillKey: skill.skillKey, enabled: params.enabled });
+    if (result?.ok !== true) throw new Error("Hermes did not confirm the skill change.");
+    return;
   }
 
   const existingAllowlist = await readGatewayAgentSkillsAllowlist({

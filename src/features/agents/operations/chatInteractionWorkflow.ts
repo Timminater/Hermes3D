@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { GatewayStatus } from "@/lib/gateway/GatewayClient";
 
 export type StopRunIntent =
@@ -15,7 +16,7 @@ export const planStopRunIntent = (input: {
     return {
       kind: "deny",
       reason: "not-connected",
-      message: "Connect to gateway before stopping a run.",
+      message: t("Connect to gateway before stopping a run."),
     };
   }
   const sessionKey = input.sessionKey.trim();
@@ -23,7 +24,7 @@ export const planStopRunIntent = (input: {
     return {
       kind: "deny",
       reason: "missing-session-key",
-      message: "Missing session key for agent.",
+      message: t("Missing session key for agent."),
     };
   }
   if (input.busyAgentId === input.agentId) {
@@ -47,7 +48,7 @@ export const planNewSessionIntent = (input: {
     return {
       kind: "deny",
       reason: "missing-agent",
-      message: "Failed to start new session: agent not found.",
+      message: t("Failed to start new session: agent not found."),
     };
   }
   const sessionKey = input.sessionKey.trim();
@@ -55,7 +56,7 @@ export const planNewSessionIntent = (input: {
     return {
       kind: "deny",
       reason: "missing-session-key",
-      message: "Missing session key for agent.",
+      message: t("Missing session key for agent."),
     };
   }
   return {

@@ -382,6 +382,19 @@ export const createGatewayAgent = async (params: {
     throw new Error("Agent name is required.");
   }
 
+  const hello = params.client.getLastHello?.();
+  if (hello?.adapterType === "hermes-agent" || hello?.adapterType === "hermes") {
+    if (hello.adapterType === "hermes" && !hello.features?.methods?.includes("agents.create")) {
+      throw new Error("This gateway does not support standalone agent creation.");
+    }
+    const result = await params.client.call<{ agentId: string; name: string; workspace: string }>("agents.create", { name: trimmed });
+    if (typeof result?.agentId !== "string" || !result.agentId.trim()
+      || typeof result.workspace !== "string" || !result.workspace.trim()) {
+      throw new Error(hello.adapterType === "hermes-agent" ? "Hermes did not confirm profile creation."
+        : "Hermes did not confirm standalone agent creation.");
+    }
+    return { id: result.agentId, name: result.name, workspace: result.workspace };
+  }
   const snapshot = await params.client.call<GatewayConfigSnapshot>("config.get", {});
   const configPath = typeof snapshot.path === "string" ? snapshot.path.trim() : "";
   if (!configPath) {

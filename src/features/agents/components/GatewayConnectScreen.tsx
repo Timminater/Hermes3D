@@ -1,3 +1,5 @@
+import { t, tError } from "@/i18n";
+import { LanguageSelect } from "@/i18n/LanguageSelect";
 import { useMemo, useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { GatewayStatus } from "@/lib/gateway/GatewayClient";
@@ -99,35 +101,35 @@ export const GatewayConnectScreen = ({
   };
   const statusCopy = useMemo(() => {
     if (status === "connecting" && isLocal) {
-      return `Local gateway detected on port ${localPort}. Connecting…`;
+      return t("Local gateway detected on port {port}. Connecting…", { port: localPort });
     }
     if (status === "connecting") {
-      return "Connecting to remote gateway…";
+      return t("Connecting to remote gateway…");
     }
     if (isLocal) {
-      return "No local gateway found.";
+      return t("No local gateway found.");
     }
-    return "Not connected to a gateway.";
+    return t("Not connected to a gateway.");
   }, [isLocal, localPort, status]);
   const selectedAdapterHint = useMemo(() => {
     switch (selectedAdapterType) {
       case "hermes":
-        return "Hermes is the agent runtime path with its own provider/account flow behind the gateway.";
+        return t("Hermes is the agent runtime path with its own provider/account flow behind the gateway.");
       case "hermes-agent":
-        return "Hermes Agent connects straight to a hermes-agent backend's JSON-RPC gateway — no adapter process. Point it at the server root (Studio appends /api/ws) and use the session token, not a dashboard login.";
+        return t("Use a Hermes Agent listener that issues WebSocket tickets. Enter the server address in Gateway URL and the deployment session token in Token.");
       case "demo":
-        return "Demo can fall back to a seeded main agent locally, or connect to the bundled mock gateway for streaming replies.";
+        return t("Demo can fall back to a seeded main agent locally, or connect to the bundled mock gateway for streaming replies.");
       case "local":
-        return "Local runtime expects a direct HTTP runtime/orchestrator boundary, not a provider catalog.";
+        return t("Local runtime expects a direct HTTP runtime/orchestrator boundary, not a provider catalog.");
       case "hermes3d":
-        return "Hermes3D runtime preserves Hermes3D transcript conventions over the direct runtime seam.";
+        return t("Hermes3D runtime preserves Hermes3D transcript conventions over the direct runtime seam.");
       case "custom":
       default:
-        return "Custom is the generic direct runtime seam. Use it for compatible orchestrators, not for provider-specific auth flows.";
+        return t("Custom is the generic direct runtime seam. Use it for compatible orchestrators, not for provider-specific auth flows.");
     }
   }, [selectedAdapterType]);
   const connectDisabled = status === "connecting";
-  const connectLabel = connectDisabled ? "Connecting…" : "Connect";
+  const connectLabel = connectDisabled ? t("Connecting…") : t("Connect");
   const statusDotClass =
     status === "connected"
       ? "ui-dot-status-connected"
@@ -156,19 +158,19 @@ export const GatewayConnectScreen = ({
           type="button"
           className="ui-btn-icon ui-command-copy h-7 w-7 shrink-0"
           onClick={copyLocalCommand}
-          aria-label="Copy local gateway command"
-          title="Copy command"
+          aria-label={t("Copy local gateway command")}
+          title={t("Copy command")}
         >
           {copyStatus === "copied" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
       </div>
       {copyStatus === "copied" ? (
-        <p className="text-xs text-muted-foreground">Copied</p>
+        <p className="text-xs text-muted-foreground">{t("Copied")}</p>
       ) : copyStatus === "failed" ? (
-        <p className="ui-text-danger text-xs">Could not copy command.</p>
+        <p className="ui-text-danger text-xs">{t("Could not copy command.")}</p>
       ) : (
         <p className="text-xs leading-snug text-muted-foreground">
-          In a source checkout, use <span className="font-mono text-foreground">{localGatewayCommandPnpm}</span>.
+          {t("In a source checkout, use")}{" "}<span className="font-mono text-foreground">{localGatewayCommandPnpm}</span>.
         </p>
       )}
     </div>
@@ -177,7 +179,7 @@ export const GatewayConnectScreen = ({
   const remoteForm = (
     <div className="mt-2.5 flex flex-col gap-3">
       <label className="flex flex-col gap-1 text-[11px] font-medium text-foreground/90">
-        Upstream URL
+        {t("Upstream URL")}
         <input
           className="ui-input h-10 rounded-md px-4 font-sans text-sm text-foreground outline-none"
           type="text"
@@ -189,7 +191,7 @@ export const GatewayConnectScreen = ({
       </label>
 
       {urlFindings.length > 0 ? (
-        <ul className="flex flex-col gap-2" aria-label="Gateway URL warnings">
+        <ul className="flex flex-col gap-2" aria-label={t("Gateway URL warnings")}>
           {urlFindings.map((finding) => (
             <li
               key={finding.code}
@@ -198,35 +200,35 @@ export const GatewayConnectScreen = ({
                 finding.severity === "error" ? "ui-alert-danger" : "ui-alert-caution"
               }`}
             >
-              <p className="font-medium">{finding.message}</p>
-              <p className="mt-1 opacity-80">{finding.fix}</p>
+              <p className="font-medium">{tError(finding.message)}</p>
+              <p className="mt-1 opacity-80">{tError(finding.fix)}</p>
             </li>
           ))}
         </ul>
       ) : null}
 
       <div className="space-y-0.5 text-xs text-muted-foreground">
-        <p className="font-medium text-foreground">Using Tailscale?</p>
+        <p className="font-medium text-foreground">{t("Using Tailscale?")}</p>
         <p>
-          URL: <span className="font-mono">wss://&lt;your-tailnet-host&gt;</span>
+          {t("URL:")} <span className="font-mono">wss://&lt;your-tailnet-host&gt;</span>
         </p>
       </div>
 
       <label className="flex flex-col gap-1 text-[11px] font-medium text-foreground/90">
-        {tokenOptional ? "Upstream token (optional)" : "Upstream token"}
+        {tokenOptional ? t("Upstream token (optional)") : t("Upstream token")}
         <div className="relative">
           <input
             className="ui-input h-10 w-full rounded-md px-4 pr-10 font-sans text-sm text-foreground outline-none"
             type={showToken ? "text" : "password"}
             value={token}
             onChange={(event) => onTokenChange(event.target.value)}
-            placeholder={tokenOptional ? "optional token" : "gateway token"}
+            placeholder={tokenOptional ? t("optional token") : t("gateway token")}
             spellCheck={false}
           />
           <button
             type="button"
             className="ui-btn-icon absolute inset-y-0 right-1 my-auto h-8 w-8 border-transparent bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground"
-            aria-label={showToken ? "Hide token" : "Show token"}
+            aria-label={showToken ? t("Hide token") : t("Show token")}
             onClick={() => setShowToken((prev) => !prev)}
           >
             {showToken ? (
@@ -250,16 +252,16 @@ export const GatewayConnectScreen = ({
       {status === "connecting" ? (
         <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <RunningAvatarLoader size={16} trackWidth={32} inline />
-          Connecting…
+          {t("Connecting…")}
         </div>
       ) : null}
-      {error ? <p className="ui-text-danger text-xs leading-snug">{error}</p> : null}
+      {error ? <p className="ui-text-danger text-xs leading-snug">{tError(error)}</p> : null}
     </div>
   );
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[820px] flex-1 flex-col gap-5">
-      <div className="ui-card px-4 py-2">
+      <div className="ui-card flex flex-wrap items-center justify-between gap-3 px-4 py-2">
         <div className="flex items-center gap-2">
           {status === "connecting" ? (
             <RunningAvatarLoader size={18} trackWidth={36} inline />
@@ -270,15 +272,16 @@ export const GatewayConnectScreen = ({
           )}
           <p className="text-sm font-semibold text-foreground">{statusCopy}</p>
         </div>
+        <LanguageSelect />
       </div>
 
       {renderMode && onRenderModeChange ? (
         <div className="ui-card px-4 py-4 sm:px-6">
           <p className="font-mono text-[10px] font-medium tracking-[0.06em] text-muted-foreground">
-            Office renderer
+            {t("Office renderer")}
           </p>
           <p className="mt-2 text-sm text-foreground/90">
-            Pick before connecting — nothing heavy loads until you do.
+            {t("Choose how to display the office.")}
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {OFFICE_RENDER_MODE_OPTIONS.map((option) => {
@@ -291,17 +294,17 @@ export const GatewayConnectScreen = ({
                   data-testid={`connect-render-mode-${option.id}`}
                   className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
                     selected
-                      ? "border-amber-500/70 bg-amber-500/10"
-                      : "border-border bg-muted/30 hover:border-amber-500/35"
+                      ? "border-primary/70 bg-primary/10"
+                      : "border-border bg-muted/30 hover:border-primary/35"
                   }`}
                   onClick={() => onRenderModeChange(option.id)}
                 >
                   <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    {option.label}
-                    {selected ? <Check className="h-3.5 w-3.5 text-amber-400" /> : null}
+                    {t(option.label)}
+                    {selected ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
                   </span>
                   <span className="mt-1 block text-xs leading-snug text-muted-foreground">
-                    {option.description}
+                    {t(option.description)}
                   </span>
                 </button>
               );
@@ -313,16 +316,16 @@ export const GatewayConnectScreen = ({
       <div className="ui-card px-4 py-5 sm:px-6">
         <div>
           <p className="font-mono text-[10px] font-medium tracking-[0.06em] text-muted-foreground">
-            Remote gateway (recommended)
+            {t("Remote gateway (recommended)")}
           </p>
           <p className="mt-2 text-sm text-foreground/90">
-            Choose a backend, then connect to its gateway URL.
+            {t("Choose a backend, then connect to its gateway URL.")}
           </p>
           <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-            Selected backend: {selectedAdapterType} | Active backend: {activeAdapterType}
+            {t("Selected backend: {selected} | Active backend: {active}", { selected: selectedAdapterType, active: activeAdapterType })}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Each backend keeps its own saved URL and token.
+            {t("Each backend keeps its own saved URL and token.")}
           </p>
           <p className="mt-2 text-xs leading-snug text-muted-foreground">
             {selectedAdapterHint}
@@ -333,42 +336,42 @@ export const GatewayConnectScreen = ({
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useDemoPreset}
             >
-              Demo backend
+              {t("Demo backend")}
             </button>
             <button
               type="button"
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useHermesPreset}
             >
-              Hermes backend
+              {t("Hermes backend")}
             </button>
             <button
               type="button"
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useHermesAgentPreset}
             >
-              Hermes Agent (direct)
+              {t("Hermes Agent (direct)")}
             </button>
             <button
               type="button"
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useLocalPreset}
             >
-              Local runtime
+              {t("Local runtime")}
             </button>
             <button
               type="button"
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useHermes3dPreset}
             >
-              Hermes3D runtime
+              {t("Hermes3D runtime")}
             </button>
             <button
               type="button"
               className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
               onClick={useCustomPreset}
             >
-              Custom backend
+              {t("Custom backend")}
             </button>
           </div>
         </div>
@@ -378,54 +381,53 @@ export const GatewayConnectScreen = ({
       <div className="ui-card px-4 py-4 sm:px-6 sm:py-5">
         <div className="space-y-1.5">
           <p className="font-mono text-[10px] font-semibold tracking-[0.06em] text-muted-foreground">
-            Run locally (optional)
+            {t("Run locally (optional)")}
           </p>
           <p className="text-sm text-foreground/90">
-            Start a local gateway process on this machine, then connect.
+            {t("Start a local gateway process on this machine, then connect.")}
           </p>
         </div>
         <div className="mt-3 space-y-3">
           {commandField}
           <div className="rounded-md border border-border bg-muted/30 px-3 py-3">
-            <p className="text-xs font-medium text-foreground">Just want to see the office?</p>
+            <p className="text-xs font-medium text-foreground">{t("Just want to see the office?")}</p>
             <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Run <span className="font-mono text-foreground">{localDemoCommand}</span> to start a built-in mock gateway with demo agents.
-              Then choose <span className="font-mono text-foreground">Demo backend</span> and connect.
+              {t("Run ")}<span className="font-mono text-foreground">{localDemoCommand}</span>
+              {t(" to start a built-in mock gateway with demo agents. Then choose ")}
+              <span className="font-mono text-foreground">{t("Demo backend")}</span>{" "}{t("and connect.")}
             </p>
           </div>
           <div className="rounded-md border border-border bg-muted/30 px-3 py-3">
-            <p className="text-xs font-medium text-foreground">Using Hermes locally?</p>
+            <p className="text-xs font-medium text-foreground">{t("Using Hermes locally?")}</p>
             <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Run <span className="font-mono text-foreground">npm run hermes-adapter</span>, then choose
-              <span className="font-mono text-foreground"> Hermes backend</span>. The default local URL is
+              {t("Run ")}<span className="font-mono text-foreground">npm run hermes-adapter</span>{t(", then choose")}
+              <span className="font-mono text-foreground"> {t("Hermes backend")}</span>{t(". The default local URL is")}
               <span className="font-mono text-foreground"> ws://localhost:18789</span>.
             </p>
           </div>
           <div className="rounded-md border border-border bg-muted/30 px-3 py-3">
-            <p className="text-xs font-medium text-foreground">Using a local or custom runtime?</p>
+            <p className="text-xs font-medium text-foreground">{t("Using a local or custom runtime?")}</p>
             <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Choose <span className="font-mono text-foreground">Local runtime</span>,
-              <span className="font-mono text-foreground"> Hermes3D runtime</span>, or
-              <span className="font-mono text-foreground"> Custom backend</span> and point the URL at
-              your orchestrator or runtime boundary. These profiles already preserve separate saved URLs
-              and tokens, but transport-specific chat handoff still needs a follow-up slice.
+              {t("Choose")}{" "}<span className="font-mono text-foreground">{t("Local runtime")}</span>,
+              <span className="font-mono text-foreground"> {t("Hermes3D runtime")}</span>{t(", or")}
+              <span className="font-mono text-foreground"> {t("Custom backend")}</span>{" "}
+              {t("and point the URL at your orchestrator or runtime boundary. These profiles already preserve separate saved URLs and tokens, but transport-specific chat handoff still needs a follow-up slice.")}
             </p>
           </div>
           <div className="rounded-md border border-border bg-muted/30 px-3 py-3">
-            <p className="text-xs font-medium text-foreground">Opening Hermes3D from another machine?</p>
+            <p className="text-xs font-medium text-foreground">{t("Opening Hermes3D from another machine?")}</p>
             <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Start Studio with <span className="font-mono text-foreground">HOST=0.0.0.0</span> (or a
-              specific LAN/Tailscale host) and set
-              <span className="font-mono text-foreground"> STUDIO_ACCESS_TOKEN</span> before exposing it
-              beyond localhost. Gateway settings are stored on the Studio host, but device approval
-              remains per browser/device.
+              {t("Start Studio with")}{" "}<span className="font-mono text-foreground">HOST=0.0.0.0</span>{" "}
+              {t("(or a specific LAN/Tailscale host) and set")}
+              <span className="font-mono text-foreground"> STUDIO_ACCESS_TOKEN</span>{" "}
+              {t("before exposing it beyond localhost. Gateway settings are stored on the Studio host, but device approval remains per browser/device.")}
             </p>
           </div>
           {localGatewayDefaults ? (
             <div className="ui-input rounded-md px-3 py-3">
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Use token from <span className="font-mono">~/.hermes/hermes.json</span>.
+                  {t("Use token from")}{" "}<span className="font-mono">~/.hermes/hermes.json</span>.
                 </p>
                 <p className="font-mono text-[11px] text-foreground">
                   {localGatewayDefaults.url}
@@ -435,7 +437,7 @@ export const GatewayConnectScreen = ({
                   className="ui-btn-secondary h-9 w-full px-3 text-xs font-semibold tracking-[0.05em]"
                   onClick={onUseLocalDefaults}
                 >
-                  Use local defaults
+                  {t("Use local defaults")}
                 </button>
               </div>
             </div>

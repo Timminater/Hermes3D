@@ -239,6 +239,7 @@ export class GatewayClient {
   private client: GatewayBrowserClient | null = null;
   private statusHandlers = new Set<StatusHandler>();
   private eventHandlers = new Set<EventHandler>();
+  private managedApprovals = new Map<string, { event: EventFrame; expiresAtMs: number }>();
   private gapHandlers = new Set<GapHandler>();
   private status: GatewayStatus = "disconnected";
   private pendingConnect: Promise<void> | null = null;
@@ -246,6 +247,7 @@ export class GatewayClient {
   private rejectConnect: ((error: Error) => void) | null = null;
   private manualDisconnect = false;
   private lastHello: GatewayHelloOk | null = null;
+  private lastConnectedGatewayUrl: string | null = null;
   private _lastDisconnectCode: number | null = null;
 
   onStatus(handler: StatusHandler) {
@@ -258,6 +260,11 @@ export class GatewayClient {
 
   onEvent(handler: EventHandler) {
     this.eventHandlers.add(handler);
+    const now = Date.now();
+    for (const [id, entry] of this.managedApprovals) {
+      if (entry.expiresAtMs <= now) this.managedApprovals.delete(id);
+      else handler(entry.event);
+    }
     return () => {
       this.eventHandlers.delete(handler);
     };
@@ -279,6 +286,7 @@ export class GatewayClient {
     }
 
     this.manualDisconnect = false;
+    this.managedApprovals.clear();
     this.updateStatus("connecting");
 
     this.pendingConnect = new Promise<void>((resolve, reject) => {
@@ -295,16 +303,27 @@ export class GatewayClient {
       onHello: (hello) => {
         if (this.client !== nextClient) return;
         this.lastHello = hello;
+        this.lastConnectedGatewayUrl = options.authScopeKey ?? options.gatewayUrl;
         this.updateStatus("connected");
         this.resolveConnect?.();
         this.clearConnectPromise();
       },
       onEvent: (event) => {
         if (this.client !== nextClient) return;
+        const payload = event.payload as { id?: unknown; managedByBackend?: unknown; expiresAtMs?: unknown } | null;
+        if (typeof payload?.id === "string") {
+          if (event.event === "exec.approval.requested" && payload.managedByBackend === true
+            && typeof payload.expiresAtMs === "number" && payload.expiresAtMs > Date.now()) {
+            this.managedApprovals.set(payload.id, { event, expiresAtMs: payload.expiresAtMs });
+          } else if (event.event === "exec.approval.resolved") {
+            this.managedApprovals.delete(payload.id);
+          }
+        }
         this.eventHandlers.forEach((handler) => handler(event));
       },
       onClose: ({ code, reason }) => {
         if (this.client !== nextClient) return;
+        this.managedApprovals.clear();
         this._lastDisconnectCode = code;
         const connectFailed =
           code === CONNECT_FAILED_CLOSE_CODE ? parseConnectFailedCloseReason(reason) : null;
@@ -374,6 +393,7 @@ export class GatewayClient {
     }
 
     this.manualDisconnect = true;
+    this.managedApprovals.clear();
     this.client.stop();
     this.client = null;
     this.clearConnectPromise();
@@ -395,6 +415,10 @@ export class GatewayClient {
 
   getLastHello() {
     return this.lastHello;
+  }
+
+  getConnectedGatewayUrl() {
+    return this.status === "connected" ? this.lastConnectedGatewayUrl : null;
   }
 
   get lastDisconnectCode() {
@@ -448,6 +472,7 @@ export const isWebchatSessionMutationBlockedError = (error: unknown): boolean =>
 type SessionSettingsPatchPayload = {
   key: string;
   model?: string | null;
+  modelProvider?: "hermes";
   thinkingLevel?: string | null;
   execHost?: "sandbox" | "gateway" | "node" | null;
   execSecurity?: "deny" | "allowlist" | "full" | null;
@@ -467,7 +492,7 @@ export type GatewaySessionsPatchResult = {
 };
 
 export type SyncGatewaySessionSettingsParams = {
-  client: GatewayClient;
+  client: Pick<GatewayClient, "call"> & Partial<Pick<GatewayClient, "getLastHello">>;
   sessionKey: string;
   model?: string | null;
   thinkingLevel?: string | null;
@@ -506,6 +531,10 @@ export const syncGatewaySessionSettings = async ({
   const payload: SessionSettingsPatchPayload = { key };
   if (includeModel) {
     payload.model = model ?? null;
+    if (model?.startsWith("hermes/") && client.getLastHello?.()?.adapterType === "hermes") {
+      payload.model = model.slice("hermes/".length);
+      payload.modelProvider = "hermes";
+    }
   }
   if (includeThinkingLevel) {
     payload.thinkingLevel = thinkingLevel ?? null;
@@ -700,7 +729,8 @@ export const resolveGatewayAutoRetryDelayMs = (params: {
 };
 
 export const useGatewayConnection = (
-  settingsCoordinator: StudioSettingsCoordinatorLike
+  settingsCoordinator: StudioSettingsCoordinatorLike,
+  { readOnly = false }: { readOnly?: boolean } = {},
 ): GatewayConnectionState => {
   const [client] = useState(() => new GatewayClient());
   const didAutoConnect = useRef(false);
@@ -950,10 +980,9 @@ export const useGatewayConnection = (
       if (lastError) {
         throw lastError;
       }
-      await ensureGatewayReloadModeHotForLocalStudio({
-        client,
-        upstreamGatewayUrl: gatewayUrl,
-      });
+      if (!readOnly) {
+        await ensureGatewayReloadModeHotForLocalStudio({ client, upstreamGatewayUrl: gatewayUrl });
+      }
       const hello = client.getLastHello();
       const nextDetectedAdapterType =
         hello?.adapterType === "demo" ||
@@ -964,16 +993,18 @@ export const useGatewayConnection = (
           : "hermes";
       setDetectedAdapterType(nextDetectedAdapterType);
       setHasLastKnownGoodState(nextDetectedAdapterType === selectedAdapterType);
-      // Flush immediately (debounce=0) so lastKnownGood survives a quick refresh.
-      settingsCoordinator.schedulePatch({
-        gateway: {
-          lastKnownGood: {
-            url: gatewayUrl.trim(),
-            token: token || undefined,
-            adapterType: nextDetectedAdapterType,
+      if (!readOnly) {
+        // Flush immediately (debounce=0) so lastKnownGood survives a quick refresh.
+        settingsCoordinator.schedulePatch({
+          gateway: {
+            lastKnownGood: {
+              url: gatewayUrl.trim(),
+              token: token || undefined,
+              adapterType: nextDetectedAdapterType,
+            },
           },
-        },
-      }, 0);
+        }, 0);
+      }
       gatewayDebugLog("connect:success", {
         selectedAdapterType,
         detectedAdapterType: nextDetectedAdapterType,
@@ -987,7 +1018,7 @@ export const useGatewayConnection = (
         message: err instanceof Error ? err.message : String(err),
       });
     }
-  }, [client, gatewayUrl, selectedAdapterType, settingsCoordinator, token]);
+  }, [client, gatewayUrl, readOnly, selectedAdapterType, settingsCoordinator, token]);
 
   useEffect(() => {
     if (didAutoConnect.current) return;
@@ -1095,7 +1126,7 @@ export const useGatewayConnection = (
   }, [gatewayUrl, selectedAdapterType, settingsLoaded, token]);
 
   useEffect(() => {
-    if (!settingsLoaded) return;
+    if (readOnly || !settingsLoaded) return;
     const baseline = loadedGatewaySettings.current;
     if (!baseline) return;
     const nextGatewayUrl = gatewayUrl.trim();
@@ -1147,7 +1178,7 @@ export const useGatewayConnection = (
       profiles: nextProfiles,
       hasLastKnownGood: baseline.hasLastKnownGood,
     };
-  }, [adapterProfiles, gatewayUrl, selectedAdapterType, settingsCoordinator, settingsLoaded, token]);
+  }, [adapterProfiles, gatewayUrl, readOnly, selectedAdapterType, settingsCoordinator, settingsLoaded, token]);
 
   const useLocalGatewayDefaults = useCallback(() => {
     if (!localGatewayDefaults) {

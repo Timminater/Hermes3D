@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { AgentStatus } from "@/features/agents/state/store";
 import type { GatewayStatus } from "@/lib/gateway/GatewayClient";
 
@@ -33,6 +34,6 @@ export const resolveAgentStatusBadgeClass = (status: AgentStatus): string =>
 export const resolveGatewayStatusBadgeClass = (status: GatewayStatus): string =>
   GATEWAY_STATUS_BADGE_CLASS[status];
 
-export const resolveAgentStatusLabel = (status: AgentStatus): string => AGENT_STATUS_LABEL[status];
+export const resolveAgentStatusLabel = (status: AgentStatus): string => t(AGENT_STATUS_LABEL[status]);
 
-export const resolveGatewayStatusLabel = (status: GatewayStatus): string => GATEWAY_STATUS_LABEL[status];
+export const resolveGatewayStatusLabel = (status: GatewayStatus): string => t(GATEWAY_STATUS_LABEL[status]);

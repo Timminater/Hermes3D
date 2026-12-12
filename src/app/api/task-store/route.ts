@@ -2,7 +2,7 @@ import {
   isTaskBoardSource,
   normalizeTaskBoardStatus,
 } from "@/features/office/tasks/types";
-import { archiveSharedTask, listSharedTasks, upsertSharedTask } from "@/lib/tasks/shared-store";
+import { archiveSharedTask, listSharedTasks, patchSharedTask, upsertSharedTask } from "@/lib/tasks/shared-store";
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -25,7 +25,7 @@ export async function GET() {
   }
 }
 
-export async function PUT(request: Request) {
+async function writeTask(request: Request, patchOnly: boolean) {
   let body: unknown;
   try {
     body = await request.json();
@@ -37,9 +37,12 @@ export async function PUT(request: Request) {
   }
   const task = body.task;
   const id = typeof task.id === "string" ? task.id.trim() : "";
-  const title = typeof task.title === "string" ? task.title.trim() : "";
-  if (!id || !title) {
+  const title = typeof task.title === "string" ? task.title : undefined;
+  if (!id || ((!patchOnly || task.title !== undefined) && !title?.trim())) {
     return errorJson("Task id and title are required.", 400);
+  }
+  if (task.description !== undefined && typeof task.description !== "string") {
+    return errorJson("Task description must be text.", 400);
   }
   // Legacy statuses (todo, in_progress, blocked, review) are accepted and
   // normalized so older task-manager skill installs keep working.
@@ -52,19 +55,20 @@ export async function PUT(request: Request) {
     return errorJson(`Invalid source: "${String(task.source)}".`, 400);
   }
   try {
-    return json({
-      task: upsertSharedTask({
-        ...task,
-        ...(status !== undefined ? { status: status ?? undefined } : {}),
-        id,
-        title,
-      }),
-    });
+    const input = { ...task, ...(status !== undefined ? { status: status ?? undefined } : {}), id };
+    if (patchOnly) {
+      const saved = patchSharedTask(input);
+      return saved ? json({ task: saved }) : errorJson("Task not found.", 404);
+    }
+    return json({ task: upsertSharedTask({ ...input, title: title! }) });
   } catch (error) {
     console.error("[task-store] PUT failed:", error);
     return errorJson("Internal error writing task store.", 500);
   }
 }
+
+export const PUT = (request: Request) => writeTask(request, false);
+export const PATCH = (request: Request) => writeTask(request, true);
 
 export async function DELETE(request: Request) {
   let body: unknown;

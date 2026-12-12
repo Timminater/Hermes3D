@@ -24,8 +24,8 @@ We aim to acknowledge reports promptly, investigate them, and coordinate a fix a
 ## Current Security Limitations
 
 - Studio gateway settings are stored on disk in plaintext under the local Hermes state directory (`~/.hermes/hermes3d/settings.json`).
-- The current UI loads the configured upstream gateway URL/token into browser memory at runtime, even though those values are not stored in browser persistent storage.
-- There is currently no built-in cookie issuance/login flow for `STUDIO_ACCESS_TOKEN`; deployments that enable the access gate must provision the `studio_access` cookie outside the app.
+- The server exposes gateway URLs and token-configured flags to the browser. The Studio proxy supplies stored upstream credentials.
+- Studio uses a shared access token and a process-scoped session signing key. Sign-in requires a new session cookie after a restart.
 
 ## Scope
 
@@ -42,4 +42,5 @@ Please report issues related to:
 - In production, set `UPSTREAM_ALLOWLIST` for the Studio gateway proxy.
 - In production, set `CUSTOM_RUNTIME_ALLOWLIST` if you use `/api/runtime/custom`. If unset, it falls back to `UPSTREAM_ALLOWLIST`.
 - Empty allowlists are intended for local development only.
-- If you enable `STUDIO_ACCESS_TOKEN`, you must also provision the `studio_access` cookie through your deployment/auth layer.
+- Access-token sign-in takes place at `/studio-login`. Use HTTPS for remote access. The login form sends credentials in the POST body, and the session cookie is HttpOnly, SameSite=Lax, and Secure over HTTPS.
+- Enable `TRUSTED_PROXY=1` only behind a reverse proxy you control. Restrict direct access to Studio and configure the proxy to overwrite the forwarded protocol and provide the immediate client address.

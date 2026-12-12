@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { Text } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
@@ -91,7 +92,7 @@ export function AtmMachineModel({
           anchorX="center"
           anchorY="middle"
         >
-          ATM
+          {t("ATM")}
         </Text>
 
         <group position={[0, 0.6, depthWorld * 0.35]}>
@@ -136,7 +137,7 @@ export function AtmMachineModel({
             anchorX="center"
             anchorY="middle"
           >
-            WELCOME
+            {t("WELCOME")}
           </Text>
           <Text
             position={[0, 0.06, depthWorld * 0.25 + 0.05]}
@@ -146,7 +147,7 @@ export function AtmMachineModel({
             anchorX="center"
             anchorY="middle"
           >
-            INSERT CARD
+            {t("INSERT CARD")}
           </Text>
           <mesh
             position={[-widthWorld * 0.42, 0.1, depthWorld * 0.25 + 0.05]}
@@ -329,7 +330,7 @@ export function PhoneBoothModel({
           anchorX="center"
           anchorY="middle"
         >
-          PHONE
+          {t("PHONE")}
         </Text>
 
         {/* Back Wall */}
@@ -904,7 +905,7 @@ export function ServerTerminalModel({
           anchorX="center"
           anchorY="middle"
         >
-          REVIEW STATION
+          {t("REVIEW STATION")}
         </Text>
         <mesh position={[0, 0.11, depthWorld * 0.42]} castShadow>
           <boxGeometry args={[widthWorld * 0.66, 0.06, 0.12]} />
@@ -1021,7 +1022,7 @@ export function QaTerminalModel({
           anchorX="center"
           anchorY="middle"
         >
-          QA LAB
+          {t("QA LAB")}
         </Text>
         <Text
           position={[0, 0.66, 0]}
@@ -1030,7 +1031,7 @@ export function QaTerminalModel({
           anchorX="center"
           anchorY="middle"
         >
-          TEST CONSOLE
+          {t("TEST CONSOLE")}
         </Text>
         <mesh position={[0, 0.16, depthWorld * 0.4]} castShadow>
           <boxGeometry args={[widthWorld * 0.78, 0.07, 0.15]} />
@@ -1184,7 +1185,7 @@ export function DeviceRackModel({
           anchorX="center"
           anchorY="middle"
         >
-          DEVICES
+          {t("DEVICES")}
         </Text>
       </group>
     </group>
@@ -1302,7 +1303,7 @@ export function TestBenchModel({
           anchorX="center"
           anchorY="middle"
         >
-          TEST BENCH
+          {t("TEST BENCH")}
         </Text>
       </group>
     </group>

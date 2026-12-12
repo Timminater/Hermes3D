@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   archiveSharedTask,
   listSharedTasks,
+  patchSharedTask,
   resolveSharedTaskStorePath,
   upsertSharedTask,
 } from "@/lib/tasks/shared-store";
@@ -23,6 +24,18 @@ describe("shared task store", () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
       tempDir = null;
     }
+  });
+
+  it("retains a project through readback and status updates and accepts older tasks", () => {
+    tempDir = makeTempDir("shared-task-store-project");
+    process.env.HERMES_STATE_DIR = tempDir;
+    upsertSharedTask({ id: "legacy", title: "Older task" });
+    upsertSharedTask({ id: "tagged", title: "Tagged task", project: "ProjectOrg/Example" });
+    patchSharedTask({ id: "tagged", status: "working" });
+    expect(listSharedTasks()).toMatchObject([
+      { id: "legacy", project: null },
+      { id: "tagged", project: "projectorg/example", status: "working" },
+    ]);
   });
 
   it("creates and lists persisted tasks", () => {

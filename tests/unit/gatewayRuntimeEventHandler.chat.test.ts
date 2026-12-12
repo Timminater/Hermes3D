@@ -139,6 +139,97 @@ describe("gateway runtime event handler (chat)", () => {
     expect(queueLivePatch).not.toHaveBeenCalled();
   });
 
+  const makeHandler = (agents: AgentState[]) => {
+    const queueLivePatch = vi.fn();
+    const handler = createGatewayRuntimeEventHandler({
+      getStatus: () => "connected",
+      getAgents: () => agents,
+      dispatch: vi.fn(),
+      queueLivePatch,
+      clearPendingLivePatch: vi.fn(),
+      now: () => 1000,
+      loadSummarySnapshot: vi.fn(async () => {}),
+      requestHistoryRefresh: vi.fn(async () => {}),
+      refreshHeartbeatLatestUpdate: vi.fn(),
+      bumpHeartbeatTick: vi.fn(),
+      setTimeout: (fn, ms) => setTimeout(fn, ms) as unknown as number,
+      clearTimeout: (id) => clearTimeout(id as unknown as NodeJS.Timeout),
+      isDisconnectLikeError: () => false,
+      logWarn: vi.fn(),
+      updateSpecialLatestUpdate: vi.fn(),
+    });
+    return { handler, queueLivePatch };
+  };
+
+  it("streams a run started outside this browser (team task joined mid-run)", () => {
+    const agents = [createAgent({ status: "idle", runId: null })];
+    const { handler, queueLivePatch } = makeHandler(agents);
+
+    handler.handleEvent({
+      type: "event",
+      event: "chat",
+      payload: {
+        runId: "team-run",
+        sessionKey: agents[0]!.sessionKey,
+        state: "delta",
+        message: { role: "assistant", content: "Working on it" },
+      },
+    });
+
+    expect(queueLivePatch).toHaveBeenCalledWith(
+      "agent-1",
+      expect.objectContaining({ streamText: "Working on it", status: "running", runId: "team-run" })
+    );
+  });
+
+  it("lets a real run replace a placeholder inferred runId", () => {
+    const agents = [createAgent({ status: "running", runId: "inferred-agent-1" })];
+    const { handler, queueLivePatch } = makeHandler(agents);
+
+    handler.handleEvent({
+      type: "event",
+      event: "chat",
+      payload: {
+        runId: "team-run",
+        sessionKey: agents[0]!.sessionKey,
+        state: "delta",
+        message: { role: "assistant", content: "Live" },
+      },
+    });
+
+    expect(queueLivePatch).toHaveBeenCalledWith(
+      "agent-1",
+      expect.objectContaining({ streamText: "Live", runId: "team-run" })
+    );
+  });
+
+  it("rejects delayed deltas and a different native session while a new live patch is queued", () => {
+    const agents = [createAgent({ status: "idle", runId: null })];
+    const { handler, queueLivePatch } = makeHandler(agents);
+    const send = (seq: number, runId: string, sessionKey: string, content: string) => {
+      handler.handleEvent({ type: "event", event: "chat", seq, payload: {
+        runId, sessionKey, state: "delta", source: "hermes-agent", message: { role: "assistant", content },
+      } });
+    };
+    send(4, "external-live", agents[0]!.sessionKey, "Complete prefix");
+    send(3, "external-live", agents[0]!.sessionKey, "Delayed prefix");
+    send(4, "external-live", agents[0]!.sessionKey, "Replayed prefix");
+    send(5, "other-live", agents[0]!.sessionKey, "Different run");
+    send(6, "other-live", "agent:agent-1:unrelated", "Different session");
+    expect(queueLivePatch).toHaveBeenCalledTimes(1);
+    expect(queueLivePatch).toHaveBeenCalledWith("agent-1", expect.objectContaining({ streamText: "Complete prefix" }));
+  });
+
+  it("keeps a run received during an older history fetch and ignores a replaced session", () => {
+    const agent = createAgent({ sessionEpoch: 5, runId: "external-live", status: "running", runStartedAt: 900 });
+    const state = { ...initialAgentStoreState, agents: [agent] };
+    const infer = { type: "inferAgentRunning" as const, agentId: agent.agentId, sessionKey: agent.sessionKey,
+      sessionEpoch: agent.sessionEpoch, inferredRunning: false, at: 1000 };
+    expect(agentStoreReducer(state, infer)).toBe(state);
+    const next = { ...state, agents: [{ ...agent, status: "idle" as const, runId: null, sessionEpoch: 6 }] };
+    expect(agentStoreReducer(next, { ...infer, inferredRunning: true })).toBe(next);
+  });
+
   it("ignores stale delta chat events for non-active runIds", () => {
     const agents = [
       createAgent({

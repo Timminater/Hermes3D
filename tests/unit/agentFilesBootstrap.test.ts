@@ -3,10 +3,17 @@ import { writeGatewayAgentFiles } from "@/lib/gateway/agentFiles";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 
 describe("writeGatewayAgentFiles", () => {
-  it("writes each provided file to agents.files.set", async () => {
-    const client = {
-      call: vi.fn(async () => ({ ok: true })),
-    } as unknown as GatewayClient;
+  it("writes and reads back each provided file for the selected agent", async () => {
+    const saved = new Map<string, string>();
+    const call = vi.fn(async (method: string, input: { agentId: string; name: string; content?: string }) => {
+      const key = `${input.agentId}/${input.name}`;
+      if (method === "agents.files.set") {
+        saved.set(key, input.content ?? "");
+        return { ok: true };
+      }
+      return { file: { missing: !saved.has(key), content: saved.get(key) } };
+    });
+    const client = { call } as unknown as GatewayClient;
 
     await writeGatewayAgentFiles({
       client,
@@ -17,14 +24,11 @@ describe("writeGatewayAgentFiles", () => {
       },
     });
 
-    expect(client.call).toHaveBeenCalledTimes(2);
-    expect((client.call as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual([
-      "agents.files.set",
-      { agentId: "agent-1", name: "AGENTS.md", content: "# mission" },
-    ]);
-    expect((client.call as ReturnType<typeof vi.fn>).mock.calls[1]).toEqual([
-      "agents.files.set",
-      { agentId: "agent-1", name: "SOUL.md", content: "# tone" },
+    expect(call.mock.calls).toEqual([
+      ["agents.files.set", { agentId: "agent-1", name: "AGENTS.md", content: "# mission" }],
+      ["agents.files.get", { agentId: "agent-1", name: "AGENTS.md" }],
+      ["agents.files.set", { agentId: "agent-1", name: "SOUL.md", content: "# tone" }],
+      ["agents.files.get", { agentId: "agent-1", name: "SOUL.md" }],
     ]);
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 // Error boundary around the WebGL canvas. Renderer startup can fail
 // transiently (e.g. the browser briefly runs out of WebGL contexts right
 // after a refresh), which previously crashed the whole page to a white
@@ -13,6 +14,7 @@ const RETRY_DELAY_MS = 1600;
 
 type SceneErrorBoundaryProps = {
   children: ReactNode;
+  quiet?: boolean;
 };
 
 type SceneErrorBoundaryState = {
@@ -60,17 +62,18 @@ export class SceneErrorBoundary extends Component<
 
   render() {
     if (this.state.failed) {
+      if (this.props.quiet) return null;
       const retrying = this.state.retries < MAX_AUTO_RETRIES;
       return (
         <div className="flex h-full w-full items-center justify-center bg-[#14100b]">
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-amber-900/30 bg-black/40 px-8 py-6 text-center">
             <div className="font-mono text-xs uppercase tracking-[0.2em] text-amber-500/80">
-              3D renderer interrupted
+              {t("3D renderer interrupted")}
             </div>
             <div className="max-w-xs text-sm text-amber-100/80">
               {retrying
-                ? "The graphics context was lost — restarting the renderer…"
-                : "The renderer could not restart on its own."}
+                ? t("The graphics context was lost — restarting the renderer…")
+                : t("The renderer could not restart on its own.")}
             </div>
             {retrying ? (
               <div className="h-1 w-32 overflow-hidden rounded-full bg-amber-900/40">
@@ -82,7 +85,7 @@ export class SceneErrorBoundary extends Component<
                 onClick={this.handleManualRetry}
                 className="rounded-lg border border-amber-500/40 bg-amber-100/10 px-4 py-1.5 text-sm text-amber-100 transition-colors hover:bg-amber-100/20"
               >
-                Try again
+                {t("Try again")}
               </button>
             )}
           </div>

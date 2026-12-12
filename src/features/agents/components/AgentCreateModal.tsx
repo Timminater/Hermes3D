@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tError } from "@/i18n";
 import { useState } from "react";
 import { Shuffle } from "lucide-react";
 import type { AgentCreateModalSubmitPayload } from "@/features/agents/creation/types";
@@ -50,7 +51,7 @@ const AgentCreateModalContent = ({
       className="fixed inset-0 z-[120] flex items-center justify-center bg-background/80 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Create agent"
+      aria-label={t("Create agent")}
       onClick={busy ? undefined : onClose}
     >
       <form
@@ -65,10 +66,10 @@ const AgentCreateModalContent = ({
         <div className="flex items-center justify-between border-b border-border/35 px-6 py-6">
           <div>
             <div className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              New agent
+              {t("New agent")}
             </div>
-            <div className="mt-1 text-base font-semibold text-foreground">Launch agent</div>
-            <div className="mt-1 text-xs text-muted-foreground">Name it and activate immediately.</div>
+            <div className="mt-1 text-base font-semibold text-foreground">{t("Launch agent")}</div>
+            <div className="mt-1 text-xs text-muted-foreground">{t("Name it and activate immediately.")}</div>
           </div>
           <button
             type="button"
@@ -76,59 +77,59 @@ const AgentCreateModalContent = ({
             onClick={onClose}
             disabled={busy}
           >
-            Close
+            {t("Close")}
           </button>
         </div>
 
         <div className="grid gap-4 px-6 py-5">
           <label className={labelClassName}>
-            Name
+            {t("Name")}
             <input
-              aria-label="Agent name"
+              aria-label={t("Agent name")}
               value={name}
               onChange={(event) => setName(event.target.value)}
               className={`mt-1 ${fieldClassName}`}
-              placeholder="My agent"
+              placeholder={t("My agent")}
             />
           </label>
           <div className="-mt-2 text-[11px] text-muted-foreground">
-            You can rename this agent from the main chat header.
+            {t("You can rename this agent from the main chat header.")}
           </div>
           <div className="grid justify-items-center gap-2 border-t border-border/40 pt-3">
-            <div className={labelClassName}>Choose avatar</div>
+            <div className={labelClassName}>{t("Choose avatar")}</div>
             <AgentAvatar
               seed={avatarSeed}
-              name={name.trim() || "New Agent"}
+              name={name.trim() || t("New Agent")}
               size={64}
               isSelected
             />
             <button
               type="button"
-              aria-label="Shuffle avatar selection"
+              aria-label={t("Shuffle avatar selection")}
               className="ui-btn-secondary inline-flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
               onClick={() => setAvatarSeed(randomUUID())}
               disabled={busy}
             >
               <Shuffle className="h-3.5 w-3.5" />
-              Shuffle
+              {t("Shuffle")}
             </button>
           </div>
 
           {submitError ? (
             <div className="ui-alert-danger rounded-md px-3 py-2 text-xs">
-              {submitError}
+              {tError(submitError)}
             </div>
           ) : null}
         </div>
 
         <div className="flex items-center justify-between border-t border-border/45 px-6 pb-4 pt-5">
-          <div className="text-[11px] text-muted-foreground">Authority can be configured after launch.</div>
+          <div className="text-[11px] text-muted-foreground">{t("Authority can be configured after launch.")}</div>
           <button
             type="submit"
             className="ui-btn-primary px-3 py-1.5 font-mono text-[11px] font-semibold tracking-[0.06em] disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground"
             disabled={!canSubmit || busy}
           >
-            {busy ? "Launching..." : "Launch agent"}
+            {busy ? t("Launching...") : t("Launch agent")}
           </button>
         </div>
       </form>

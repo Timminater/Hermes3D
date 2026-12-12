@@ -1,0 +1,19 @@
+{
+  "Authorize a department lead to request staff in their own chat. HR queues those requests for operator approval.": "Geef een afdelingshoofd toestemming om in de eigen chat personeel aan te vragen. HR legt deze aanvragen ter goedkeuring voor aan een operator.",
+  "Authorized staffing lead": "Afdelingshoofd met aanvraagrecht",
+  "No staffing lead": "Geen afdelingshoofd met aanvraagrecht",
+  "Department onboarding guidance": "Inwerkinstructies voor de afdeling",
+  "Add working practices for specialists joining this department": "Voeg werkafspraken toe voor specialisten die op deze afdeling beginnen",
+  "Request through a department lead": "Aanvragen via een afdelingshoofd",
+  "In the lead’s chat, give the role, task, project, staffing credits and whether the appointment is temporary or permanent. Review the submitted request below.": "Vermeld in de chat met het afdelingshoofd de rol, taak, het project, het aantal personeelscredits en of de aanstelling tijdelijk of vast is. Bekijk de ingediende aanvraag hieronder.",
+  "Chat with {name}": "Chatten met {name}",
+  "Requesting department lead": "Aanvragend afdelingshoofd",
+  "Department lead request awaiting operator approval.": "De aanvraag van het afdelingshoofd wacht op goedkeuring van een operator.",
+  "Department lead requested staff": "Afdelingshoofd heeft personeel aangevraagd",
+  "Department lead authorized": "Afdelingshoofd heeft aanvraagrecht gekregen",
+  "Department lead authorization removed": "Aanvraagrecht van afdelingshoofd ingetrokken",
+  "Department onboarding guidance changed": "Inwerkinstructies voor de afdeling aangepast",
+  "Choose an active employee assigned to this department or an unassigned employee.": "Kies een actieve medewerker van deze afdeling of een actieve medewerker zonder afdeling.",
+  "A department lead can request staff for only one department.": "Een afdelingshoofd kan voor slechts één afdeling personeel aanvragen.",
+  "Department onboarding guidance must be at most 2000 characters.": "De inwerkinstructies voor de afdeling mogen maximaal 2000 tekens bevatten."
+}

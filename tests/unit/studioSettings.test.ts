@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
+import { createDefaultAgentAvatarProfile, setAgentAvatarModel } from "@/lib/avatars/profile";
+import { buildAgentAvatarPortraitSvg } from "@/lib/avatars/profilePortrait";
 
 import {
   defaultStudioFloorRuntimeState,
@@ -150,6 +151,57 @@ describe("studio settings normalization", () => {
     expect(merged.avatars["ws://localhost:18789"]?.["agent-2"]?.seed).toBe("seed-3");
   });
 
+  it("retains the seeded classic appearance and the same portrait for either 3D model", () => {
+    const classic = createDefaultAgentAvatarProfile("legacy-check");
+    expect(classic).toEqual({
+      version: 1,
+      seed: "legacy-check",
+      body: { skinTone: "#5d3a24" },
+      hair: { style: "bun", color: "#d6b56c" },
+      clothing: {
+        topStyle: "hoodie",
+        topColor: "#f43f5e",
+        bottomStyle: "shorts",
+        bottomColor: "#64748b",
+        shoesColor: "#e5e7eb",
+      },
+      accessories: { glasses: false, headset: false, hatStyle: "cap", backpack: true },
+    });
+    expect(buildAgentAvatarPortraitSvg(setAgentAvatarModel(classic, "orbital"))).toBe(
+      buildAgentAvatarPortraitSvg(classic),
+    );
+  });
+
+  it("persists only allowlisted avatar models and retains the classic profile on opt-out", () => {
+    const gateway = "ws://localhost:18789";
+    const classic = createDefaultAgentAvatarProfile("preset-seed");
+    const original = {
+      ...classic,
+      hair: { ...classic.hair, style: "long" as const },
+      clothing: { ...classic.clothing, bottomStyle: "skirt" as const },
+    };
+    const settings = normalizeStudioSettings({
+      avatars: {
+        [gateway]: {
+          legacy: classic,
+          first: original,
+          second: { ...classic, model: "https://example.invalid/avatar.glb" },
+        },
+      },
+    });
+    const orbital = setAgentAvatarModel(original, "orbital");
+    const saved = mergeStudioSettings(settings, {
+      avatars: { [gateway]: { first: orbital } },
+    });
+
+    expect(saved.avatars[gateway]).toEqual({ legacy: classic, first: orbital, second: classic });
+    expect(normalizeStudioSettings(JSON.parse(JSON.stringify(saved))).avatars[gateway]?.first).toEqual(orbital);
+    const reset = mergeStudioSettings(saved, {
+      avatars: { [gateway]: { first: setAgentAvatarModel(orbital) } },
+    });
+    expect(reset.avatars[gateway]?.first).toEqual(original);
+  });
+
   it("normalizes office title preferences per gateway", () => {
     const normalized = normalizeStudioSettings({
       office: {
@@ -169,7 +221,7 @@ describe("studio settings normalization", () => {
     );
     expect(normalized.office.bad).toEqual(
       expect.objectContaining({
-        title: "Luke Headquarters",
+        title: "Office Headquarters",
       }),
     );
   });
@@ -182,6 +234,9 @@ describe("studio settings normalization", () => {
         },
       },
     });
+
+    expect(current.office["ws://localhost:18789"]?.title).toBe("Luke Headquarters");
+    expect(mergeStudioSettings(current, {}).office["ws://localhost:18789"]?.title).toBe("Luke Headquarters");
 
     const merged = mergeStudioSettings(current, {
       office: {

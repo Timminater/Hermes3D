@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { GET, PUT } from "@/app/api/studio/route";
+import { loadUpstreamGatewaySettings } from "../../server/studio-settings";
 
 const makeTempDir = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
 
@@ -11,7 +13,8 @@ describe("server studio upstream gateway settings", () => {
   let tempDir: string | null = null;
 
   afterEach(() => {
-    process.env.HERMES_STATE_DIR = priorStateDir;
+    if (priorStateDir === undefined) delete process.env.HERMES_STATE_DIR;
+    else process.env.HERMES_STATE_DIR = priorStateDir;
     if (tempDir) {
       fs.rmSync(tempDir, { recursive: true, force: true });
       tempDir = null;
@@ -28,13 +31,12 @@ describe("server studio upstream gateway settings", () => {
       "utf8"
     );
 
-    const { loadUpstreamGatewaySettings } = await import("../../server/studio-settings");
     const settings = loadUpstreamGatewaySettings(process.env);
     expect(settings.url).toBe("ws://localhost:18790");
     expect(settings.token).toBe("tok");
   });
 
-  it("keeps a configured url and fills token from hermes.json when missing", async () => {
+  it("keeps a configured URL and never reuses a local token for a different endpoint", async () => {
     tempDir = makeTempDir("studio-upstream-url-keep");
     process.env.HERMES_STATE_DIR = tempDir;
 
@@ -50,9 +52,52 @@ describe("server studio upstream gateway settings", () => {
       "utf8"
     );
 
-    const { loadUpstreamGatewaySettings } = await import("../../server/studio-settings");
     const settings = loadUpstreamGatewaySettings(process.env);
     expect(settings.url).toBe("ws://gateway.example:18789");
-    expect(settings.token).toBe("tok-local");
+    expect(settings.token).toBe("");
+  });
+
+  it("uses the same explicit deployment override across Studio API and WS without persisting it", async () => {
+    tempDir = makeTempDir("studio-upstream-runtime-env");
+    const stateDir = tempDir;
+    const savedPath = path.join(stateDir, "hermes3d", "settings.json");
+    const oldEnv = process.env;
+    process.env = {
+      ...oldEnv,
+      HERMES_STATE_DIR: stateDir,
+      HERMES3D_GATEWAY_URL: "http://native.example:9119",
+      HERMES3D_GATEWAY_TOKEN: "deployment-secret",
+      HERMES3D_GATEWAY_ADAPTER_TYPE: "hermes-agent",
+    };
+    try {
+      const put = await PUT(new Request("http://studio.example/api/studio", {
+        method: "PUT",
+        body: JSON.stringify({ gateway: { url: "ws://saved.example:18789", token: "saved-token" } }),
+      }));
+      expect(put.status).toBe(200);
+      const response = await GET();
+      const publicBody = await response.text();
+      const payload = JSON.parse(publicBody);
+      expect(publicBody).not.toContain("deployment-secret");
+      expect(publicBody).not.toContain("saved-token");
+      expect(payload.settings.gateway).toMatchObject({
+        url: "http://native.example:9119",
+        tokenConfigured: true,
+        adapterType: "hermes-agent",
+      });
+      expect(loadUpstreamGatewaySettings()).toMatchObject({
+        url: "http://native.example:9119",
+        token: "deployment-secret",
+        adapterType: "hermes-agent",
+      });
+      expect(JSON.parse(fs.readFileSync(savedPath, "utf8")).gateway).toMatchObject({
+        url: "ws://saved.example:18789",
+        token: "saved-token",
+      });
+      delete process.env.HERMES3D_GATEWAY_URL;
+      expect(loadUpstreamGatewaySettings().url).toBe("ws://saved.example:18789");
+    } finally {
+      process.env = oldEnv;
+    }
   });
 });

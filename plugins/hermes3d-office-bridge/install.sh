@@ -105,4 +105,4 @@ elif ! grep -qs '^[[:space:]]*HERMES3D_OFFICE_TOKEN=' "$HERMES_ROOT/.env"; then
   echo "           echo \"HERMES3D_OFFICE_TOKEN=\$(openssl rand -hex 32)\" >> $HERMES_ROOT/.env"
   echo
 fi
-echo "Done. Restart the backend so the plugin loads."
+echo "Done. Restart the backend so the plugin loads. Publishing requires a gated Hermes listener that issues event bus tickets."

@@ -411,7 +411,7 @@ export const resolveOfficeIntentSnapshot = (
 ): OfficeIntentSnapshot => {
   // Normalize once so every downstream intent category is derived from the same text view.
   const normalized = normalizeDirectiveText(value);
-  if (!normalized) {
+  if (!normalized || /^\[(?:heartbeat(?:\]|\s)|team\])/.test(normalized)) {
     return {
       normalized: "",
       desk: null,

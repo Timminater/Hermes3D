@@ -1,5 +1,7 @@
 "use client";
 
+import { t, tError } from "@/i18n";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import {
@@ -32,6 +34,10 @@ import { FileDiffModal } from "./github/FileDiffModal";
 import { useBrowserPreview } from "./github/useBrowserPreview";
 import {
   GITHUB_RECORDING_PRIVACY_MASK_ACTIVE,
+  formatChecksSummary,
+  formatGitHubCount,
+  formatGitHubDate,
+  formatGitHubState,
   formatRelativeTime,
   maskGitHubRecordingText,
   summarizeChecksTone,
@@ -39,23 +45,39 @@ import {
 
 type GithubImmersiveScreenProps = {
   agentName?: string | null;
+  project?: string | null;
+  projectReady?: boolean;
   githubSkill?: SkillStatusEntry | null;
   onOpenSetup?: () => void;
+  loadOnOpen?: boolean;
 };
 
-export function GithubImmersiveScreen({
+const isSamePullRequest = (left: GitHubPullRequestSummary, right: GitHubPullRequestSummary) =>
+  left.number === right.number && left.repo.toLowerCase() === right.repo.toLowerCase();
+
+export function GithubImmersiveScreen(props: GithubImmersiveScreenProps) {
+  if (props.projectReady === false) {
+    return <p className="p-6 text-sm text-white/70">{t("Project settings are unavailable. Check Projects in the HQ sidebar.")}</p>;
+  }
+  return <GithubReviewDashboard key={props.project ?? ""} {...props} />;
+}
+
+function GithubReviewDashboard({
   agentName,
+  project = null,
   githubSkill = null,
   onOpenSetup,
+  loadOnOpen = true,
 }: GithubImmersiveScreenProps) {
   const [dashboard, setDashboard] = useState<GitHubDashboardResponse | null>(
     null,
   );
-  const [detail, setDetail] = useState<GitHubPullRequestDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedDetail, setDetail] = useState<GitHubPullRequestDetail | null>(null);
+  const [loading, setLoading] = useState(loadOnOpen);
+  const [requested, setRequested] = useState(loadOnOpen);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"queue" | "repo">("queue");
+  const [activeTab, setActiveTab] = useState<"queue" | "repo">(project ? "repo" : "queue");
   const [selectedPr, setSelectedPr] = useState<GitHubPullRequestSummary | null>(
     null,
   );
@@ -69,6 +91,14 @@ export function GithubImmersiveScreen({
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const detailRequestIdRef = useRef(0);
+  const detail = !loading && selectedPr && loadedDetail && isSamePullRequest(selectedPr, loadedDetail)
+    ? loadedDetail
+    : null;
+
+  const diff = maskGitHubRecordingText(detail?.diff);
+  const displayedDiff = detail?.diffTruncated
+    ? diff.replace(/\.\.\. diff truncated \.\.\.$/, t("... diff truncated ..."))
+    : diff;
 
   const skillReadiness = useMemo<SkillReadinessState | null>(
     () => (githubSkill ? deriveSkillReadinessState(githubSkill) : null),
@@ -84,65 +114,64 @@ export function GithubImmersiveScreen({
   );
 
   const refreshDashboard = useCallback(async () => {
+    setRequested(true);
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    detailRequestIdRef.current += 1;
     setLoading(true);
+    setDetailLoading(false);
+    setDetail(null);
+    setSelectedFilePath(null);
+    setReviewBody("");
+    setReviewMessage(null);
     setError(null);
     try {
-      const response = await fetch("/api/office/github", { cache: "no-store" });
+      const params = project ? `?${new URLSearchParams({ project })}` : "";
+      const response = await fetch(`/api/office/github${params}`, { cache: "no-store" });
       const payload = (await response.json()) as GitHubDashboardResponse & {
         error?: string;
       };
       if (!response.ok) {
         throw new Error(
-          payload.error?.trim() || "Unable to load GitHub dashboard.",
+          payload.error?.trim() || t("Unable to load GitHub dashboard."),
         );
       }
       if (requestIdRef.current !== requestId) return;
       setDashboard(payload);
+      const entries = [
+        ...payload.currentRepoPullRequests,
+        ...payload.reviewRequests,
+        ...payload.authoredPullRequests,
+      ];
       setSelectedPr((current) => {
-        if (!current) {
-          return (
-            payload.reviewRequests[0] ??
-            payload.currentRepoPullRequests[0] ??
-            payload.authoredPullRequests[0] ??
-            null
-          );
-        }
-        return (
-          [
-            ...payload.reviewRequests,
-            ...payload.currentRepoPullRequests,
-            ...payload.authoredPullRequests,
-          ].find(
-            (entry) =>
-              entry.repo === current.repo && entry.number === current.number,
-          ) ?? current
-        );
+        const match = current && entries.find((entry) => isSamePullRequest(entry, current));
+        return match || (project ? entries[0] : payload.reviewRequests[0] ?? entries[0]) || null;
       });
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
       setDashboard(null);
+      setSelectedPr(null);
       setError(
         error instanceof Error
           ? error.message
-          : "Unable to load GitHub dashboard.",
+          : t("Unable to load GitHub dashboard."),
       );
     } finally {
       if (requestIdRef.current === requestId) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [project]);
 
   useEffect(() => {
-    void refreshDashboard();
-  }, [refreshDashboard]);
+    if (loadOnOpen) void refreshDashboard();
+  }, [loadOnOpen, refreshDashboard]);
 
   const loadDetail = useCallback(
     async (summary: GitHubPullRequestSummary | null) => {
       if (!summary) {
         detailRequestIdRef.current += 1;
+        setDetailLoading(false);
         setDetail(null);
         setSelectedFilePath(null);
         return;
@@ -155,6 +184,7 @@ export function GithubImmersiveScreen({
           repo: summary.repo,
           number: String(summary.number),
         });
+        if (project) params.set("project", project);
         const response = await fetch(
           `/api/office/github?${params.toString()}`,
           {
@@ -166,7 +196,7 @@ export function GithubImmersiveScreen({
         };
         if (!response.ok) {
           throw new Error(
-            payload.error?.trim() || "Unable to load pull request details.",
+            payload.error?.trim() || t("Unable to load pull request details."),
           );
         }
         if (detailRequestIdRef.current !== requestId) return;
@@ -179,7 +209,7 @@ export function GithubImmersiveScreen({
         setError(
           error instanceof Error
             ? error.message
-            : "Unable to load pull request details.",
+            : t("Unable to load pull request details."),
         );
       } finally {
         if (detailRequestIdRef.current === requestId) {
@@ -187,12 +217,12 @@ export function GithubImmersiveScreen({
         }
       }
     },
-    [],
+    [project],
   );
 
   useEffect(() => {
-    void loadDetail(selectedPr);
-  }, [loadDetail, selectedPr]);
+    if (!loading) void loadDetail(selectedPr);
+  }, [loadDetail, loading, selectedPr]);
 
   const browserPreview = useBrowserPreview(
     detail?.url ?? null,
@@ -222,11 +252,12 @@ export function GithubImmersiveScreen({
       ? queueEntries
       : (dashboard?.currentRepoPullRequests ?? []);
   const currentRepoLabel = useMemo(() => {
-    const slug = dashboard?.currentRepoSlug?.trim();
-    if (!slug) return "No git remote";
+    const slug = project ?? dashboard?.currentRepoSlug?.trim();
+    if (!slug) return t("No git remote");
+    if (project) return maskGitHubRecordingText(slug);
     const segments = slug.split("/").filter(Boolean);
     return maskGitHubRecordingText(segments.at(-1) ?? slug);
-  }, [dashboard?.currentRepoSlug]);
+  }, [dashboard?.currentRepoSlug, project]);
   const isInitialLoading = loading && dashboard === null && !error;
   const selectedFile = useMemo(
     () => detail?.files.find((file) => file.path === selectedFilePath) ?? null,
@@ -268,6 +299,7 @@ export function GithubImmersiveScreen({
           body: JSON.stringify({
             repo: detail.repo,
             number: detail.number,
+            project,
             action,
             body: reviewBody,
           }),
@@ -278,23 +310,22 @@ export function GithubImmersiveScreen({
         };
         if (!response.ok) {
           throw new Error(
-            payload.error?.trim() || "Unable to submit GitHub review.",
+            payload.error?.trim() || t("Unable to submit GitHub review."),
           );
         }
-        setReviewMessage(payload.message?.trim() || "Review submitted.");
-        setReviewBody("");
-        await Promise.all([refreshDashboard(), loadDetail(selectedPr)]);
+        await refreshDashboard();
+        setReviewMessage(payload.message?.trim() || t("Review submitted."));
       } catch (error) {
         setError(
           error instanceof Error
             ? error.message
-            : "Unable to submit GitHub review.",
+            : t("Unable to submit GitHub review."),
         );
       } finally {
         setReviewBusyAction(null);
       }
     },
-    [detail, loadDetail, refreshDashboard, reviewBody, selectedPr],
+    [detail, project, refreshDashboard, reviewBody],
   );
 
   const handleSubmitInlineComment = useCallback(
@@ -313,6 +344,7 @@ export function GithubImmersiveScreen({
         body: JSON.stringify({
           repo: input.repo,
           number: input.pullNumber,
+          project,
           commitId: input.commitId,
           path: input.path,
           line: input.line,
@@ -323,11 +355,11 @@ export function GithubImmersiveScreen({
       const payload = (await response.json()) as { error?: string; message?: string };
       if (!response.ok) {
         const message =
-          payload.error?.trim() || "Unable to submit the GitHub inline comment.";
+          payload.error?.trim() || t("Unable to submit the GitHub inline comment.");
         throw new Error(message);
       }
     },
-    [],
+    [project],
   );
 
   const shouldBlockForSkillSetup =
@@ -343,10 +375,10 @@ export function GithubImmersiveScreen({
             <Github className="h-6 w-6" />
             <div>
               <div className="text-[11px] uppercase tracking-[0.28em] text-cyan-200/70">
-                Code Review Room
+                {t("Code Review Room")}
               </div>
               <div className="text-xl font-semibold">
-                GitHub skill setup required.
+                {t("GitHub skill setup required.")}
               </div>
             </div>
           </div>
@@ -357,20 +389,18 @@ export function GithubImmersiveScreen({
               <ShieldX className="h-5 w-5 text-amber-300" />
               <span className="text-sm uppercase tracking-[0.24em] text-cyan-100/70">
                 {skillMetadata?.tagline ??
-                  "GitHub access is not ready for this agent."}
+                  t("GitHub access is not ready for this agent.")}
               </span>
             </div>
             <div className="text-2xl font-semibold text-white">
               {skillReadiness === "disabled-globally"
-                ? "GitHub is disabled for this gateway."
+                ? t("GitHub is disabled for this gateway.")
                 : skillReadiness === "unavailable"
-                  ? "This agent cannot use the GitHub skill yet."
-                  : "The GitHub skill still needs setup."}
+                  ? t("This agent cannot use the GitHub skill yet.")
+                  : t("The GitHub skill still needs setup.")}
             </div>
             <p className="mt-3 text-sm leading-6 text-cyan-100/72">
-              Open the Skills panel to install or enable the bundled GitHub
-              skill so agents can walk here and review pull requests through
-              Hermes.
+              {t("Open the Skills panel to install or enable the bundled GitHub skill so agents can walk here and review pull requests through Hermes.")}
             </p>
             <div className="mt-5 space-y-2">
               {skillMissingDetails.length > 0 ? (
@@ -384,8 +414,7 @@ export function GithubImmersiveScreen({
                 ))
               ) : (
                 <div className="rounded-2xl border border-white/6 bg-black/20 px-4 py-3 text-sm text-white/72">
-                  Enable the GitHub skill for the selected agent, then come back
-                  to the code review room.
+                  {t("Enable the GitHub skill for the selected agent, then come back to the code review room.")}
                 </div>
               )}
             </div>
@@ -396,7 +425,7 @@ export function GithubImmersiveScreen({
                 className="mt-6 inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-cyan-300/10 px-5 py-2.5 text-sm font-medium text-cyan-100 transition-colors hover:border-cyan-200/50 hover:bg-cyan-300/18"
               >
                 <ShieldCheck className="h-4 w-4" />
-                Open Skills Setup
+                {t("Open Skills Setup")}
               </button>
             ) : null}
           </div>
@@ -415,22 +444,19 @@ export function GithubImmersiveScreen({
             </div>
             <div>
               <div className="text-[11px] uppercase tracking-[0.28em] text-cyan-200/65">
-                Code Review Room
+                {t("Code Review Room")}
               </div>
               <div className="text-lg font-semibold text-white">
                 {agentName
-                  ? `${agentName} is reviewing GitHub.`
-                  : "GitHub review station."}
+                  ? t("{agent} is reviewing GitHub.", { agent: agentName })
+                  : t("GitHub review station.")}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                void refreshDashboard();
-                void loadDetail(selectedPr);
-              }}
+              onClick={() => void refreshDashboard()}
               className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] text-white/72 transition-colors hover:border-white/20 hover:text-white"
             >
               {loading || detailLoading ? (
@@ -438,7 +464,7 @@ export function GithubImmersiveScreen({
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Refresh
+              {requested ? t("Refresh") : t("Load GitHub")}
             </button>
             {dashboard?.viewerLogin ? (
               <div className="rounded-full border border-cyan-300/16 bg-cyan-300/8 px-3 py-1.5 text-[12px] text-cyan-100/90">
@@ -451,32 +477,34 @@ export function GithubImmersiveScreen({
 
       {error ? (
         <div className="mx-6 mt-4 rounded-2xl border border-rose-400/16 bg-rose-400/8 px-4 py-3 text-sm text-rose-100">
-          {error}
+          {tError(error)}
         </div>
       ) : null}
       {reviewMessage ? (
         <div className="mx-6 mt-4 rounded-2xl border border-emerald-400/16 bg-emerald-400/8 px-4 py-3 text-sm text-emerald-100">
-          {reviewMessage}
+          {tError(reviewMessage)}
         </div>
       ) : null}
       {dashboard && !dashboard.ready && dashboard.message ? (
         <div className="mx-6 mt-4 rounded-2xl border border-amber-300/16 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
-          {dashboard.message}
+          {tError(dashboard.message)}
         </div>
       ) : null}
 
-      {isInitialLoading ? (
+      {!requested ? (
+        <p className="px-6 py-5 text-sm text-cyan-100/70">{t("Select Load GitHub to fetch the review queue.")}</p>
+      ) : isInitialLoading ? (
         <div className="flex min-h-0 flex-1 items-center justify-center px-8 py-10">
           <div className="flex max-w-md flex-col items-center rounded-3xl border border-cyan-300/12 bg-[#081122]/78 px-8 py-10 text-center shadow-[0_20px_80px_rgba(0,0,0,0.38)]">
             <RunningAvatarLoader size={40} trackWidth={104} />
             <div className="mt-5 text-[11px] uppercase tracking-[0.28em] text-cyan-100/55">
-              Loading GitHub
+              {t("Loading GitHub")}
             </div>
             <div className="mt-2 text-lg font-semibold text-white">
-              Fetching your review queue.
+              {t("Fetching your review queue.")}
             </div>
             <div className="mt-2 text-sm text-white/58">
-              Pull requests, repo metadata, and review details are loading now.
+              {t("Pull requests, repo metadata, and review details are loading now.")}
             </div>
           </div>
         </div>
@@ -494,10 +522,10 @@ export function GithubImmersiveScreen({
                 }`}
               >
                 <div className="text-[11px] uppercase tracking-[0.24em] text-white/50">
-                  My Queue
+                  {t("My Queue")}
                 </div>
                 <div className="mt-1 text-lg font-semibold leading-none">
-                  {queueEntries.length}
+                  {formatGitHubCount(queueEntries.length)}
                 </div>
               </button>
               <button
@@ -510,7 +538,7 @@ export function GithubImmersiveScreen({
                 }`}
               >
                 <div className="text-[11px] uppercase tracking-[0.24em] text-white/50">
-                  Current Repo
+                  {t("Current Repo")}
                 </div>
                 <div className="mt-1 break-words text-sm font-medium leading-5 text-white/85">
                   {currentRepoLabel}
@@ -521,13 +549,13 @@ export function GithubImmersiveScreen({
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
               {loading ? (
                 <div className="rounded-2xl border border-white/6 bg-white/4 px-4 py-4 text-sm text-white/55">
-                  Loading pull requests.
+                  {t("Loading pull requests.")}
                 </div>
               ) : activeList.length === 0 ? (
                 <div className="rounded-2xl border border-white/6 bg-white/4 px-4 py-4 text-sm text-white/55">
                   {activeTab === "queue"
-                    ? "No review requests or authored pull requests found."
-                    : "No open pull requests found for this repository."}
+                    ? t("No review requests or authored pull requests found.")
+                    : t("No open pull requests found for this repository.")}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -557,7 +585,7 @@ export function GithubImmersiveScreen({
                           </div>
                           {entry.isDraft ? (
                             <span className="rounded-full border border-white/10 px-2 py-1 text-[10px] uppercase tracking-[0.2em] text-white/55">
-                              Draft
+                              {t("Draft")}
                             </span>
                           ) : null}
                         </div>
@@ -570,7 +598,7 @@ export function GithubImmersiveScreen({
                                 entry.statusSummary,
                               )}
                             >
-                              {entry.statusSummary}
+                              {formatChecksSummary(entry.statusSummary)}
                             </span>
                           ) : null}
                         </div>
@@ -585,7 +613,7 @@ export function GithubImmersiveScreen({
           <div className="min-h-0 overflow-hidden">
             {detailLoading ? (
               <div className="flex h-full items-center justify-center text-sm text-white/55">
-                Loading pull request details.
+                {t("Loading pull request details.")}
               </div>
             ) : detail ? (
               <div className="grid h-full grid-cols-[minmax(0,1fr)_320px]">
@@ -602,10 +630,10 @@ export function GithubImmersiveScreen({
                         <span>@{maskGitHubRecordingText(detail.author)}</span>
                         <span>{formatRelativeTime(detail.updatedAt)}</span>
                         {detail.reviewDecision ? (
-                          <span>{detail.reviewDecision}</span>
+                          <span>{formatGitHubState(detail.reviewDecision)}</span>
                         ) : null}
                         {detail.mergeable ? (
-                          <span>{detail.mergeable}</span>
+                          <span>{formatGitHubState(detail.mergeable)}</span>
                         ) : null}
                       </div>
                     </div>
@@ -616,33 +644,33 @@ export function GithubImmersiveScreen({
                       className="inline-flex min-w-[96px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-white/75 transition-colors hover:border-white/20 hover:text-white"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
-                      Open PR
+                      {t("Open PR")}
                     </a>
                   </div>
 
                   <div className="mt-5 grid gap-4 md:grid-cols-3">
                     <div className="rounded-2xl border border-white/6 bg-white/4 px-4 py-4">
                       <div className="text-[11px] uppercase tracking-[0.24em] text-white/45">
-                        Checks
+                        {t("Checks")}
                       </div>
                       <div className="mt-2 text-lg font-semibold text-white">
-                        {detail.statusChecks.length}
+                        {formatGitHubCount(detail.statusChecks.length)}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-white/6 bg-white/4 px-4 py-4">
                       <div className="text-[11px] uppercase tracking-[0.24em] text-white/45">
-                        Files Changed
+                        {t("Files Changed")}
                       </div>
                       <div className="mt-2 text-lg font-semibold text-white">
-                        {detail.files.length}
+                        {formatGitHubCount(detail.files.length)}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-white/6 bg-white/4 px-4 py-4">
                       <div className="text-[11px] uppercase tracking-[0.24em] text-white/45">
-                        Reviews
+                        {t("Reviews")}
                       </div>
                       <div className="mt-2 text-lg font-semibold text-white">
-                        {detail.reviews.length}
+                        {formatGitHubCount(detail.reviews.length)}
                       </div>
                     </div>
                   </div>
@@ -651,10 +679,10 @@ export function GithubImmersiveScreen({
                     <div className="space-y-4">
                       <div>
                         <div className="text-[11px] uppercase tracking-[0.24em] text-cyan-100/52">
-                          Review Actions
+                          {t("Review Actions")}
                         </div>
                         <div className="mt-1 text-sm text-white/68">
-                          Submit the review directly from the server room.
+                          {t("Submit the review directly from the server room.")}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -665,8 +693,8 @@ export function GithubImmersiveScreen({
                           className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-emerald-300/24 bg-emerald-300/10 px-4 text-sm text-emerald-100 transition-colors hover:border-emerald-200/40 hover:bg-emerald-300/16 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {reviewBusyAction === "APPROVE"
-                            ? "Approving..."
-                            : "Approve"}
+                            ? t("Approving...")
+                            : t("Approve")}
                         </button>
                         <button
                           type="button"
@@ -677,8 +705,8 @@ export function GithubImmersiveScreen({
                           className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-amber-300/24 bg-amber-300/10 px-4 text-xs text-amber-100 transition-colors hover:border-amber-200/40 hover:bg-amber-300/16 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {reviewBusyAction === "REQUEST_CHANGES"
-                            ? "Requesting..."
-                            : "Request Changes"}
+                            ? t("Requesting...")
+                            : t("Request Changes")}
                         </button>
                         <button
                           type="button"
@@ -687,15 +715,15 @@ export function GithubImmersiveScreen({
                           className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full border border-cyan-300/24 bg-cyan-300/10 px-4 text-sm text-cyan-100 transition-colors hover:border-cyan-200/40 hover:bg-cyan-300/16 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {reviewBusyAction === "COMMENT"
-                            ? "Sending..."
-                            : "Comment"}
+                            ? t("Sending...")
+                            : t("Comment")}
                         </button>
                       </div>
                     </div>
                     <textarea
                       value={reviewBody}
                       onChange={(event) => setReviewBody(event.target.value)}
-                      placeholder="Add an approval note or request changes summary."
+                      placeholder={t("Add an approval note or request changes summary.")}
                       className="mt-4 h-28 w-full resize-none rounded-2xl border border-white/8 bg-black/22 px-4 py-3 text-sm text-white outline-none placeholder:text-white/28"
                     />
                   </div>
@@ -710,7 +738,7 @@ export function GithubImmersiveScreen({
                           : "border border-white/6 bg-white/4 text-white/58 hover:text-white"
                       }`}
                     >
-                      Summary
+                      {t("Summary")}
                     </button>
                     <button
                       type="button"
@@ -721,7 +749,7 @@ export function GithubImmersiveScreen({
                           : "border border-white/6 bg-white/4 text-white/58 hover:text-white"
                       }`}
                     >
-                      Browser Preview
+                      {t("Browser Preview")}
                     </button>
                   </div>
 
@@ -729,28 +757,28 @@ export function GithubImmersiveScreen({
                     <>
                       <div className="mt-5 rounded-3xl border border-white/6 bg-white/4 p-5">
                         <div className="text-[11px] uppercase tracking-[0.24em] text-white/45">
-                          Description
+                          {t("Description")}
                         </div>
                         <div className="mt-3 whitespace-pre-wrap text-sm leading-6 text-white/78">
                           {maskGitHubRecordingText(detail.body) ||
-                            "No pull request description."}
+                            t("No pull request description.")}
                         </div>
                       </div>
 
                       <div className="mt-5 rounded-3xl border border-white/6 bg-white/4 p-5">
                         <div className="text-[11px] uppercase tracking-[0.24em] text-white/45">
-                          Diff Preview
+                          {t("Diff Preview")}
                         </div>
                         <div className="mt-1 text-sm text-white/72">
-                          Full pull request diff preview.
+                          {t("Full pull request diff preview.")}
                         </div>
                         <pre className="mt-3 max-h-[320px] overflow-auto rounded-2xl border border-white/6 bg-black/28 p-4 text-[12px] leading-5 text-cyan-100/86">
-                          {maskGitHubRecordingText(detail.diff) ||
-                            "Diff preview unavailable."}
+                          {displayedDiff ||
+                            t("Diff preview unavailable.")}
                         </pre>
                         {detail.diffTruncated ? (
                           <div className="mt-2 text-[11px] text-white/45">
-                            Diff preview truncated for performance.
+                            {t("Diff preview truncated for performance.")}
                           </div>
                         ) : null}
                       </div>
@@ -758,21 +786,20 @@ export function GithubImmersiveScreen({
                   ) : (
                     <div className="mt-5 rounded-3xl border border-white/6 bg-white/4 p-5">
                       <div className="mb-3 text-[11px] uppercase tracking-[0.24em] text-white/45">
-                        Browser Preview
+                        {t("Browser Preview")}
                       </div>
                       {GITHUB_RECORDING_PRIVACY_MASK_ACTIVE ? (
                         <div className="rounded-2xl border border-white/6 bg-black/20 px-4 py-5 text-sm text-white/55">
-                          Browser preview is temporarily disabled so the screen
-                          recording does not reveal the real GitHub username.
+                          {t("Browser preview is temporarily disabled so the screen recording does not reveal the real GitHub username.")}
                         </div>
                       ) : browserPreview.loading ? (
                         <div className="rounded-2xl border border-white/6 bg-black/20 px-4 py-5 text-sm text-white/55">
-                          Capturing GitHub preview.
+                          {t("Capturing GitHub preview.")}
                         </div>
                       ) : browserPreview.mediaUrl ? (
                         <Image
                           src={browserPreview.mediaUrl}
-                          alt={`Preview of ${detail.url}`}
+                          alt={t("Preview of {url}", { url: detail.url })}
                           width={1280}
                           height={720}
                           unoptimized
@@ -780,8 +807,9 @@ export function GithubImmersiveScreen({
                         />
                       ) : (
                         <div className="rounded-2xl border border-white/6 bg-black/20 px-4 py-5 text-sm text-white/55">
-                          {browserPreview.error ??
-                            "Browser preview unavailable on this setup."}
+                          {browserPreview.error
+                            ? tError(browserPreview.error)
+                            : t("Browser preview unavailable on this setup.")}
                         </div>
                       )}
                     </div>
@@ -790,7 +818,7 @@ export function GithubImmersiveScreen({
 
                 <div className="min-h-0 overflow-y-auto border-l border-white/6 bg-[#060d19]/86 px-4 py-5">
                   <div className="text-[11px] uppercase tracking-[0.24em] text-white/42">
-                    Checks
+                    {t("Checks")}
                   </div>
                   <div className="mt-3 space-y-2">
                     {detail.statusChecks.length > 0 ? (
@@ -803,21 +831,21 @@ export function GithubImmersiveScreen({
                             {check.name}
                           </div>
                           <div className="mt-1 text-[12px] text-white/55">
-                            {[check.status, check.conclusion, check.workflow]
+                            {[formatGitHubState(check.status), formatGitHubState(check.conclusion), check.workflow]
                               .filter(Boolean)
-                              .join(" · ") || "No status"}
+                              .join(" · ") || t("No status")}
                           </div>
                         </div>
                       ))
                     ) : (
                       <div className="rounded-2xl border border-white/6 bg-white/4 px-3 py-3 text-sm text-white/55">
-                        No checks reported.
+                        {t("No checks reported.")}
                       </div>
                     )}
                   </div>
 
                   <div className="mt-6 text-[11px] uppercase tracking-[0.24em] text-white/42">
-                    Files
+                    {t("Files")}
                   </div>
                   <div className="mt-3 space-y-2">
                     {detail.files.slice(0, 12).map((file) => (
@@ -835,11 +863,11 @@ export function GithubImmersiveScreen({
                           {file.path}
                         </div>
                         <div className="mt-1 text-[12px] text-white/55">
-                          +{file.additions} / -{file.deletions}
+                          +{formatGitHubCount(file.additions)} / -{formatGitHubCount(file.deletions)}
                         </div>
                         {file.status ? (
                           <div className="mt-1 text-[11px] uppercase tracking-[0.16em] text-white/40">
-                            {file.status}
+                            {formatGitHubState(file.status)}
                           </div>
                         ) : null}
                       </button>
@@ -847,7 +875,7 @@ export function GithubImmersiveScreen({
                   </div>
 
                   <div className="mt-6 text-[11px] uppercase tracking-[0.24em] text-white/42">
-                    Recent Reviews
+                    {t("Recent Reviews")}
                   </div>
                   <div className="mt-3 space-y-2">
                     {detail.reviews.slice(0, 6).length > 0 ? (
@@ -861,7 +889,7 @@ export function GithubImmersiveScreen({
                             <span>@{maskGitHubRecordingText(review.author)}</span>
                           </div>
                           <div className="mt-1 text-[12px] text-white/55">
-                            {[review.state, review.submittedAt]
+                            {[formatGitHubState(review.state), formatGitHubDate(review.submittedAt)]
                               .filter(Boolean)
                               .join(" · ")}
                           </div>
@@ -874,7 +902,7 @@ export function GithubImmersiveScreen({
                       ))
                     ) : (
                       <div className="rounded-2xl border border-white/6 bg-white/4 px-3 py-3 text-sm text-white/55">
-                        No reviews yet.
+                        {t("No reviews yet.")}
                       </div>
                     )}
                   </div>
@@ -882,8 +910,7 @@ export function GithubImmersiveScreen({
               </div>
             ) : (
               <div className="flex h-full items-center justify-center px-8 text-center text-sm text-white/55">
-                Select a pull request to inspect its checks, diff, and review
-                actions.
+                {t("Select a pull request to inspect its checks, diff, and review actions.")}
               </div>
             )}
           </div>

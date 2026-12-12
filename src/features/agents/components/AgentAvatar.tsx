@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import Image from "next/image";
 import { useMemo } from "react";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
@@ -37,7 +38,7 @@ export const AgentAvatar = ({
       <Image
         className="pointer-events-none h-full w-full select-none"
         src={src}
-        alt={`Avatar for ${name}`}
+        alt={t("Avatar for {name}", { name })}
         width={size}
         height={size}
         unoptimized

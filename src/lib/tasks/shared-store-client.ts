@@ -84,6 +84,19 @@ export const upsertSharedTaskRecord = async (
     return body.task;
   });
 
+export const patchSharedTaskRecord = async (
+  task: Partial<SharedTaskRecord> & Pick<SharedTaskRecord, "id">,
+): Promise<SharedTaskRecord> =>
+  withRetry(async () => {
+    const response = await fetchWithTimeout(TASK_STORE_ROUTE, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ task }),
+    });
+    const body = await parseResponse<{ task: SharedTaskRecord }>(response);
+    return body.task;
+  });
+
 export const archiveSharedTaskRecord = async (
   taskId: string
 ): Promise<SharedTaskRecord> =>

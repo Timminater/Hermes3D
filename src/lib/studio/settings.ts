@@ -1,3 +1,14 @@
+import {
+  EMPTY_ORGANIZATION,
+  parseOfficeOrganization,
+  type OfficeOrganization,
+} from "@/features/office/organization/organizationState";
+import {
+  DEFAULT_VOICE_PROVIDER,
+  isVoiceReplyProvider,
+  normalizeVoiceSpeed,
+  type VoiceReplyProvider,
+} from "@/lib/voiceReply/types";
 import type {
   StandupConfig,
   StandupJiraConfig,
@@ -13,6 +24,7 @@ import {
   resolveActiveOfficeFloorId,
 } from "@/lib/office/floors";
 import type { AgentAvatarProfile } from "@/lib/avatars/profile";
+import { normalizeGitHubProject } from "@/lib/office/githubProject";
 import { normalizeAgentAvatarProfile } from "@/lib/avatars/profile";
 import {
   defaultTaskBoardPreference,
@@ -127,24 +139,22 @@ export type StudioAnalyticsPreferencePatch = {
   budgets?: Partial<StudioAnalyticsBudgetSettings>;
 };
 
-export type StudioVoiceRepliesProvider = "elevenlabs";
-
 export type StudioVoiceRepliesPreference = {
   enabled: boolean;
-  provider: StudioVoiceRepliesProvider;
+  boothSpeechEnabled: boolean;
+  boothEffectsEnabled: boolean;
+  provider: VoiceReplyProvider;
   voiceId: string | null;
+  localVoiceId: string | null;
+  minimaxVoiceId: string | null;
   speed: number;
 };
 
-export type StudioVoiceRepliesPreferencePatch = {
-  enabled?: boolean;
-  provider?: StudioVoiceRepliesProvider;
-  voiceId?: string | null;
-  speed?: number;
-};
+export type StudioVoiceRepliesPreferencePatch = Partial<StudioVoiceRepliesPreference>;
 
 export type StudioOfficePreference = {
   title: string;
+  activeProject: string | null;
   remoteOfficeEnabled: boolean;
   remoteOfficeSourceKind: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel: string;
@@ -162,6 +172,7 @@ export type StudioOfficePreference = {
 
 export type StudioOfficePreferencePublic = {
   title: string;
+  activeProject: string | null;
   remoteOfficeEnabled: boolean;
   remoteOfficeSourceKind: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel: string;
@@ -179,6 +190,7 @@ export type StudioOfficePreferencePublic = {
 
 export type StudioOfficePreferencePatch = {
   title?: string | null;
+  activeProject?: string | null;
   remoteOfficeEnabled?: boolean;
   remoteOfficeSourceKind?: "presence_endpoint" | "hermes_gateway";
   remoteOfficeLabel?: string | null;
@@ -257,6 +269,7 @@ export type StudioSettings = {
   office: Record<string, StudioOfficePreference>;
   standup?: Record<string, StudioStandupPreference>;
   taskBoard?: Record<string, StudioTaskBoardPreference>;
+  organizations?: Record<string, OfficeOrganization>;
 };
 
 export type StudioSettingsPublic = Omit<StudioSettings, "gateway" | "office" | "standup"> & {
@@ -278,6 +291,12 @@ export type StudioSettingsPatch = {
   office?: Record<string, StudioOfficePreferencePatch | null>;
   standup?: Record<string, StudioStandupPreferencePatch | null>;
   taskBoard?: Record<string, StudioTaskBoardPreferencePatch | null>;
+  organizations?: Record<string, { expectedRevision: number; next: OfficeOrganization }>;
+  deskAllocations?: Record<string, {
+    organizationRevision: number;
+    assignments: Record<string, string>;
+    releases?: Record<string, string>;
+  }>;
 };
 
 const SETTINGS_VERSION = 1 as const;
@@ -316,7 +335,7 @@ const normalizeGatewayUrl = (value: unknown) => {
   }
 };
 
-const normalizeGatewayKey = (value: unknown) => {
+export const normalizeGatewayKey = (value: unknown) => {
   const key = normalizeGatewayUrl(value);
   return key ? key : null;
 };
@@ -408,8 +427,12 @@ export const defaultStudioAnalyticsPreference = (): StudioAnalyticsPreference =>
 export const defaultStudioVoiceRepliesPreference =
   (): StudioVoiceRepliesPreference => ({
     enabled: false,
-    provider: "elevenlabs",
+    boothSpeechEnabled: false,
+    boothEffectsEnabled: false,
+    provider: DEFAULT_VOICE_PROVIDER,
     voiceId: null,
+    localVoiceId: null,
+    minimaxVoiceId: null,
     speed: 1,
   });
 
@@ -464,11 +487,6 @@ export const defaultStudioFloorRuntimeState = (
   };
 };
 
-const normalizeVoiceReplySpeed = (value: unknown, fallback: number = 1): number => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(1.2, Math.max(0.7, value));
-};
-
 const normalizeOptionalIsoString = (
   value: unknown,
   fallback: string | null = null
@@ -497,6 +515,7 @@ const normalizeTaskBoardCard = (
   return {
     id: coerceString(record.id) || fallback?.id || "",
     title: coerceString(record.title) || fallback?.title || "Untitled task",
+    project: record.project === undefined ? fallback?.project ?? null : normalizeGitHubProject(record.project),
     description: coerceString(record.description) || fallback?.description || "",
     status: normalizeTaskBoardStatus(record.status) ?? fallback?.status ?? "inbox",
     source: isTaskBoardSource(record.source)
@@ -557,7 +576,7 @@ const normalizeTaskBoardPreference = (
   };
 };
 
-const DEFAULT_OFFICE_TITLE = "Luke Headquarters";
+export const DEFAULT_OFFICE_TITLE = "Office Headquarters";
 const DEFAULT_REMOTE_OFFICE_LABEL = "Remote Office";
 const DEFAULT_REMOTE_OFFICE_SOURCE_KIND = "presence_endpoint" as const;
 
@@ -623,6 +642,7 @@ const normalizeCompanyRoleTitles = (value: unknown, fallback: string[] = []) => 
 
 export const defaultStudioOfficePreference = (): StudioOfficePreference => ({
   title: DEFAULT_OFFICE_TITLE,
+  activeProject: null,
   remoteOfficeEnabled: false,
   remoteOfficeSourceKind: DEFAULT_REMOTE_OFFICE_SOURCE_KIND,
   remoteOfficeLabel: DEFAULT_REMOTE_OFFICE_LABEL,
@@ -641,6 +661,7 @@ export const defaultStudioOfficePreference = (): StudioOfficePreference => ({
 export const defaultStudioOfficePreferencePublic =
   (): StudioOfficePreferencePublic => ({
     title: DEFAULT_OFFICE_TITLE,
+    activeProject: null,
     remoteOfficeEnabled: false,
     remoteOfficeSourceKind: DEFAULT_REMOTE_OFFICE_SOURCE_KIND,
     remoteOfficeLabel: DEFAULT_REMOTE_OFFICE_LABEL,
@@ -660,6 +681,7 @@ export const sanitizeStudioOfficePreference = (
   value: StudioOfficePreference
 ): StudioOfficePreferencePublic => ({
   title: value.title,
+  activeProject: value.activeProject,
   remoteOfficeEnabled: value.remoteOfficeEnabled,
   remoteOfficeSourceKind: value.remoteOfficeSourceKind,
   remoteOfficeLabel: value.remoteOfficeLabel,
@@ -826,13 +848,7 @@ const normalizeGatewayProfiles = (
 ): Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> | undefined => {
   if (!isRecord(value)) return undefined;
   const profiles: Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> = {};
-  for (const adapterType of [
-    "hermes",
-    "demo",
-    "local",
-    "hermes3d",
-    "custom",
-  ] as const) {
+  for (const adapterType of STUDIO_GATEWAY_ADAPTER_TYPES) {
     const normalized = normalizeGatewayProfile(value[adapterType]);
     if (normalized) {
       profiles[adapterType] = normalized;
@@ -892,13 +908,7 @@ const mergeGatewayProfiles = (
   const next: Partial<Record<StudioGatewayAdapterType, StudioGatewayProfile>> = {
     ...(current ?? {}),
   };
-  for (const adapterType of [
-    "hermes",
-    "demo",
-    "local",
-    "hermes3d",
-    "custom",
-  ] as const) {
+  for (const adapterType of STUDIO_GATEWAY_ADAPTER_TYPES) {
     const profilePatch = patch[adapterType];
     if (profilePatch === undefined) continue;
     if (profilePatch === null) {
@@ -1143,24 +1153,25 @@ const normalizeAnalytics = (value: unknown): Record<string, StudioAnalyticsPrefe
   return analytics;
 };
 
-const normalizeVoiceRepliesProvider = (
-  value: unknown,
-  fallback: StudioVoiceRepliesProvider = "elevenlabs"
-): StudioVoiceRepliesProvider => {
-  const provider = coerceString(value);
-  return provider === "elevenlabs" ? provider : fallback;
-};
-
 const normalizeVoiceRepliesPreference = (
   value: unknown,
-  fallback: StudioVoiceRepliesPreference = defaultStudioVoiceRepliesPreference()
+  fallback: StudioVoiceRepliesPreference = defaultStudioVoiceRepliesPreference(),
+  migrateLegacy = false,
 ): StudioVoiceRepliesPreference => {
   if (!isRecord(value)) return fallback;
+  // Earlier versions stored ElevenLabs as the only provider. Respect existing
+  // opt-ins and saved voices even when an older entry omitted that field.
+  const legacyProvider = migrateLegacy && value.provider === undefined &&
+    (value.enabled === true || coerceString(value.voiceId)) ? "elevenlabs" : fallback.provider;
   return {
     enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    provider: normalizeVoiceRepliesProvider(value.provider, fallback.provider),
+    boothSpeechEnabled: typeof value.boothSpeechEnabled === "boolean" ? value.boothSpeechEnabled : fallback.boothSpeechEnabled,
+    boothEffectsEnabled: typeof value.boothEffectsEnabled === "boolean" ? value.boothEffectsEnabled : fallback.boothEffectsEnabled,
+    provider: isVoiceReplyProvider(value.provider) ? value.provider : legacyProvider,
     voiceId: normalizeSelectedAgentId(value.voiceId, fallback.voiceId),
-    speed: normalizeVoiceReplySpeed(value.speed, fallback.speed),
+    localVoiceId: normalizeSelectedAgentId(value.localVoiceId, fallback.localVoiceId),
+    minimaxVoiceId: normalizeSelectedAgentId(value.minimaxVoiceId, fallback.minimaxVoiceId),
+    speed: normalizeVoiceSpeed(value.speed, fallback.speed),
   };
 };
 
@@ -1172,7 +1183,7 @@ const normalizeVoiceReplies = (
   for (const [gatewayKeyRaw, voiceRepliesRaw] of Object.entries(value)) {
     const gatewayKey = normalizeGatewayKey(gatewayKeyRaw);
     if (!gatewayKey) continue;
-    voiceReplies[gatewayKey] = normalizeVoiceRepliesPreference(voiceRepliesRaw);
+    voiceReplies[gatewayKey] = normalizeVoiceRepliesPreference(voiceRepliesRaw, undefined, true);
   }
   return voiceReplies;
 };
@@ -1184,6 +1195,7 @@ const normalizeOfficePreference = (
   if (!isRecord(value)) return fallback;
   return {
     title: normalizeOfficeTitle(value.title, fallback.title),
+    activeProject: value.activeProject === undefined ? fallback.activeProject : normalizeGitHubProject(value.activeProject),
     remoteOfficeEnabled:
       typeof value.remoteOfficeEnabled === "boolean"
         ? value.remoteOfficeEnabled
@@ -1290,14 +1302,24 @@ export const defaultStudioSettings = (): StudioSettings => ({
   office: {},
   standup: {},
   taskBoard: {},
+  organizations: {},
 });
+
+const gatewayUrlForBrowser = (value: string): string => {
+  try {
+    const url = new URL(value);
+    return url.username || url.password || url.search || url.hash ? "" : value;
+  } catch {
+    return "";
+  }
+};
 
 export const sanitizeStudioGatewaySettings = (
   value: StudioGatewaySettings | null,
 ): StudioGatewaySettingsPublic | null => {
   if (!value) return null;
   return {
-    url: value.url,
+    url: gatewayUrlForBrowser(value.url),
     tokenConfigured: value.token.length > 0,
     adapterType: value.adapterType,
     profiles: value.profiles
@@ -1305,7 +1327,7 @@ export const sanitizeStudioGatewaySettings = (
           Object.entries(value.profiles).map(([adapterType, profile]) => [
             adapterType,
             {
-              url: profile.url,
+              url: gatewayUrlForBrowser(profile.url),
               tokenConfigured: profile.token.length > 0,
             },
           ]),
@@ -1313,7 +1335,7 @@ export const sanitizeStudioGatewaySettings = (
       : undefined,
     lastKnownGood: value.lastKnownGood
       ? {
-          url: value.lastKnownGood.url,
+          url: gatewayUrlForBrowser(value.lastKnownGood.url),
           tokenConfigured: value.lastKnownGood.token.length > 0,
           adapterType: value.lastKnownGood.adapterType,
         }
@@ -1381,6 +1403,14 @@ export const normalizeStudioSettings = (raw: unknown): StudioSettings => {
   const office = normalizeOffice(raw.office);
   const standup = normalizeStandup(raw.standup);
   const taskBoard = normalizeTaskBoard(raw.taskBoard);
+  const organizations: Record<string, OfficeOrganization> = Object.create(null);
+  if (isRecord(raw.organizations)) {
+    for (const [rawKey, rawOrganization] of Object.entries(raw.organizations)) {
+      const key = normalizeGatewayKey(rawKey);
+      const organization = parseOfficeOrganization(rawOrganization);
+      if (key && organization) organizations[key] = organization;
+    }
+  }
   return {
     version: SETTINGS_VERSION,
     gateway,
@@ -1394,6 +1424,7 @@ export const normalizeStudioSettings = (raw: unknown): StudioSettings => {
     office,
     standup,
     taskBoard,
+    organizations,
   };
 };
 
@@ -1416,6 +1447,7 @@ export const mergeStudioSettings = (
   const nextOffice = { ...current.office };
   const nextStandup = { ...(current.standup ?? {}) };
   const nextTaskBoard = { ...(current.taskBoard ?? {}) };
+  const nextOrganizations: Record<string, OfficeOrganization> = Object.assign(Object.create(null), current.organizations);
   if (patch.officeFloors) {
     for (const floor of OFFICE_FLOORS) {
       const floorPatch = patch.officeFloors[floor.id];
@@ -1493,9 +1525,49 @@ export const mergeStudioSettings = (
           delete existing[deskUid];
           continue;
         }
+        for (const [otherDeskUid, occupant] of Object.entries(existing)) {
+          if (otherDeskUid !== deskUid && occupant === agentId) delete existing[otherDeskUid];
+        }
         existing[deskUid] = agentId;
       }
       nextDeskAssignments[gatewayKey] = existing;
+    }
+  }
+  if (isRecord(patch.organizations)) {
+    for (const [rawKey, rawUpdate] of Object.entries(patch.organizations)) {
+      const key = normalizeGatewayKey(rawKey);
+      if (!key || !isRecord(rawUpdate)) continue;
+      const revision = nextOrganizations[key]?.revision ?? 0;
+      const organization = parseOfficeOrganization(rawUpdate.next);
+      if (organization && rawUpdate.expectedRevision === revision && organization.revision === revision) {
+        nextOrganizations[key] = { ...organization, revision: revision + 1 };
+      }
+    }
+  }
+  if (isRecord(patch.deskAllocations)) {
+    for (const [rawKey, rawUpdate] of Object.entries(patch.deskAllocations)) {
+      const key = normalizeGatewayKey(rawKey);
+      if (!key || !isRecord(rawUpdate) || !isRecord(rawUpdate.assignments) ||
+        rawUpdate.organizationRevision !== (nextOrganizations[key]?.revision ?? 0)) continue;
+      const existing = { ...nextDeskAssignments[key] };
+      if (rawUpdate.releases !== undefined && !isRecord(rawUpdate.releases)) continue;
+      const releases = Object.entries(rawUpdate.releases ?? {});
+      if (releases.length > 500 || releases.some(([deskUid, agentId]) =>
+        !deskUid || typeof agentId !== "string" || !agentId || !Object.hasOwn(existing, deskUid) || existing[deskUid] !== agentId)) continue;
+      for (const [deskUid] of releases) delete existing[deskUid];
+      const assignedAgents = new Set(Object.values(existing));
+      const proposed = new Map<string, string>();
+      const rows = Object.entries(rawUpdate.assignments);
+      if (rows.length + releases.length === 0 || rows.length > 500) continue;
+      for (const [rawDeskUid, rawAgentId] of rows) {
+        const deskUid = coerceString(rawDeskUid);
+        const agentId = coerceString(rawAgentId);
+        if (!deskUid || deskUid.length > 128 || !agentId || agentId.length > 160 || proposed.has(deskUid) ||
+          Object.hasOwn(existing, deskUid) || assignedAgents.has(agentId)) break;
+        proposed.set(deskUid, agentId);
+        assignedAgents.add(agentId);
+      }
+      if (proposed.size === rows.length) nextDeskAssignments[key] = { ...existing, ...Object.fromEntries(proposed) };
     }
   }
   if (patch.analytics) {
@@ -1640,6 +1712,7 @@ export const mergeStudioSettings = (
     office: nextOffice,
     standup: nextStandup,
     taskBoard: nextTaskBoard,
+    organizations: nextOrganizations,
   };
 };
 
@@ -1680,6 +1753,15 @@ export const resolveAgentAvatarProfile = (
   const agentKey = coerceString(agentId);
   if (!agentKey) return null;
   return settings.avatars[gatewayKey]?.[agentKey] ?? null;
+};
+
+export const resolveOfficeOrganization = (
+  settings: StudioSettings | StudioSettingsPublic,
+  gatewayUrl: string,
+): OfficeOrganization => {
+  const key = normalizeGatewayKey(gatewayUrl);
+  return key && settings.organizations && Object.hasOwn(settings.organizations, key)
+    ? settings.organizations[key] : EMPTY_ORGANIZATION;
 };
 
 export const resolveDeskAssignments = (

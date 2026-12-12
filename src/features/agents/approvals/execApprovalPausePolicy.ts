@@ -17,6 +17,7 @@ export const shouldPauseRunForPendingExecApproval = (params: {
   approval: PendingExecApproval;
   pausedRunId: string | null;
 }): boolean => {
+  if (params.approval.managedByBackend) return false;
   const agent = params.agent;
   if (!agent) return false;
   if (agent.status !== "running") return false;

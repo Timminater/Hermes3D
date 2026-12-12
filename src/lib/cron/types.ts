@@ -1,3 +1,5 @@
+import { getLocale, t, tError, translate, type Locale } from "@/i18n";
+import { callNativeMutation } from "@/lib/gateway/nativeOperations";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 
 export type CronSchedule =
@@ -106,17 +108,19 @@ const formatEveryMs = (everyMs: number) => {
   return `${everyMs}ms`;
 };
 
-export const formatCronSchedule = (schedule: CronSchedule | null | undefined) => {
+export const formatCronSchedule = (schedule: CronSchedule | null | undefined, locale: Locale = getLocale()) => {
   if (!schedule) return "";
   if (schedule.kind === "every") {
-    return `Every ${formatEveryMs(schedule.everyMs)}`;
+    return translate(locale, "Every {interval}", { interval: formatEveryMs(schedule.everyMs) });
   }
   if (schedule.kind === "cron") {
-    return schedule.tz ? `Cron: ${schedule.expr} (${schedule.tz})` : `Cron: ${schedule.expr}`;
+    return schedule.tz
+      ? translate(locale, "Cron: {expression} ({timezone})", { expression: schedule.expr, timezone: schedule.tz })
+      : translate(locale, "Cron: {expression}", { expression: schedule.expr });
   }
   const atDate = new Date(schedule.at);
-  if (Number.isNaN(atDate.getTime())) return `At: ${schedule.at}`;
-  return `At: ${atDate.toLocaleString()}`;
+  if (Number.isNaN(atDate.getTime())) return translate(locale, "At: {date}", { date: schedule.at });
+  return translate(locale, "At: {date}", { date: atDate.toLocaleString(locale === "nl" ? "nl-NL" : undefined) });
 };
 
 export const formatCronPayload = (payload: CronPayload | null | undefined) => {
@@ -135,6 +139,7 @@ export const formatCronJobDisplay = (job: CronJobSummary) => {
 };
 
 export type CronListParams = {
+  agentId?: string;
   includeDisabled?: boolean;
 };
 
@@ -188,27 +193,28 @@ export const listCronJobs = async (
   params: CronListParams = {}
 ): Promise<CronJobsResult> => {
   const includeDisabled = params.includeDisabled ?? true;
+  const native = client.getLastHello?.()?.adapterType === "hermes-agent";
   return client.call<CronJobsResult>("cron.list", {
-    includeDisabled,
+    includeDisabled, ...(native && params.agentId ? { agentId: resolveAgentId(params.agentId) } : {}),
   });
 };
 
-export const runCronJobNow = async (client: GatewayClient, jobId: string): Promise<CronRunResult> => {
+export const runCronJobNow = async (client: GatewayClient, jobId: string, agentId?: string): Promise<CronRunResult> => {
   const id = resolveJobId(jobId);
-  return client.call<CronRunResult>("cron.run", {
-    id,
-    mode: "force",
-  });
+  const params = { id, mode: "force" };
+  return client.getLastHello?.()?.adapterType === "hermes-agent"
+    ? callNativeMutation<CronRunResult>(client, "cron.run", { ...params, ...(agentId ? { agentId } : {}) })
+    : client.call<CronRunResult>("cron.run", params);
 };
 
 export const removeCronJob = async (
   client: GatewayClient,
-  jobId: string
+  jobId: string,
+  agentId?: string,
 ): Promise<CronRemoveResult> => {
   const id = resolveJobId(jobId);
-  return client.call<CronRemoveResult>("cron.remove", {
-    id,
-  });
+  const native = client.getLastHello?.()?.adapterType === "hermes-agent";
+  return client.call<CronRemoveResult>("cron.remove", { id, ...(native && agentId ? { agentId } : {}) });
 };
 
 export const createCronJob = async (
@@ -217,11 +223,10 @@ export const createCronJob = async (
 ): Promise<CronJobSummary> => {
   const name = resolveCronJobName(input.name);
   const agentId = resolveAgentId(input.agentId);
-  return client.call<CronJobSummary>("cron.add", {
-    ...input,
-    name,
-    agentId,
-  });
+  const params = { ...input, name, agentId };
+  return client.getLastHello?.()?.adapterType === "hermes-agent"
+    ? callNativeMutation<CronJobSummary>(client, "cron.add", params)
+    : client.call<CronJobSummary>("cron.add", params);
 };
 
 const toCronJobRestoreInput = (job: CronJobSummary, agentId: string): CronJobRestoreInput => ({
@@ -259,7 +264,11 @@ export const restoreCronJobs = async (
       await createCronJob(client, job);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      throw new Error(`Failed to restore cron job "${job.name}" (${job.agentId}): ${message}`);
+      throw new Error(t("Failed to restore cron job \"{name}\" ({id}): {message}", {
+        name: job.name,
+        id: job.agentId,
+        message: tError(message),
+      }));
     }
   }
 };
@@ -282,7 +291,7 @@ export const removeCronJobsForAgentWithBackup = async (
     }
     if (!removeResult.ok) {
       await restoreRemovedJobsBestEffort(client, removedJobs);
-      throw new Error(`Failed to delete cron job "${job.name}" (${job.id}).`);
+      throw new Error(t("Failed to delete cron job \"{name}\" ({id}).", { name: job.name, id: job.id }));
     }
     if (removeResult.removed) {
       removedJobs.push(toCronJobRestoreInput(job, id));

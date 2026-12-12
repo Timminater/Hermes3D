@@ -1,3 +1,4 @@
+import { t, tError } from "@/i18n";
 import type { GatewayStatus } from "@/lib/gateway/GatewayClient";
 import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
 import { X } from "lucide-react";
@@ -59,14 +60,14 @@ export const ConnectionPanel = ({
   };
   const selectedAdapterHint =
     selectedAdapterType === "hermes"
-      ? "Hermes owns provider/account routing behind the gateway."
+      ? t("Hermes owns provider/account routing behind the gateway.")
       : selectedAdapterType === "demo"
-        ? "Demo can seed a local main agent or connect to the mock gateway."
+        ? t("Demo can seed a local main agent or connect to the mock gateway.")
         : selectedAdapterType === "hermes3d"
-          ? "Hermes3D runtime keeps Hermes3D transcript semantics over direct HTTP."
+          ? t("Hermes3D runtime keeps Hermes3D transcript semantics over direct HTTP.")
           : selectedAdapterType === "local"
-            ? "Local runtime expects a direct orchestrator boundary."
-            : "Custom is a generic runtime endpoint, not a provider-native adapter.";
+            ? t("Local runtime expects a direct orchestrator boundary.")
+            : t("Custom is a generic runtime endpoint, not a provider-native adapter.");
 
   return (
     <div className="fade-up-delay flex flex-col gap-3">
@@ -84,7 +85,7 @@ export const ConnectionPanel = ({
             onClick={isConnected ? onDisconnect : onConnect}
             disabled={isConnecting || !gatewayUrl.trim()}
           >
-            {isConnected ? "Disconnect" : "Connect"}
+            {isConnected ? t("Disconnect") : t("Connect")}
           </button>
         </div>
         {onClose ? (
@@ -93,16 +94,16 @@ export const ConnectionPanel = ({
             type="button"
             onClick={onClose}
             data-testid="gateway-connection-close"
-            aria-label="Close gateway connection panel"
+            aria-label={t("Close gateway connection panel")}
           >
             <X className="h-3.5 w-3.5" />
-            Close
+            {t("Close")}
           </button>
         ) : null}
       </div>
       <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
         <label className="flex flex-col gap-1 font-mono text-[10px] font-semibold tracking-[0.06em] text-muted-foreground">
-          Upstream URL
+          {t("Upstream URL")}
           <input
             className="ui-input h-10 rounded-md px-4 font-sans text-sm text-foreground outline-none"
             type="text"
@@ -113,21 +114,21 @@ export const ConnectionPanel = ({
           />
         </label>
         <label className="flex flex-col gap-1 font-mono text-[10px] font-semibold tracking-[0.06em] text-muted-foreground">
-          {tokenOptional ? "Upstream token (optional)" : "Upstream token"}
+          {tokenOptional ? t("Upstream token (optional)") : t("Upstream token")}
           <input
             className="ui-input h-10 rounded-md px-4 font-sans text-sm text-foreground outline-none"
             type="password"
             value={token}
             onChange={(event) => onTokenChange(event.target.value)}
-            placeholder={tokenOptional ? "optional token" : "gateway token"}
+            placeholder={tokenOptional ? t("optional token") : t("gateway token")}
             spellCheck={false}
           />
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <span className="font-mono">Selected backend: {selectedAdapterType}</span>
-        <span className="font-mono">Active backend: {activeAdapterType}</span>
-        <span>Each backend keeps its own saved URL and token.</span>
+        <span className="font-mono">{t("Selected backend: ")}{selectedAdapterType}</span>
+        <span className="font-mono">{t("Active backend: ")}{activeAdapterType}</span>
+        <span>{t("Each backend keeps its own saved URL and token.")}</span>
       </div>
       <div className="text-[11px] leading-snug text-muted-foreground">
         {selectedAdapterHint}
@@ -138,40 +139,40 @@ export const ConnectionPanel = ({
           type="button"
           onClick={applyDemoPreset}
         >
-          Demo backend
+          {t("Demo backend")}
         </button>
         <button
           className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
           type="button"
           onClick={applyHermesPreset}
         >
-          Hermes backend
+          {t("Hermes backend")}
         </button>
         <button
           className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
           type="button"
           onClick={applyLocalPreset}
         >
-          Local runtime
+          {t("Local runtime")}
         </button>
         <button
           className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
           type="button"
           onClick={applyHermes3dPreset}
         >
-          Hermes3D runtime
+          {t("Hermes3D runtime")}
         </button>
         <button
           className="ui-btn-secondary px-3 py-1.5 text-[11px] font-semibold tracking-[0.05em]"
           type="button"
           onClick={applyCustomPreset}
         >
-          Custom backend
+          {t("Custom backend")}
         </button>
       </div>
       {error ? (
         <p className="ui-alert-danger rounded-md px-4 py-2 text-sm">
-          {error}
+          {tError(error)}
         </p>
       ) : null}
     </div>

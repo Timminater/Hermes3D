@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DELETE, GET, PUT } from "@/app/api/task-store/route";
+import { DELETE, GET, PATCH, PUT } from "@/app/api/task-store/route";
 
 const makeTempDir = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
 
@@ -70,6 +70,22 @@ describe("task store route", () => {
     expect(deleteResponse.status).toBe(200);
     expect(deleteBody.task?.isArchived).toBe(true);
     expect(deleteBody.task?.history?.some((entry) => entry.type === "archived")).toBe(true);
+  });
+
+  it("reads exact title and description whitespace from disk after an independent field patch", async () => {
+    tempDir = makeTempDir("task-store-draft");
+    process.env.HERMES_STATE_DIR = tempDir;
+    const title = "  Draft title with spaces  ";
+    const description = "  first line\n\nsecond line  ";
+    const response = await PUT(makeRequest("PUT", { task: { id: "task-1", title } }));
+    expect(response.status).toBe(200);
+    const update = await PATCH(makeRequest("PATCH", { task: { id: "task-1", description } }));
+    expect(update.status).toBe(200);
+    expect((await (await GET()).json()).tasks).toEqual([
+      expect.objectContaining({ title, description }),
+    ]);
+    const missing = await PATCH(makeRequest("PATCH", { task: { id: "missing", description } }));
+    expect(missing.status).toBe(404);
   });
 
   it("PUT returns 400 for missing task payload", async () => {

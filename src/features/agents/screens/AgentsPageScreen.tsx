@@ -1,8 +1,10 @@
 "use client";
 
+import { plural, t, tError } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AgentChatPanel } from "@/features/agents/components/AgentChatPanel";
+import { useMobileChatMode, useMobileChatViewport } from "@/hooks/useMobileChatViewport";
 import { AgentAvatarCreatorModal } from "@/features/agents/components/AgentAvatarCreatorModal";
 import { AgentCreateModal } from "@/features/agents/components/AgentCreateModal";
 import {
@@ -144,7 +146,7 @@ const resolveNextNewAgentName = (agents: AgentState[]) => {
     if (existingIds.has(slugifyAgentName(candidate))) continue;
     return candidate;
   }
-  throw new Error("Unable to allocate a unique agent name.");
+  throw new Error(t("Unable to allocate a unique agent name."));
 };
 
 const AgentsPageScreen = () => {
@@ -180,26 +182,21 @@ const AgentsPageScreen = () => {
     setSelectedAdapterType,
     supportsCapability,
   } = useRuntimeConnection(settingsCoordinator);
+  const hrManagesPersonnel = status === "connected" && activeAdapterType === "hermes" &&
+    client.getLastHello()?.features?.methods?.includes("hr.action");
   const runtimeSupportsConfig = supportsCapability("config");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsCron = supportsCapability("cron");
-  const {
-    loaded: voiceRepliesLoaded,
-    preference: voiceRepliesPreference,
-    enabled: voiceRepliesEnabled,
-    speed: voiceRepliesSpeed,
-  } = useStudioVoiceRepliesPreference({
-    gatewayUrl,
-    settingsCoordinator,
-  });
+  const voice = useStudioVoiceRepliesPreference({ gatewayUrl, settingsCoordinator });
   const {
     enqueue: enqueueVoiceReply,
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
-    enabled: voiceRepliesEnabled,
-    provider: voiceRepliesPreference.provider,
-    voiceId: voiceRepliesPreference.voiceId,
-    speed: voiceRepliesSpeed,
+    enabled: voice.loaded && voice.preference.enabled,
+    isSpeechAllowed: voice.isSpeechAllowed,
+    provider: voice.preference.provider,
+    voiceId: voice.voiceId,
+    speed: voice.preference.speed,
   });
 
   const { state, dispatch, hydrateAgents, setError, setLoading } = useAgentStore();
@@ -219,6 +216,9 @@ const AgentsPageScreen = () => {
   const [createAgentModalOpen, setCreateAgentModalOpen] = useState(false);
   const [createAgentModalError, setCreateAgentModalError] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("chat");
+  const mobileChat = useMobileChatMode();
+  const mobileChatIsVisible = mobileChat && mobilePane === "chat" && !settingsRouteActive;
+  const chatViewportRef = useMobileChatViewport(mobileChatIsVisible);
   const [inspectSidebar, setInspectSidebar] = useState<InspectSidebarState>(null);
   const [avatarCreatorAgentId, setAvatarCreatorAgentId] = useState<string | null>(null);
   const [systemInitialSkillKey, setSystemInitialSkillKey] = useState<string | null>(null);
@@ -246,7 +246,7 @@ const AgentsPageScreen = () => {
       run: () => Promise<void>;
       requiresIdleAgents?: boolean;
     }) => Promise<void>
-  >((input) => Promise.reject(new Error(`Config mutation queue not ready for "${input.kind}".`)));
+  >((input) => Promise.reject(new Error(t("Config mutation queue not ready for \"{kind}\".", { kind: input.kind }))));
   const approvalPausedRunIdByAgentRef = useRef<Map<string, string>>(new Map());
 
   const agents = state.agents;
@@ -276,7 +276,7 @@ const AgentsPageScreen = () => {
     if (focusedAgent.status !== "running") return null;
     const lastMessage = focusedAgent.lastUserMessage?.trim() ?? "";
     if (!lastMessage || !isHeartbeatPrompt(lastMessage)) return null;
-    return "This task is running as an automatic heartbeat check. Stopping heartbeat runs from Studio isn't available yet (coming soon).";
+    return t("This task is running as an automatic heartbeat check. Stopping heartbeat runs from Studio isn't available yet (coming soon).");
   }, [focusedAgent]);
   const inspectSidebarAgentId = inspectSidebar?.agentId ?? null;
   const inspectSidebarTab = inspectSidebar?.tab ?? null;
@@ -348,9 +348,9 @@ const AgentsPageScreen = () => {
   const settingsSkillScopeWarning = useMemo(() => {
     if (!inspectSidebarAgent) return null;
     if (inspectSidebarAgent.agentId === settingsDefaultAgentId) {
-      return "Setup actions are shared across agents. Installs run in this shared workspace.";
+      return t("Setup actions are shared across agents. Installs run in this shared workspace.");
     }
-    return `Setup actions are shared across agents. Installs currently run in ${settingsDefaultAgentId} (shared workspace), not ${inspectSidebarAgent.agentId}.`;
+    return t("Setup actions are shared across agents. Installs currently run in {settingsDefaultAgentId} (shared workspace), not {agent}.", { settingsDefaultAgentId, agent: inspectSidebarAgent.agentId });
   }, [inspectSidebarAgent, settingsDefaultAgentId]);
   const focusedPendingExecApprovals = useMemo(() => {
     if (!focusedAgentId) return unscopedPendingExecApprovals;
@@ -383,7 +383,7 @@ const AgentsPageScreen = () => {
   );
   const hasRunningAgents = runningAgentCount > 0;
   const isLocalGateway = useMemo(() => isLocalGatewayUrl(gatewayUrl), [gatewayUrl]);
-  const settingsHeaderModel = (inspectSidebarAgent?.model ?? "").trim() || "Default";
+  const settingsHeaderModel = (inspectSidebarAgent?.model ?? "").trim() || t("Default");
   const settingsHeaderThinkingRaw = (inspectSidebarAgent?.thinkingLevel ?? "").trim() || "low";
   const settingsHeaderThinking =
     settingsHeaderThinkingRaw.charAt(0).toUpperCase() + settingsHeaderThinkingRaw.slice(1);
@@ -500,7 +500,9 @@ const AgentsPageScreen = () => {
   const { refreshGatewayConfigSnapshot } = useGatewayConfigSyncController({
     client,
     status,
-    enabled: runtimeSupportsConfig && runtimeSupportsModels,
+    enabled: runtimeSupportsModels,
+    loadConfig: runtimeSupportsConfig && activeAdapterType !== "hermes-agent",
+    modelAgentId: activeAdapterType === "hermes-agent" ? (inspectSidebarAgentId ?? focusedAgentId) : null,
     settingsRouteActive,
     inspectSidebarAgentId,
     gatewayConfigSnapshot,
@@ -770,6 +772,9 @@ const AgentsPageScreen = () => {
     queueLivePatch,
     clearPendingLivePatch,
   } = useChatInteractionController({
+    draftScope: gatewayUrl,
+    draftDebounceMs: mobileChat ? 0 : undefined,
+    skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     client: provider,
     status,
     agents,
@@ -794,12 +799,7 @@ const AgentsPageScreen = () => {
     },
   });
   useFinalizedAssistantReplyListener(state.agents, ({ text }) => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) return;
-    enqueueVoiceReply({
-      text,
-      provider: voiceRepliesPreference.provider,
-      voiceId: voiceRepliesPreference.voiceId,
-    });
+    enqueueVoiceReply(text);
   });
   const handleChatSend = useCallback(
     async (agentId: string, sessionKey: string, message: string, attachments?: import("@/lib/runtime/types").RuntimeAttachment[]) => {
@@ -845,7 +845,7 @@ const AgentsPageScreen = () => {
     setPersonalityHasUnsavedChanges,
     push: router.push,
     replace: router.replace,
-    confirmDiscard: () => window.confirm("Discard changes?"),
+    confirmDiscard: () => window.confirm(t("Discard changes?")),
   });
   const handleOpenSystemSkillSetup = useCallback(
     (skillKey?: string) => {
@@ -1007,7 +1007,7 @@ const AgentsPageScreen = () => {
       setCreateAgentBlock(null);
       setCreateAgentModalOpen(false);
       void loadAgents();
-      setError("Agent creation timed out.");
+      setError(t("Agent creation timed out."));
     };
     if (timeoutNow) {
       handleTimeout();
@@ -1047,9 +1047,12 @@ const AgentsPageScreen = () => {
         sessionKey,
         field,
         value,
+        requireModelConfirmation: activeAdapterType === "hermes-agent",
+        isCurrentSession: () => stateRef.current.agents.some((agent) =>
+          agent.agentId === agentId && agent.sessionKey === sessionKey),
       });
     },
-    [client, dispatch]
+    [activeAdapterType, client, dispatch]
   );
 
   const handleModelChange = useCallback(
@@ -1242,20 +1245,26 @@ const AgentsPageScreen = () => {
 
   const connectionPanelVisible = showConnectionPanel;
   const hasAnyAgents = agents.length > 0;
+  const queued = plural(queuedConfigMutationCount, "Queued {count} config change", "Queued {count} config changes");
   const configMutationStatusLine = activeConfigMutation
-    ? `Applying config change: ${activeConfigMutation.label}`
+    ? t("Applying config change: {label}", { label: activeConfigMutation.label })
     : queuedConfigMutationCount > 0
       ? queuedBlockedByRunningAgents
-        ? `Queued ${queuedConfigMutationCount} config change${queuedConfigMutationCount === 1 ? "" : "s"}; waiting for ${runningAgentCount} running agent${runningAgentCount === 1 ? "" : "s"} to finish`
+        ? plural(
+            runningAgentCount,
+            "{queued}; waiting for {count} running agent to finish",
+            "{queued}; waiting for {count} running agents to finish",
+            { queued }
+          )
         : status !== "connected"
-          ? `Queued ${queuedConfigMutationCount} config change${queuedConfigMutationCount === 1 ? "" : "s"}; waiting for gateway connection`
-          : `Queued ${queuedConfigMutationCount} config change${queuedConfigMutationCount === 1 ? "" : "s"}`
+          ? t("{queued}; waiting for gateway connection", { queued })
+          : queued
       : null;
   const createBlockStatusLine = createAgentBlock
     ? createAgentBlock.phase === "queued"
-      ? "Waiting for active runs to finish"
+      ? t("Waiting for active runs to finish")
       : createAgentBlock.phase === "creating"
-      ? "Submitting config change"
+      ? t("Submitting config change")
       : null
     : null;
   const restartingMutationStatusLine = resolveConfigMutationStatusLine({
@@ -1274,13 +1283,13 @@ const AgentsPageScreen = () => {
     : null;
   const restartingMutationAriaLabel = restartingMutationBlock
     ? restartingMutationBlock.kind === "delete-agent"
-      ? "Deleting agent and restarting gateway"
-      : "Renaming agent and restarting gateway"
+      ? t("Deleting agent and restarting gateway")
+      : t("Renaming agent and restarting gateway")
     : null;
   const restartingMutationHeading = restartingMutationBlock
     ? restartingMutationBlock.kind === "delete-agent"
-      ? "Agent delete in progress"
-      : "Agent rename in progress"
+      ? t("Agent delete in progress")
+      : t("Agent rename in progress")
     : null;
 
   useEffect(() => {
@@ -1312,7 +1321,7 @@ const AgentsPageScreen = () => {
               Hermes3D
             </div>
             <div className="mt-3 text-sm text-muted-foreground">
-              {status === "connecting" ? "Connecting to gateway…" : "Booting Studio…"}
+              {status === "connecting" ? t("Connecting to gateway…") : t("Booting Studio…")}
             </div>
           </div>
         </div>
@@ -1341,7 +1350,7 @@ const AgentsPageScreen = () => {
                   className="ui-btn-secondary px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.06em]"
                   onClick={handleBackToChat}
                 >
-                  Back to chat
+                  {t("Back to chat")}
                 </button>
               </div>
             ) : null}
@@ -1396,7 +1405,7 @@ const AgentsPageScreen = () => {
             <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
               Hermes3D
             </div>
-            <div className="mt-3 text-sm text-muted-foreground">Loading agents…</div>
+            <div className="mt-3 text-sm text-muted-foreground">{t("Loading agents…")}</div>
           </div>
         </div>
       </div>
@@ -1404,19 +1413,21 @@ const AgentsPageScreen = () => {
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-background">
+    <div
+      ref={chatViewportRef}
+      className={`${mobileChatIsVisible ? "mobile-chat-viewport" : "relative h-full"} w-full overflow-hidden bg-background`}
+    >
       {state.loading ? (
         <div className="pointer-events-none fixed bottom-4 left-0 right-0 z-50 flex justify-center px-3">
           <div className="glass-panel ui-card px-6 py-3 font-mono text-[11px] tracking-[0.08em] text-muted-foreground">
-            Loading agents…
+            {t("Loading agents…")}
           </div>
         </div>
       ) : null}
       <div className="relative z-10 flex h-full flex-col">
-        <HeaderBar
-          status={status}
-          onConnectionSettings={() => setShowConnectionPanel(true)}
-        />
+        <div className="mobile-chat-secondary">
+          <HeaderBar status={status} onConnectionSettings={() => setShowConnectionPanel(true)} />
+        </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3 md:px-5 md:pb-5 md:pt-3">
           {connectionPanelVisible ? (
             <div className="pointer-events-none fixed inset-x-0 top-12 z-[140] flex justify-center px-3 sm:px-4 md:px-5">
@@ -1444,7 +1455,7 @@ const AgentsPageScreen = () => {
           {errorMessage ? (
             <div className="w-full">
               <div className="ui-alert-danger rounded-md px-4 py-2 text-sm">
-                {errorMessage}
+                {tError(errorMessage)}
               </div>
             </div>
           ) : null}
@@ -1468,7 +1479,7 @@ const AgentsPageScreen = () => {
                     className="ui-btn-secondary w-full px-3 py-1.5 font-mono text-[10px] font-semibold tracking-[0.06em]"
                     onClick={handleBackToChat}
                   >
-                    Back to chat
+                    {t("Back to chat")}
                   </button>
                 </div>
                 <nav className="py-3">
@@ -1494,7 +1505,7 @@ const AgentsPageScreen = () => {
                             aria-hidden="true"
                           />
                         ) : null}
-                        {entry.label}
+                        {t(entry.label)}
                       </button>
                     );
                   })}
@@ -1504,16 +1515,16 @@ const AgentsPageScreen = () => {
                 <div className="flex items-start justify-between border-b border-border/60 px-6 py-4">
                   <div>
                     <div className="text-lg font-semibold text-foreground">
-                      {inspectSidebarAgent?.name ?? settingsRouteAgentId ?? "Agent settings"}
+                      {inspectSidebarAgent?.name ?? settingsRouteAgentId ?? t("Agent settings")}
                     </div>
                     <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                      Model: {settingsHeaderModel}{" "}
+                      {t("Model: ")}{settingsHeaderModel}{" "}
                       <span className="mx-2 text-border">|</span>
-                      Thinking: {settingsHeaderThinking}
+                      {t("Thinking: ")}{t(settingsHeaderThinking)}
                     </div>
                   </div>
                   <div className="rounded-md border border-border/70 bg-surface-1 px-3 py-1 font-mono text-[11px] text-muted-foreground">
-                    [{personalityHasUnsavedChanges ? "Unsaved" : "Saved ✓"}]
+                    [{personalityHasUnsavedChanges ? t("Unsaved") : t("Saved ✓")}]
                   </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-hidden">
@@ -1555,7 +1566,7 @@ const AgentsPageScreen = () => {
                             onDelete={() =>
                               settingsMutationController.handleDeleteAgent(inspectSidebarAgent.agentId)
                             }
-                            canDelete={inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
+                            canDelete={!hrManagesPersonnel && inspectSidebarAgent.agentId !== RESERVED_MAIN_AGENT_ID}
                             onToolCallingToggle={(enabled) =>
                               handleToolCallingToggle(inspectSidebarAgent.agentId, enabled)
                             }
@@ -1635,8 +1646,8 @@ const AgentsPageScreen = () => {
                     )
                   ) : (
                     <EmptyStatePanel
-                      title="Agent not found."
-                      description="Back to chat and select an available agent."
+                      title={t("Agent not found.")}
+                      description={t("Back to chat and select an available agent.")}
                       fillHeight
                       className="items-center p-6 text-center text-sm"
                     />
@@ -1646,7 +1657,7 @@ const AgentsPageScreen = () => {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
-              <div className="glass-panel ui-panel p-2 xl:hidden" data-testid="mobile-pane-toggle">
+              <div className="mobile-chat-secondary glass-panel ui-panel p-2 xl:hidden" data-testid="mobile-pane-toggle">
                 <div className="ui-segment grid-cols-2">
                   <button
                     type="button"
@@ -1654,7 +1665,7 @@ const AgentsPageScreen = () => {
                     data-active={mobilePane === "fleet" ? "true" : "false"}
                     onClick={() => setMobilePane("fleet")}
                   >
-                    Fleet
+                    {t("Fleet")}
                   </button>
                   <button
                     type="button"
@@ -1662,7 +1673,7 @@ const AgentsPageScreen = () => {
                     data-active={mobilePane === "chat" ? "true" : "false"}
                     onClick={() => setMobilePane("chat")}
                   >
-                    Chat
+                    {t("Chat")}
                   </button>
                 </div>
               </div>
@@ -1677,7 +1688,7 @@ const AgentsPageScreen = () => {
                   onCreateAgent={() => {
                     handleOpenCreateAgentModal();
                   }}
-                  createDisabled={status !== "connected" || createAgentBusy || state.loading}
+                  createDisabled={status !== "connected" || hrManagesPersonnel || createAgentBusy || state.loading}
                   createBusy={createAgentBusy}
                   onSelectAgent={handleFleetSelectAgent}
                 />
@@ -1690,10 +1701,15 @@ const AgentsPageScreen = () => {
                   <div className="flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1">
                       <AgentChatPanel
-                        agent={focusedAgent}
+                        key={gatewayUrl}
+                        agent={focusedAgent.draftScope === undefined || focusedAgent.draftScope === gatewayUrl
+                          ? focusedAgent : { ...focusedAgent, draft: "" }}
                         isSelected={false}
                         canSend={status === "connected"}
                         models={gatewayModels}
+                        canChangeModel={activeAdapterType !== "hermes-agent" ||
+                          client.getLastHello()?.features?.methods?.includes("sessions.patch") === true}
+                        canChangeThinking={activeAdapterType !== "hermes-agent" && client.getLastHello()?.adapterType !== "hermes"}
                         stopBusy={stopBusyAgentId === focusedAgent.agentId}
                         stopDisabledReason={focusedAgentStopDisabledReason}
                         onLoadMoreHistory={() => loadMoreAgentHistory(focusedAgent.agentId)}
@@ -1737,13 +1753,13 @@ const AgentsPageScreen = () => {
                   </div>
                 ) : (
                   <EmptyStatePanel
-                    title={hasAnyAgents ? "No agents match this filter." : "No agents available."}
+                    title={hasAnyAgents ? t("No agents match this filter.") : t("No agents available.")}
                     description={
                       hasAnyAgents
                         ? undefined
                         : status === "connected"
-                          ? "Use New Agent in the sidebar to add your first agent."
-                          : "Connect to your gateway to load agents into the studio."
+                          ? t("Use New Agent in the sidebar to add your first agent.")
+                          : t("Connect to your gateway to load agents into the studio.")
                     }
                     fillHeight
                     className="items-center p-6 text-center text-sm"
@@ -1790,17 +1806,17 @@ const AgentsPageScreen = () => {
           data-testid="agent-create-restart-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Creating agent"
+          aria-label={t("Creating agent")}
         >
           <div className="ui-panel w-full max-w-md p-6">
             <div className="font-mono text-[10px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Agent create in progress
+              {t("Agent create in progress")}
             </div>
             <div className="mt-2 text-base font-semibold text-foreground">
               {createAgentBlock.agentName}
             </div>
             <div className="mt-3 text-sm text-muted-foreground">
-              Studio is temporarily locked until creation finishes.
+              {t("Studio is temporarily locked until creation finishes.")}
             </div>
             {createBlockStatusLine ? (
               <div className="ui-card mt-4 px-3 py-2 font-mono text-[11px] tracking-[0.06em] text-foreground">
@@ -1826,7 +1842,7 @@ const AgentsPageScreen = () => {
               {restartingMutationBlock.agentName}
             </div>
             <div className="mt-3 text-sm text-muted-foreground">
-              Studio is temporarily locked until the gateway restarts.
+              {t("Studio is temporarily locked until the gateway restarts.")}
             </div>
             {restartingMutationStatusLine ? (
               <div className="ui-card mt-4 px-3 py-2 font-mono text-[11px] tracking-[0.06em] text-foreground">

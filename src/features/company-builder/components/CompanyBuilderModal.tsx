@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLocale, plural, t, tError } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GitBranch, Plus, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { AgentAvatarPreview3D } from "@/features/agents/components/AgentAvatarPreview3D";
@@ -58,6 +59,11 @@ const parseCommaList = (value: string) =>
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
 
+const formatRoleNumber = (number: number) => {
+  const locale = formatLocale();
+  return locale ? number.toLocaleString(locale) : number;
+};
+
 const joinCommaList = (values: string[]) => values.join(", ");
 
 const buildRoleAvatarProfile = (role: CompanyBuilderRole) =>
@@ -80,7 +86,7 @@ const renderRoleFacts = (label: string, values: string[]) => {
   return (
     <div className="space-y-1">
       <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-100/65">
-        {label}
+        {t(label)}
       </p>
       <div className="text-xs leading-5 text-white/75">{values.join(", ")}</div>
     </div>
@@ -190,12 +196,13 @@ export function CompanyBuilderModal({
           <div>
             <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-cyan-200/70">
               <Sparkles className="h-4 w-4" />
-              Company Builder
+              {t("Company Builder")}
             </div>
-            <h2 className="mt-1 text-lg font-semibold">Design an AI company from one prompt</h2>
+            <h2 className="mt-1 text-lg font-semibold">{t("Design an AI company from one prompt")}</h2>
             <p className="mt-1 text-sm text-white/55">
-              Uses your connected runtime
-              {plannerAgentName ? ` via ${plannerAgentName}.` : "."}
+              {plannerAgentName
+                ? t("Uses your connected runtime via {name}.", { name: plannerAgentName })
+                : t("Uses your connected runtime.")}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -212,7 +219,7 @@ export function CompanyBuilderModal({
               }}
               disabled={!canClear}
             >
-              Clear
+              {t("Clear")}
             </button>
             <button
               type="button"
@@ -227,7 +234,7 @@ export function CompanyBuilderModal({
               disabled={!canGenerate}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Generate
+              {t("Generate")}
             </button>
             <button
               type="button"
@@ -238,7 +245,7 @@ export function CompanyBuilderModal({
               disabled={!canPreviewChart}
             >
               <GitBranch className="h-3.5 w-3.5" />
-              Org Chart
+              {t("Org Chart")}
             </button>
             <button
               type="button"
@@ -254,14 +261,14 @@ export function CompanyBuilderModal({
               disabled={!canCreate}
             >
               <Wand2 className="h-3.5 w-3.5" />
-              Create Company
+              {t("Create Company")}
             </button>
             <button
               type="button"
               className="rounded-md border border-white/10 p-2 text-white/60 transition hover:bg-white/5 hover:text-white"
               onClick={onClose}
               disabled={busy}
-              aria-label="Close company builder"
+              aria-label={t("Close company builder")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -275,7 +282,7 @@ export function CompanyBuilderModal({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">
-                      Source prompt
+                      {t("Source prompt")}
                     </p>
                     <button
                       type="button"
@@ -287,13 +294,13 @@ export function CompanyBuilderModal({
                       disabled={busy}
                     >
                       <Wand2 className="h-3 w-3" />
-                      {input.businessDescription.trim() ? "Edit prompt" : "Describe company"}
+                      {input.businessDescription.trim() ? t("Edit prompt") : t("Describe company")}
                     </button>
                   </div>
                   <div className="text-sm leading-6 text-white/70">
                     {input.businessDescription.trim()
                       ? input.businessDescription
-                      : "Describe what the company should do and Hermes3D will immediately turn it into an improved brief."}
+                      : t("Describe what the company should do and Hermes3D will immediately turn it into an improved brief.")}
                   </div>
                 </div>
               </div>
@@ -302,16 +309,16 @@ export function CompanyBuilderModal({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">
-                      Improved Brief
+                      {t("Improved Brief")}
                     </p>
                     <p className="mt-1 text-[11px] text-white/45">
-                      This is the text used for company generation.
+                      {t("This is the text used for company generation.")}
                     </p>
                   </div>
                 </div>
                 <textarea
                   className={`${textareaClassName} mt-3 min-h-[340px]`}
-                  placeholder="AI will rewrite the brief here."
+                  placeholder={t("AI will rewrite the brief here.")}
                   value={input.improvedBrief}
                   onChange={(event) =>
                     setInput((current) => ({
@@ -326,27 +333,28 @@ export function CompanyBuilderModal({
               <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">
-                    Company Actions
+                    {t("Company Actions")}
                   </p>
                   <p className="mt-1 text-[11px] text-white/45">
-                    Generate the org, then create it in your connected runtime.
+                    {t("Generate the org, then create it in your connected runtime.")}
                   </p>
                 </div>
                 {replacesExistingAgents ? (
                   <div className="rounded-md border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-100/85">
-                    Your current {agentCount === 1 ? "agent will" : `${agentCount} agents will`} be
-                    deleted and replaced by this company when you create it. This action is
-                    irreversible and will delete the old agents&apos; workspaces.
+                    {plural(
+                      agentCount,
+                      "Your current agent will be deleted and replaced by this company when you create it.",
+                      "Your current {count} agents will be deleted and replaced by this company when you create it.",
+                    )}{" "}{t("This action is irreversible and will delete the old agents' workspaces.")}
                   </div>
                 ) : null}
                 {!canUseAi ? (
                   <p className="text-xs text-amber-200/80">
-                    Connect to a runtime and keep at least one available planning agent in the fleet
-                    to use AI suggestions.
+                    {t("Connect to a runtime and keep at least one available planning agent in the fleet to use AI suggestions.")}
                   </p>
                 ) : null}
                 {statusLine ? <p className="text-xs text-cyan-100/75">{statusLine}</p> : null}
-                {error ? <p className="text-xs text-red-200">{error}</p> : null}
+                {error ? <p className="text-xs text-red-200">{tError(error)}</p> : null}
               </div>
             </div>
           </section>
@@ -356,7 +364,7 @@ export function CompanyBuilderModal({
               <div className="space-y-5">
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="flex flex-col gap-2 text-xs text-white/60">
-                    Company name
+                    {t("Company name")}
                     <input
                       className={inputClassName}
                       value={plan.companyName}
@@ -374,7 +382,7 @@ export function CompanyBuilderModal({
                     />
                   </label>
                   <label className="flex flex-col gap-2 text-xs text-white/60">
-                    Shared rules
+                    {t("Shared rules")}
                     <input
                       className={inputClassName}
                       value={joinCommaList(plan.sharedRules)}
@@ -394,7 +402,7 @@ export function CompanyBuilderModal({
                 </div>
 
                 <label className="flex flex-col gap-2 text-xs text-white/60">
-                  Company summary
+                  {t("Company summary")}
                   <textarea
                     className={`${textareaClassName} min-h-[110px]`}
                     value={plan.summary}
@@ -414,9 +422,9 @@ export function CompanyBuilderModal({
 
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-semibold text-white">Org structure</p>
+                    <p className="text-sm font-semibold text-white">{t("Org structure")}</p>
                     <p className="text-xs text-white/55">
-                      Edit the team before creating agents in your connected runtime.
+                      {t("Edit the team before creating agents in your connected runtime.")}
                     </p>
                   </div>
                   <button
@@ -436,7 +444,7 @@ export function CompanyBuilderModal({
                     disabled={busy}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Add role
+                    {t("Add role")}
                   </button>
                 </div>
 
@@ -456,13 +464,13 @@ export function CompanyBuilderModal({
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs uppercase tracking-[0.14em] text-white/45">
-                              Role {index + 1}
+                              {t("Role {number}", { number: formatRoleNumber(index + 1) })}
                             </div>
                             <div className="mt-2 text-sm font-semibold text-white">
-                              {role.title || "Untitled role"}
+                              {role.title || t("Untitled role")}
                             </div>
                             <div className="mt-1 text-xs text-white/45">
-                              3D avatar preview generated for this role.
+                              {t("3D avatar preview generated for this role.")}
                             </div>
                           </div>
                         </div>
@@ -480,7 +488,7 @@ export function CompanyBuilderModal({
                             )
                           }
                           disabled={busy || plan.roles.length <= 1}
-                          aria-label={`Remove role ${index + 1}`}
+                          aria-label={t("Remove role {number}", { number: formatRoleNumber(index + 1) })}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -488,7 +496,7 @@ export function CompanyBuilderModal({
 
                       <div className="grid gap-4 md:grid-cols-2">
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Name
+                          {t("Name")}
                           <input
                             className={inputClassName}
                             value={role.title}
@@ -510,7 +518,7 @@ export function CompanyBuilderModal({
                           />
                         </label>
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Emoji
+                          {t("Emoji")}
                           <input
                             className={inputClassName}
                             value={role.emoji}
@@ -535,7 +543,7 @@ export function CompanyBuilderModal({
 
                       <div className="mt-4 grid gap-4 md:grid-cols-2">
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Purpose
+                          {t("Purpose")}
                           <textarea
                             className={textareaClassName}
                             value={role.purpose}
@@ -557,7 +565,7 @@ export function CompanyBuilderModal({
                           />
                         </label>
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Soul
+                          {t("Soul")}
                           <textarea
                             className={textareaClassName}
                             value={role.soul}
@@ -582,7 +590,7 @@ export function CompanyBuilderModal({
 
                       <div className="mt-4 grid gap-4 md:grid-cols-2">
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Responsibilities
+                          {t("Responsibilities")}
                           <input
                             className={inputClassName}
                             value={joinCommaList(role.responsibilities)}
@@ -607,7 +615,7 @@ export function CompanyBuilderModal({
                           />
                         </label>
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Collaborators
+                          {t("Collaborators")}
                           <input
                             className={inputClassName}
                             value={joinCommaList(role.collaborators)}
@@ -632,7 +640,7 @@ export function CompanyBuilderModal({
                           />
                         </label>
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Tool notes
+                          {t("Tool notes")}
                           <input
                             className={inputClassName}
                             value={joinCommaList(role.tools)}
@@ -654,7 +662,7 @@ export function CompanyBuilderModal({
                           />
                         </label>
                         <label className="flex flex-col gap-2 text-xs text-white/60">
-                          Heartbeat checklist
+                          {t("Heartbeat checklist")}
                           <input
                             className={inputClassName}
                             value={joinCommaList(role.heartbeat)}
@@ -684,11 +692,9 @@ export function CompanyBuilderModal({
               <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-8 text-center">
                 <div className="max-w-md space-y-3">
                   <Sparkles className="mx-auto h-8 w-8 text-cyan-300/70" />
-                  <p className="text-lg font-semibold text-white">No company generated yet</p>
+                  <p className="text-lg font-semibold text-white">{t("No company generated yet")}</p>
                   <p className="text-sm text-white/55">
-                    Start by describing the company. Hermes3D will create the improved brief
-                    automatically, then you can generate and edit the org structure before anything
-                    is created.
+                    {t("Start by describing the company. Hermes3D will create the improved brief automatically, then you can generate and edit the org structure before anything is created.")}
                   </p>
                 </div>
               </div>
@@ -701,10 +707,10 @@ export function CompanyBuilderModal({
           <div className="w-full max-w-md rounded-2xl border border-cyan-500/20 bg-[#08111a] px-6 py-6 text-center shadow-2xl">
             <RunningAvatarLoader size={40} trackWidth={104} />
             <p className="mt-4 text-sm font-semibold text-white">
-              {statusLine?.trim() || "Working on your company."}
+              {statusLine?.trim() || t("Working on your company.")}
             </p>
             <p className="mt-2 text-xs leading-5 text-white/55">
-              Hermes3D is using your connected runtime right now. Please wait until this finishes.
+              {t("Hermes3D is using your connected runtime right now. Please wait until this finishes.")}
             </p>
             <div className="mt-5 flex gap-2">
               {Array.from({ length: 4 }, (_, index) => (
@@ -722,11 +728,14 @@ export function CompanyBuilderModal({
         <div className="fixed inset-0 z-[100115] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0b1119] p-6 shadow-2xl">
             <div className="space-y-2">
-              <p className="text-sm font-semibold text-white">Replace current agents?</p>
+              <p className="text-sm font-semibold text-white">{t("Replace current agents?")}</p>
               <p className="text-sm leading-6 text-white/65">
-                Your current {agentCount === 1 ? "agent will" : `${agentCount} agents will`} be
-                deleted and replaced by this new company. This action is irreversible and will
-                delete the old agents&apos; workspaces. Are you sure you want to continue?
+                {plural(
+                  agentCount,
+                  "Your current agent will be deleted and replaced by this new company.",
+                  "Your current {count} agents will be deleted and replaced by this new company.",
+                )}{" "}{t("This action is irreversible and will delete the old agents' workspaces.")}{" "}
+                {t("Are you sure you want to continue?")}
               </p>
             </div>
             <div className="mt-6 flex items-center justify-end gap-3">
@@ -738,7 +747,7 @@ export function CompanyBuilderModal({
                 }}
                 disabled={busy}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -749,7 +758,7 @@ export function CompanyBuilderModal({
                 }}
                 disabled={busy}
               >
-                Create Company
+                {t("Create Company")}
               </button>
             </div>
           </div>
@@ -761,10 +770,10 @@ export function CompanyBuilderModal({
             <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-200/70">
-                  Org Chart Preview
+                  {t("Org Chart Preview")}
                 </p>
                 <p className="mt-2 text-sm text-white/60">
-                  Hover any avatar to inspect the role brief, responsibilities, and collaborators.
+                  {t("Hover any avatar to inspect the role brief, responsibilities, and collaborators.")}
                 </p>
               </div>
               <button
@@ -774,7 +783,7 @@ export function CompanyBuilderModal({
                   setOrgChartOpen(false);
                 }}
                 disabled={busy}
-                aria-label="Close org chart preview"
+                aria-label={t("Close org chart preview")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -802,12 +811,12 @@ export function CompanyBuilderModal({
                         className="h-full w-full"
                       />
                     </div>
-                    <p className="mt-3 text-xs uppercase tracking-[0.14em] text-cyan-100/65">Role 1</p>
+                    <p className="mt-3 text-xs uppercase tracking-[0.14em] text-cyan-100/65">{t("Role {number}", { number: 1 })}</p>
                     <p className="mt-1 text-lg font-semibold text-white">
-                      {plan.roles[0].title || "Untitled role"}
+                      {plan.roles[0].title || t("Untitled role")}
                     </p>
                     <p className="mt-1 text-sm text-white/60">
-                      {plan.roles[0].purpose || "No purpose yet."}
+                      {plan.roles[0].purpose || t("No purpose yet.")}
                     </p>
                   </button>
                   {plan.roles.length > 1 ? (
@@ -838,13 +847,13 @@ export function CompanyBuilderModal({
                               />
                             </div>
                             <p className="mt-3 text-xs uppercase tracking-[0.14em] text-white/45">
-                              Role {index + 2}
+                              {t("Role {number}", { number: formatRoleNumber(index + 2) })}
                             </p>
                             <p className="mt-1 text-base font-semibold text-white">
-                              {role.title || "Untitled role"}
+                              {role.title || t("Untitled role")}
                             </p>
                             <p className="mt-1 text-sm text-white/60">
-                              {role.purpose || "No purpose yet."}
+                              {role.purpose || t("No purpose yet.")}
                             </p>
                           </button>
                         ))}
@@ -857,21 +866,21 @@ export function CompanyBuilderModal({
                     <div className="space-y-4">
                       <div>
                         <p className="text-xs uppercase tracking-[0.14em] text-cyan-100/65">
-                          Active Role
+                          {t("Active Role")}
                         </p>
                         <p className="mt-2 text-xl font-semibold text-white">
-                          {hoveredOrgRole.title || "Untitled role"}
+                          {hoveredOrgRole.title || t("Untitled role")}
                         </p>
                         <p className="mt-2 text-sm leading-6 text-white/70">
-                          {hoveredOrgRole.soul || "No soul notes yet."}
+                          {hoveredOrgRole.soul || t("No soul notes yet.")}
                         </p>
                       </div>
                       <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
                         <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-100/65">
-                          Purpose
+                          {t("Purpose")}
                         </p>
                         <p className="mt-2 text-sm leading-6 text-white/75">
-                          {hoveredOrgRole.purpose || "No purpose yet."}
+                          {hoveredOrgRole.purpose || t("No purpose yet.")}
                         </p>
                       </div>
                       {renderRoleFacts("Responsibilities", hoveredOrgRole.responsibilities)}
@@ -880,7 +889,7 @@ export function CompanyBuilderModal({
                       {renderRoleFacts("Heartbeat", hoveredOrgRole.heartbeat)}
                     </div>
                   ) : (
-                    <p className="text-sm text-white/55">Hover a role to inspect it.</p>
+                    <p className="text-sm text-white/55">{t("Hover a role to inspect it.")}</p>
                   )}
                 </aside>
               </div>
@@ -894,11 +903,10 @@ export function CompanyBuilderModal({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-200/70">
-                  What should the company do?
+                  {t("What should the company do?")}
                 </p>
                 <p className="mt-2 text-sm text-white/55">
-                  As soon as you submit this, Hermes3D will improve the brief using your connected
-                  runtime.
+                  {t("As soon as you submit this, Hermes3D will improve the brief using your connected runtime.")}
                 </p>
               </div>
               <button
@@ -909,14 +917,14 @@ export function CompanyBuilderModal({
                   setPromptModalOpen(false);
                 }}
                 disabled={busy}
-                aria-label="Close prompt modal"
+                aria-label={t("Close prompt modal")}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <textarea
               className={`${textareaClassName} mt-5 min-h-[220px]`}
-              placeholder="I run a web design company that builds websites, web apps, mobile apps, SEO campaigns, and social media services..."
+              placeholder={t("I run a web design company that builds websites, web apps, mobile apps, SEO campaigns, and social media services...")}
               value={promptDraft}
               onChange={(event) => {
                 setPromptDraft(event.target.value);
@@ -926,9 +934,9 @@ export function CompanyBuilderModal({
             <div className="mt-5 flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs text-white/45">
-                  The improved brief becomes the main editable input for generation.
+                  {t("The improved brief becomes the main editable input for generation.")}
                 </p>
-                {error ? <p className="mt-2 text-xs text-red-200">{error}</p> : null}
+                {error ? <p className="mt-2 text-xs text-red-200">{tError(error)}</p> : null}
               </div>
               <button
                 type="button"
@@ -951,7 +959,7 @@ export function CompanyBuilderModal({
                 disabled={!canUseAi || promptDraft.trim().length === 0 || busy}
               >
                 <Sparkles className="h-4 w-4" />
-                Generate Company
+                {t("Generate Company")}
               </button>
             </div>
           </div>

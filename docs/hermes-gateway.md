@@ -42,6 +42,7 @@ NEXT_PUBLIC_GATEWAY_URL=ws://localhost:18789
 HERMES_API_URL=http://localhost:8642
 HERMES_API_KEY=
 HERMES_ADAPTER_PORT=18789
+HERMES_ADAPTER_STATE_DIR=
 HERMES_MODEL=hermes
 HERMES_AGENT_NAME=Hermes
 ```
@@ -92,9 +93,9 @@ protocols are not compatible. See the troubleshooting section of the tutorial.
 
 To talk to that JSON-RPC endpoint on purpose, switch the backend to
 **Hermes Agent (direct)** and follow
-[`hermes-agent-tailscale.md`](hermes-agent-tailscale.md). Note that a dashboard
-bound to a public address is gated and rejects token auth, so that guide binds
-the backend to loopback and tunnels it.
+[`hermes-agent-tailscale.md`](hermes-agent-tailscale.md) for compatible listeners
+and deployment token setup. The native bridge authenticates each upgrade with a
+single-use WebSocket ticket.
 
 ### 5. Optional all-in-one local startup
 
@@ -104,22 +105,19 @@ The repo also includes:
 bash scripts/hermes3d-start.sh
 ```
 
-That script now resolves the repo root dynamically from the script
-location instead of assuming a machine-specific checkout path.
+The helper resolves the checkout from the script location, selects the
+standalone adapter for the Studio server it launches, and opens the browser
+after Studio reports healthy. If Studio requires sign-in, the readiness check
+uses the configured access token and keeps the returned cookie in memory.
 
 ## What this adapter supports
 
-The adapter currently supports the Hermes3D surfaces needed for normal
-office use:
+- Manage the standalone agent roster, virtual role files, session settings and chat history.
+- Use a local OpenAI-compatible chat completions endpoint. Model IDs retain slashes and colons. Model changes to an ID other than `HERMES_MODEL` require confirmation from `/v1/models`.
+- Stream text and Hermes tool activity. Chat sends with the same idempotency key and payload use the existing run. Each agent can run one turn at a time, including delegated turns.
+- Resolve a published Hermes approval using the upstream run and request IDs. Studio shows the choices that the backend offers. Hermes waits for the response in the existing run and owns permanent approvals and command policy.
 
-- Agent listing, creation, update, and deletion
-- Session listing, preview, patch, reset, and history lookup
-- Chat send, targeted abort, and run wait
-- Config get/set/patch shims needed by the Studio UI
-- Models and skills status
-- Exec approvals surfaces used by the current UI
-- Cron list/add/remove/patch/run
-- Multi-agent orchestration tools on the Hermes side
+Use the direct native gateway for backend profile files, skill installation and activation, scheduled cron execution, native tasks, and backend configuration changes. The standalone adapter's role files are local virtual files. Its assembled prompts use those role files and conversation history. The upstream endpoint controls any skills or tools it loads itself.
 
 ## Hermes orchestration tools
 
@@ -137,46 +135,15 @@ The main Hermes agent acts as an orchestrator with these tools:
 Sub-agents appear in the office as separate characters and keep their
 own conversation state.
 
-## Production-readiness notes
-
-The adapter behavior worth knowing about:
-
-- `chat.abort` aborts only the requested `runId` or `sessionKey`
-  instead of cancelling every active run
-- history clears from `sessions.reset`, `agents.delete`, and
-  `dismiss_agent` persist to disk immediately
-- `scripts/hermes3d-start.sh` resolves the repo root dynamically instead of
-  hardcoding one developer's local path
-
-## ACP status
-
-Hermes has a real ACP surface and that remains the preferred long-term
-integration direction.
-
-The adapter has not been replaced with ACP yet. The current path uses the
-adapter because it works with the existing Hermes3D gateway contract today.
-
-The runtime seam added in Studio is what makes an ACP-backed Hermes
-provider feasible as a follow-up without reworking the whole UI again.
-
 ## Persistence
 
-Conversation history is stored at:
+The standalone adapter saves its roster, role files, session settings, chat history and run receipts in `hermes3d-adapter-state.json`. Set `HERMES_ADAPTER_STATE_DIR` to choose the directory. The default is `$HOME/.hermes`. The adapter imports `$HOME/.hermes/hermes3d-history.json` on first use and retains it as a migration backup. It also reads version 1 standalone snapshots, preserving their stored cron definitions for recovery. Corrupt snapshots are moved aside with a `.corrupt-…` suffix. An unsupported version prevents startup so a newer snapshot can be reopened with a compatible adapter.
 
-```text
-~/.hermes/hermes3d-history.json
-```
+Each acknowledged mutation writes one complete snapshot using a mode `0600` temporary file, file fsync and atomic rename. On POSIX, the adapter fsyncs the containing directory before acknowledging the mutation and syncs parent directories created at startup. On local filesystems and storage that honor fsync, this protects acknowledged snapshots against process crashes and power loss. Windows provides the file fsync and rename without the directory fsync, so an acknowledged rename can be lost on power failure. Temporary files left by a process interrupted before rename are discarded on startup. A run interrupted during an upstream request retains its receipt and requires a deliberate new send after the operator checks the conversation history.
 
-It is loaded on startup and updated when conversations change.
+Run one adapter per state directory. The writer lock covers processes sharing the same local pipe or socket namespace. If several containers can mount the same volume, assign the volume to a single adapter. On platforms using the loopback writer lock, a TCP port collision can prevent startup. Separate adapters should use separate state directories.
 
-## Current limitations
-
-- Hermes is integrated through the adapter path today, not yet through a
-  dedicated native Studio provider implementation
-- Config and approvals behavior still matches the current adapter contract,
-  not a fully Hermes-native settings model
-- This path is intended to get Hermes working reliably now while the
-  broader runtime-provider architecture continues to mature
+To run the standalone command in the production image, set `HERMES_ADAPTER_STATE_DIR=/app/state/standalone`, mount writable storage at `/app/state` for the image's `node` user, and override the command with `node server/hermes-gateway-adapter.js`. Set `HERMES_ADAPTER_HOST` and `HERMES_ADAPTER_TOKEN` when Studio connects over a container network. Studio uses its own `HERMES_STATE_DIR` for Studio settings.
 
 ## When to use demo mode instead
 

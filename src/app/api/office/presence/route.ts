@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const source = url.searchParams.get("source")?.trim() || "local";
     const workspaceId = url.searchParams.get("workspaceId")?.trim() || "default";
+    const rosterOnly = url.searchParams.get("roster") === "1";
     if (source === "remote" || source === "remote_gateway") {
       const settings = loadStudioSettings();
       const gatewayUrl = settings.gateway?.url?.trim() || "";
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
           buildAgentMainSessionKey(agentId, agentsResult.mainKey?.trim() || "main"),
         );
         const previewSnapshot: SummaryPreviewSnapshot | null =
-          sessionKeys.length > 0
+          !rosterOnly && sessionKeys.length > 0
             ? ((await gatewayClient.request("sessions.preview", {
                 keys: sessionKeys,
                 limit: 8,

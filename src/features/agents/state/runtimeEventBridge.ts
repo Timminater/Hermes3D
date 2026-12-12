@@ -1,4 +1,5 @@
 import type { AgentState } from "./store";
+import { buildTranscriptEntriesFromLines, type TranscriptEntry, type TranscriptTerminalNotice } from "./transcript";
 import {
   extractText,
   extractThinking,
@@ -69,8 +70,10 @@ export type ChatEventPayload = {
   state: "delta" | "final" | "aborted" | "error";
   seq?: number;
   stopReason?: string;
+  source?: string;
   message?: unknown;
   errorMessage?: string;
+  outputTokens?: number;
 };
 
 export type AgentEventPayload = {
@@ -125,6 +128,7 @@ export type ChatHistoryMessage = Record<string, unknown>;
 
 export type HistoryLinesResult = {
   lines: string[];
+  terminalNotices: ReadonlyMap<number, TranscriptTerminalNotice>;
   lastAssistant: string | null;
   lastAssistantAt: number | null;
   lastRole: string | null;
@@ -135,6 +139,7 @@ export type HistoryLinesResult = {
 export type HistorySyncPatchInput = {
   messages: ChatHistoryMessage[];
   currentLines: string[];
+  currentTranscript?: { sessionKey: string; entries?: TranscriptEntry[] };
   loadedAt: number;
   status: AgentState["status"];
   runId: string | null;
@@ -218,23 +223,20 @@ export const resolveAssistantCompletionTimestamp = ({
 
 export const buildHistoryLines = (messages: ChatHistoryMessage[]): HistoryLinesResult => {
   const lines: string[] = [];
+  const terminalNotices = new Map<number, TranscriptTerminalNotice>();
   let lastAssistant: string | null = null;
   let lastAssistantAt: number | null = null;
   let lastRole: string | null = null;
   let lastUser: string | null = null;
   let lastUserAt: number | null = null;
-  const resolveAssistantTerminalLine = (message: ChatHistoryMessage): string | null => {
+  const resolveAssistantTerminalLine = (message: ChatHistoryMessage): HistoryLine | null => {
     const stopReason =
       typeof message.stopReason === "string" ? message.stopReason.trim().toLowerCase() : "";
-    if (stopReason === "aborted") return "Run aborted.";
-    if (stopReason === "error") {
-      const errorMessage =
-        typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-      return errorMessage ? `Error: ${errorMessage}` : "Run error.";
-    }
-    const fallbackError =
+    if (stopReason === "aborted") return { text: "Run aborted.", terminalNotice: "aborted" };
+    const errorMessage =
       typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-    return fallbackError ? `Error: ${fallbackError}` : null;
+    if (errorMessage) return { text: `Error: ${errorMessage}`, terminalNotice: "error" };
+    return stopReason === "error" ? { text: "Run error.", terminalNotice: "error" } : null;
   };
   const isRestartSentinelMessage = (text: string) => {
     const trimmed = text.trim();
@@ -294,8 +296,9 @@ export const buildHistoryLines = (messages: ChatHistoryMessage[]): HistoryLinesR
         lastAssistant = text;
       }
       if (terminalLine) {
-        lines.push(terminalLine);
-        lastAssistant = terminalLine;
+        if (terminalLine.terminalNotice) terminalNotices.set(lines.length, terminalLine.terminalNotice);
+        lines.push(terminalLine.text);
+        lastAssistant = terminalLine.text;
       }
       lastRole = "assistant";
     } else if (toolLines.length > 0) {
@@ -304,7 +307,7 @@ export const buildHistoryLines = (messages: ChatHistoryMessage[]): HistoryLinesR
       lines.push(text);
     }
   }
-  return { lines, lastAssistant, lastAssistantAt, lastRole, lastUser, lastUserAt };
+  return { lines, terminalNotices, lastAssistant, lastAssistantAt, lastRole, lastUser, lastUserAt };
 };
 
 const HISTORY_RUNNING_RECOVERY_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -354,10 +357,9 @@ export const resolveHistoryRunStatePatch = (params: {
   };
 };
 
-export const mergeHistoryWithPending = (
-  historyLines: string[],
-  currentLines: string[]
-): string[] => {
+type HistoryLine = { text: string; terminalNotice?: TranscriptTerminalNotice };
+
+const mergeHistoryLines = (historyLines: HistoryLine[], currentLines: HistoryLine[]): HistoryLine[] => {
   const normalizeUserLine = (line: string): string | null => {
     const trimmed = line.trim();
     if (!trimmed.startsWith(">")) return null;
@@ -376,10 +378,13 @@ export const mergeHistoryWithPending = (
     return true;
   };
 
-  const countLines = (lines: string[]) => {
+  const lineKey = ({ text, terminalNotice }: HistoryLine) => JSON.stringify([text, terminalNotice]);
+
+  const countLines = (lines: HistoryLine[]) => {
     const counts = new Map<string, number>();
     for (const line of lines) {
-      counts.set(line, (counts.get(line) ?? 0) + 1);
+      const key = lineKey(line);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;
   };
@@ -393,7 +398,7 @@ export const mergeHistoryWithPending = (
   for (const line of currentLines) {
     let foundIndex = -1;
     for (let i = cursor; i < merged.length; i += 1) {
-      if (merged[i] === line) {
+      if (merged[i].text === line.text && merged[i].terminalNotice === line.terminalNotice) {
         foundIndex = i;
         break;
       }
@@ -402,10 +407,10 @@ export const mergeHistoryWithPending = (
       cursor = foundIndex + 1;
       continue;
     }
-    const normalizedUserLine = normalizeUserLine(line);
+    const normalizedUserLine = normalizeUserLine(line.text);
     if (normalizedUserLine) {
       for (let i = cursor; i < merged.length; i += 1) {
-        const normalizedMergedLine = normalizeUserLine(merged[i] ?? "");
+        const normalizedMergedLine = normalizeUserLine(merged[i].text);
         if (!normalizedMergedLine) continue;
         if (normalizedMergedLine !== normalizedUserLine) continue;
         foundIndex = i;
@@ -420,33 +425,38 @@ export const mergeHistoryWithPending = (
     cursor += 1;
   }
   const assistantLineCount = new Map<string, number>();
-  const bounded: string[] = [];
+  const bounded: HistoryLine[] = [];
   for (const line of merged) {
-    if (!isPlainAssistantLine(line)) {
+    if (!isPlainAssistantLine(line.text)) {
       bounded.push(line);
       continue;
     }
-    const nextCount = (assistantLineCount.get(line) ?? 0) + 1;
-    const historyCount = historyCounts.get(line) ?? 0;
-    const currentCount = currentCounts.get(line) ?? 0;
+    const key = lineKey(line);
+    const nextCount = (assistantLineCount.get(key) ?? 0) + 1;
+    const historyCount = historyCounts.get(key) ?? 0;
+    const currentCount = currentCounts.get(key) ?? 0;
     const hasOverlap = historyCount > 0 && currentCount > 0;
     if (hasOverlap && nextCount > historyCount) {
       continue;
     }
-    assistantLineCount.set(line, nextCount);
+    assistantLineCount.set(key, nextCount);
     bounded.push(line);
   }
   return bounded;
 };
 
+export const mergeHistoryWithPending = (history: string[], current: string[]): string[] =>
+  mergeHistoryLines(history.map((text) => ({ text })), current.map((text) => ({ text }))).map(({ text }) => text);
+
 export const buildHistorySyncPatch = ({
   messages,
   currentLines,
+  currentTranscript,
   loadedAt,
   status,
   runId,
 }: HistorySyncPatchInput): Partial<AgentState> => {
-  const { lines, lastAssistant, lastAssistantAt, lastRole, lastUser, lastUserAt } =
+  const { lines, terminalNotices, lastAssistant, lastAssistantAt, lastRole, lastUser, lastUserAt } =
     buildHistoryLines(messages);
   const runStatePatch = resolveHistoryRunStatePatch({
     status,
@@ -456,10 +466,15 @@ export const buildHistorySyncPatch = ({
     loadedAt,
   });
   if (lines.length === 0) return { historyLoadedAt: loadedAt };
-  const mergedLines = mergeHistoryWithPending(lines, currentLines);
+  const currentEntries = currentTranscript?.entries;
+  const current = currentLines.map((text, index) => {
+    const entry = currentEntries?.length === currentLines.length ? currentEntries[index] : undefined;
+    return { text, terminalNotice: entry?.text === text ? entry.terminalNotice : undefined };
+  });
+  const merged = mergeHistoryLines(lines.map((text, index) => ({ text, terminalNotice: terminalNotices.get(index) })), current);
   const isSame =
-    mergedLines.length === currentLines.length &&
-    mergedLines.every((line, index) => line === currentLines[index]);
+    merged.length === current.length &&
+    merged.every((line, index) => line.text === current[index].text && line.terminalNotice === current[index].terminalNotice);
   if (isSame) {
     const patch: Partial<AgentState> = {
       historyLoadedAt: loadedAt,
@@ -470,6 +485,7 @@ export const buildHistorySyncPatch = ({
     }
     return patch;
   }
+  const mergedLines = merged.map(({ text }) => text);
   const patch: Partial<AgentState> = {
     outputLines: mergedLines,
     lastResult: lastAssistant ?? null,
@@ -479,6 +495,19 @@ export const buildHistorySyncPatch = ({
     historyLoadedAt: loadedAt,
     ...(runStatePatch ?? {}),
   };
+  if (currentTranscript && merged.some((line) => line.terminalNotice)) {
+    const mergedNotices = new Map<number, TranscriptTerminalNotice>();
+    merged.forEach(({ terminalNotice }, index) => {
+      if (terminalNotice) mergedNotices.set(index, terminalNotice);
+    });
+    patch.transcriptEntries = buildTranscriptEntriesFromLines({
+      lines: mergedLines,
+      sessionKey: currentTranscript.sessionKey,
+      source: "legacy",
+      confirmed: true,
+      terminalNotices: mergedNotices,
+    });
+  }
   return patch;
 };
 

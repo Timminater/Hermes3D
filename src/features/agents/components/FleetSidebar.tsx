@@ -1,3 +1,4 @@
+import { formatLocale, getLocale, t } from "@/i18n";
 import type { AgentState, FocusFilter } from "@/features/agents/state/store";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { AgentAvatar } from "./AgentAvatar";
@@ -75,7 +76,7 @@ export const FleetSidebar = ({
       data-testid="fleet-sidebar"
     >
       <div className="flex items-center justify-between gap-2 px-1">
-        <p className="console-title type-page-title text-foreground">Agents ({agents.length})</p>
+        <p className="console-title type-page-title text-foreground">{t("Agents ({count})", { count: agents.length.toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" }) })}</p>
         <button
           type="button"
           data-testid="fleet-new-agent-button"
@@ -83,7 +84,7 @@ export const FleetSidebar = ({
           onClick={onCreateAgent}
           disabled={createDisabled || createBusy}
         >
-          {createBusy ? "Creating..." : "New agent"}
+          {createBusy ? t("Creating...") : t("New agent")}
         </button>
       </div>
 
@@ -100,7 +101,7 @@ export const FleetSidebar = ({
               data-active={active ? "true" : "false"}
               onClick={() => onFilterChange(option.value)}
             >
-              {option.label}
+              {t(option.label)}
             </button>
           );
         })}
@@ -108,7 +109,7 @@ export const FleetSidebar = ({
 
       <div ref={scrollContainerRef} className="ui-scroll min-h-0 flex-1 overflow-auto">
         {agents.length === 0 ? (
-          <EmptyStatePanel title="No agents available." compact className="p-3 text-xs" />
+          <EmptyStatePanel title={t("No agents available.")} compact className="p-3 text-xs" />
         ) : (
           <div className="flex flex-col gap-2.5">
             {agents.map((agent) => {
@@ -126,7 +127,7 @@ export const FleetSidebar = ({
                   }}
                   type="button"
                   data-testid={`fleet-agent-row-${agent.agentId}`}
-                  aria-label={`Select agent: ${agent.name}`}
+                  aria-label={t("Select agent: {name}", { name: agent.name })}
                   aria-pressed={selected}
                   className={`group relative ui-card flex w-full items-center gap-3 overflow-hidden border px-3 py-3 text-left transition-colors ${
                     selected
@@ -159,7 +160,7 @@ export const FleetSidebar = ({
                       </span>
                       {agent.awaitingUserInput ? (
                         <span className={`ui-badge ${NEEDS_APPROVAL_BADGE_CLASS}`} data-status="approval">
-                          Needs approval
+                          {t("Needs approval")}
                         </span>
                       ) : null}
                     </div>

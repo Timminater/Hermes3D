@@ -1,10 +1,13 @@
 "use client";
 
+import { formatPackagedSkillDescription } from "@/lib/skills/catalog";
+import { formatLocale, getLocale, t, tError } from "@/i18n";
 import { useMemo, useState } from "react";
 
 import { AgentSkillsSetupModal } from "@/features/agents/components/AgentSkillsSetupModal";
 import {
   buildSkillMissingDetails,
+  formatSkillSource,
   deriveSkillReadinessState,
   type SkillReadinessState,
 } from "@/lib/skills/presentation";
@@ -64,15 +67,15 @@ const resolveReadinessHint = (
     return null;
   }
   if (readiness === "disabled-globally") {
-    return "Disabled globally for all agents.";
+    return t("Disabled globally for all agents.");
   }
   if (readiness === "unavailable") {
     if (skill.blockedByAllowlist) {
-      return "Blocked by bundled skills policy.";
+      return t("Blocked by bundled skills policy.");
     }
-    return buildSkillMissingDetails(skill)[0] ?? "Unavailable on this system.";
+    return buildSkillMissingDetails(skill)[0] ?? t("Unavailable on this system.");
   }
-  return buildSkillMissingDetails(skill)[0] ?? "Requires setup.";
+  return buildSkillMissingDetails(skill)[0] ?? t("Requires setup.");
 };
 
 export const SystemSkillsPanel = ({
@@ -170,11 +173,11 @@ export const SystemSkillsPanel = ({
   return (
     <section className="sidebar-section" data-testid="agent-settings-system-skills">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="sidebar-section-title">System skill setup</h3>
+        <h3 className="sidebar-section-title">{t("System skill setup")}</h3>
         <div className="font-mono text-[10px] text-muted-foreground">{skillEntries.length}</div>
       </div>
       <div className="mt-2 text-[11px] text-muted-foreground">
-        Changes here affect all agents on this gateway.
+        {t("Changes here affect all agents on this gateway.")}
       </div>
       {defaultAgentScopeWarning ? (
         <div className="mt-3 rounded-md border border-border/60 bg-surface-1/65 px-3 py-2 text-[10px] text-muted-foreground/82">
@@ -183,7 +186,7 @@ export const SystemSkillsPanel = ({
       ) : null}
       {setupQueue.length > 0 ? (
         <div className="mt-3 rounded-md border border-border/60 bg-surface-1/65 px-3 py-3">
-          <div className="text-[10px] font-semibold text-foreground/85">Needs setup ({setupQueue.length})</div>
+          <div className="text-[10px] font-semibold text-foreground/85">{t("Needs setup ({count})", { count: setupQueue.length.toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" }) })}</div>
           <div className="mt-2 flex flex-col gap-2">
             {setupQueue.slice(0, 5).map((entry) => (
               <div
@@ -200,7 +203,7 @@ export const SystemSkillsPanel = ({
                     setSetupSkillKey(entry.skill.skillKey);
                   }}
                 >
-                  Set up
+                  {t("Set up")}
                 </button>
               </div>
             ))}
@@ -211,9 +214,9 @@ export const SystemSkillsPanel = ({
         <input
           value={skillsFilter}
           onChange={(event) => setSkillsFilter(event.target.value)}
-          placeholder="Search skills"
+          placeholder={t("Search skills")}
           className="w-full rounded-md border border-border/60 bg-surface-1 px-3 py-2 text-[11px] text-foreground outline-none transition focus:border-border"
-          aria-label="Search skills"
+          aria-label={t("Search skills")}
         />
       </div>
       <div className="mt-2 flex flex-wrap gap-1">
@@ -230,17 +233,17 @@ export const SystemSkillsPanel = ({
                 setReadinessFilter(filter.id);
               }}
             >
-              {filter.label} ({readinessCounts[filter.id]})
+              {t(filter.label)} ({readinessCounts[filter.id].toLocaleString(formatLocale(), { useGrouping: getLocale() === "nl" })})
             </button>
           );
         })}
       </div>
-      {skillsLoading ? <div className="mt-3 text-[11px] text-muted-foreground">Loading skills...</div> : null}
+      {skillsLoading ? <div className="mt-3 text-[11px] text-muted-foreground">{t("Loading skills...")}</div> : null}
       {!skillsLoading && skillsError ? (
-        <div className="ui-alert-danger mt-3 rounded-md px-3 py-2 text-xs">{skillsError}</div>
+        <div className="ui-alert-danger mt-3 rounded-md px-3 py-2 text-xs">{tError(skillsError)}</div>
       ) : null}
       {!skillsLoading && !skillsError && filteredRows.length === 0 ? (
-        <div className="mt-3 text-[11px] text-muted-foreground">No matching skills.</div>
+        <div className="mt-3 text-[11px] text-muted-foreground">{t("No matching skills.")}</div>
       ) : null}
       {!skillsLoading && !skillsError && filteredRows.length > 0 ? (
         <div className="mt-3 flex flex-col gap-2">
@@ -257,15 +260,15 @@ export const SystemSkillsPanel = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-[11px] font-medium text-foreground/88">{entry.skill.name}</span>
                     <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
-                      {entry.skill.source}
+                      {formatSkillSource(entry.skill.source)}
                     </span>
                     <span
                       className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${readinessClassName}`}
                     >
-                      {readinessLabel}
+                      {t(readinessLabel)}
                     </span>
                   </div>
-                  <div className="mt-1 text-[10px] text-muted-foreground/70">{entry.skill.description}</div>
+                  <div className="mt-1 text-[10px] text-muted-foreground/70">{formatPackagedSkillDescription(entry.skill)}</div>
                   {entry.readiness !== "ready" ? (
                     <div className="mt-1 text-[10px] text-muted-foreground/80">
                       {resolveReadinessHint(entry.skill, entry.readiness)}
@@ -275,7 +278,7 @@ export const SystemSkillsPanel = ({
                     <div
                       className={`mt-1 text-[10px] ${message.kind === "error" ? "ui-text-danger" : "ui-text-success"}`}
                     >
-                      {message.message}
+                      {tError(message.message)}
                     </div>
                   ) : null}
                 </div>
@@ -289,7 +292,7 @@ export const SystemSkillsPanel = ({
                       setSetupSkillKey(entry.skill.skillKey);
                     }}
                   >
-                    Configure
+                    {t("Configure")}
                   </button>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import {
   isWebchatSessionMutationBlockedError,
@@ -84,12 +85,12 @@ export const resolvePresetDefaultsForRole = (role: ExecutionRoleId): AgentPermis
 export const resolveEffectivePermissionsSummary = (draft: AgentPermissionsDraft): string => {
   const commandLabel =
     draft.commandMode === "auto"
-      ? "Commands: Auto"
+      ? t("Commands: Auto")
       : draft.commandMode === "ask"
-      ? "Commands: Ask"
-      : "Commands: Off";
-  const webLabel = draft.webAccess ? "Web: On" : "Web: Off";
-  const fileLabel = draft.fileTools ? "File tools: On" : "File tools: Off";
+      ? t("Commands: Ask")
+      : t("Commands: Off");
+  const webLabel = draft.webAccess ? t("Web: On") : t("Web: Off");
+  const fileLabel = draft.fileTools ? t("File tools: On") : t("File tools: Off");
   return `${commandLabel} | ${webLabel} | ${fileLabel}`;
 };
 

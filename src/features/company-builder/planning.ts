@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import {
   type CommandModeId,
 } from "@/features/agents/operations/agentPermissionsOperation";
@@ -365,13 +366,13 @@ export const buildGenerateCompanyPlanPrompt = (brief: string) =>
 export const extractJsonFromAssistantText = (value: string) => {
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new Error("The planning agent returned an empty response.");
+    throw new Error(t("The planning agent returned an empty response."));
   }
   const unfenced = trimmed.replace(COMPANY_FENCE_RE, "").trim();
   const firstBrace = unfenced.indexOf("{");
   const lastBrace = unfenced.lastIndexOf("}");
   if (firstBrace < 0 || lastBrace < firstBrace) {
-    throw new Error("The planning agent did not return valid JSON.");
+    throw new Error(t("The planning agent did not return valid JSON."));
   }
   return unfenced.slice(firstBrace, lastBrace + 1);
 };
@@ -384,7 +385,7 @@ export const parseCompanyPlanFromAssistantText = (value: string): CompanyBuilder
     if (error instanceof Error) {
       throw error;
     }
-    throw new Error("Failed to parse the planning agent response.");
+    throw new Error(t("Failed to parse the planning agent response."));
   }
 
   const rolesRaw = Array.isArray(parsed.roles) ? parsed.roles : [];
@@ -393,7 +394,7 @@ export const parseCompanyPlanFromAssistantText = (value: string): CompanyBuilder
     .filter((entry): entry is CompanyBuilderRole => Boolean(entry))
     .slice(0, MAX_ROLE_COUNT);
   if (normalizedRoles.length === 0) {
-    throw new Error("The planning agent did not return any company roles.");
+    throw new Error(t("The planning agent did not return any company roles."));
   }
   const uniqueTitles = dedupeCompactNames(
     normalizedRoles.map((entry) => entry.title),

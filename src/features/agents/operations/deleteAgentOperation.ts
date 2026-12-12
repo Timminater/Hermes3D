@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 import { fetchJson as defaultFetchJson } from "@/lib/http";
 import {
@@ -88,6 +89,13 @@ export const deleteAgentViaStudio = async (params: {
   fetchJson?: FetchJson;
   logError?: (message: string, error: unknown) => void;
 }): Promise<DeleteAgentTransactionResult> => {
+  const adapterType = params.client.getLastHello?.()?.adapterType;
+  if (adapterType === "hermes-agent" || adapterType === "hermes") {
+    const result = await deleteGatewayAgent(params);
+    if (!result.removed) throw new Error(adapterType === "hermes-agent" ? t("Hermes did not confirm profile deletion.")
+      : t("Hermes did not confirm standalone agent deletion."));
+    return { trashed: EMPTY_TRASH_RESULT, restored: null };
+  }
   const fetchJson = params.fetchJson ?? defaultFetchJson;
   const logError = params.logError ?? ((message, error) => console.error(message, error));
 
@@ -138,6 +146,10 @@ export const deleteAgentRecordViaStudio = async (params: {
   const trimmedAgentId = params.agentId.trim();
   if (!trimmedAgentId) {
     throw new Error("Agent id is required.");
+  }
+  if (params.client.getLastHello?.()?.adapterType === "hermes") {
+    await deleteAgentViaStudio({ ...params, agentId: trimmedAgentId });
+    return;
   }
   const logError = params.logError ?? ((message, error) => console.error(message, error));
   let removedCronJobs: CronJobRestoreInput[] = [];

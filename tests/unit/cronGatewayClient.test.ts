@@ -30,6 +30,15 @@ const createListedJob = (params: {
   state: {},
 });
 
+it("lists automation jobs in the exact selected native profile", async () => {
+  const client = {
+    call: vi.fn(async () => ({ jobs: [] })),
+    getLastHello: () => ({ adapterType: "hermes-agent" }),
+  } as unknown as GatewayClient;
+  await listCronJobs(client, { agentId: "secondary", includeDisabled: true });
+  expect(client.call).toHaveBeenCalledWith("cron.list", { agentId: "secondary", includeDisabled: true });
+});
+
 describe("cron gateway client", () => {
   it("lists_jobs_via_cron_list_include_disabled_true", async () => {
     const client = {

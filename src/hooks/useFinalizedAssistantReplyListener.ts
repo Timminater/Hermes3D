@@ -14,7 +14,7 @@ type LastAssistantEntry = {
   text: string;
 };
 
-const resolveLatestAssistantEntry = (
+const resolveLatestLiveAssistantEntry = (
   entries: TranscriptEntry[] | undefined
 ): LastAssistantEntry | null => {
   if (!Array.isArray(entries) || entries.length === 0) return null;
@@ -22,6 +22,9 @@ const resolveLatestAssistantEntry = (
     const entry = entries[index];
     if (!entry) continue;
     if (entry.role !== "assistant" || entry.kind !== "assistant") continue;
+    // Both history hydration and the legacy output-lines rebuild mark old
+    // entries confirmed. They must never start speech or send text upstream.
+    if (entry.source !== "runtime-chat" && entry.source !== "runtime-agent") continue;
     if (!entry.confirmed || !entry.text.trim()) continue;
     return {
       entryId: entry.entryId,
@@ -36,38 +39,24 @@ export const useFinalizedAssistantReplyListener = (
   agents: AgentReplyListenerItem[],
   onReply: (event: { agentId: string; entryId: string; text: string }) => void
 ) => {
-  const latestByAgentIdRef = useRef<Record<string, LastAssistantEntry>>({});
+  const latestByAgentIdRef = useRef(new Map<string, LastAssistantEntry>());
   const primedRef = useRef(false);
 
   useEffect(() => {
-    if (!primedRef.current) {
-      const initialByAgentId: Record<string, LastAssistantEntry> = {};
-      for (const agent of agents) {
-        const latest = resolveLatestAssistantEntry(agent.transcriptEntries);
-        if (!latest) continue;
-        initialByAgentId[agent.agentId] = latest;
-      }
-      latestByAgentIdRef.current = initialByAgentId;
-      primedRef.current = true;
-      return;
-    }
-
     const previousByAgentId = latestByAgentIdRef.current;
-    const nextByAgentId: Record<string, LastAssistantEntry> = {};
+    const nextByAgentId = new Map<string, LastAssistantEntry>();
 
     for (const agent of agents) {
-      const latest = resolveLatestAssistantEntry(agent.transcriptEntries);
-      if (!latest) continue;
-      nextByAgentId[agent.agentId] = latest;
-      const previous = previousByAgentId[agent.agentId];
-      if (previous?.entryId === latest.entryId) continue;
-      if (
-        typeof previous?.timestampMs === "number" &&
-        typeof latest.timestampMs === "number" &&
-        latest.timestampMs < previous.timestampMs
-      ) {
+      const previous = previousByAgentId.get(agent.agentId);
+      const latest = resolveLatestLiveAssistantEntry(agent.transcriptEntries);
+      const isOlder = previous?.timestampMs != null && latest?.timestampMs != null &&
+        latest.timestampMs < previous.timestampMs;
+      if (!latest || isOlder) {
+        if (previous) nextByAgentId.set(agent.agentId, previous);
         continue;
       }
+      nextByAgentId.set(agent.agentId, latest);
+      if (!primedRef.current || previous?.entryId === latest.entryId) continue;
       onReply({
         agentId: agent.agentId,
         entryId: latest.entryId,
@@ -76,5 +65,6 @@ export const useFinalizedAssistantReplyListener = (
     }
 
     latestByAgentIdRef.current = nextByAgentId;
+    primedRef.current = true;
   }, [agents, onReply]);
 };

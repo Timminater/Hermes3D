@@ -8,6 +8,7 @@ import {
   DISTRICT_CAMERA_TARGET,
   DISTRICT_CAMERA_ZOOM,
 } from "@/features/retro-office/core/district";
+import { COURTYARD_ZONES, type OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
 import { toWorld } from "@/features/retro-office/core/geometry";
 import type { RenderAgent } from "@/features/retro-office/core/types";
 
@@ -64,7 +65,38 @@ export type CameraPreset = {
   pos: [number, number, number];
   target: [number, number, number];
   zoom?: number;
+  frame?: CameraFrame;
 };
+
+type CameraFrame = { min: [number, number, number]; max: [number, number, number] };
+
+export function fitOfficeCameraFrame(frame: CameraFrame, aspect: number, fov = SCENE_CAMERA_FOV): CameraPreset {
+  const widthRatio = Math.max(0.1, aspect);
+  const center = new THREE.Vector3(...frame.min).lerp(new THREE.Vector3(...frame.max), 0.5);
+  // The more end-on portrait angle keeps the long floor plan legible in a narrow viewport.
+  const direction = DEFAULT_VIEW_DIRECTION.clone()
+    .lerp(new THREE.Vector3(0.78, 0.62, 0.2).normalize(), THREE.MathUtils.clamp((1.2 - widthRatio) / 0.6, 0, 1))
+    .normalize();
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize();
+  const up = new THREE.Vector3().crossVectors(direction, right);
+  const vertical = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const horizontal = vertical * widthRatio;
+  const corner = new THREE.Vector3();
+  let distance = 4;
+  for (const x of [frame.min[0], frame.max[0]]) {
+    for (const y of [frame.min[1], frame.max[1]]) {
+      for (const z of [frame.min[2], frame.max[2]]) {
+        corner.set(x, y, z).sub(center);
+        const depth = corner.dot(direction);
+        distance = Math.max(distance,
+          depth + Math.abs(corner.dot(right)) / (horizontal * 0.88),
+          depth + Math.abs(corner.dot(up)) / (vertical * 0.8),
+        );
+      }
+    }
+  }
+  return { target: center.toArray(), pos: center.addScaledVector(direction, distance).toArray(), frame };
+}
 
 export const CAMERA_PRESETS = {
   overview: {
@@ -84,6 +116,30 @@ export const CAMERA_PRESETS = {
   },
 } satisfies Record<string, CameraPreset>;
 
+const COURTYARD_CAMERA_TARGETS = {
+  frontDesk: toWorld(
+    COURTYARD_ZONES.work.x + COURTYARD_ZONES.work.w / 2,
+    COURTYARD_ZONES.work.y + COURTYARD_ZONES.work.h * 0.78,
+  ),
+  lounge: toWorld(
+    COURTYARD_ZONES.lounge.x + COURTYARD_ZONES.lounge.w / 2,
+    COURTYARD_ZONES.lounge.y + COURTYARD_ZONES.lounge.h * 0.4,
+  ),
+};
+
+export function resolveOfficeCameraPreset(
+  key: keyof typeof CAMERA_PRESETS,
+  layout: OfficeLayout,
+  overview: CameraPreset,
+): CameraPreset {
+  if (layout === "departments") return key === "overview" ? overview : CAMERA_PRESETS[key];
+  if (layout === "standard") return CAMERA_PRESETS[key];
+  if (key === "overview") return overview;
+  const target = COURTYARD_CAMERA_TARGETS[key];
+  const { zoom } = CAMERA_PRESETS[key];
+  return { target, pos: computeOverviewCameraPosition(target, zoom), zoom };
+}
+
 type OrbitControllerLike = {
   target: THREE.Vector3;
   update: () => void;
@@ -92,16 +148,18 @@ type OrbitControllerLike = {
 export function CameraAnimator({
   presetRef,
   orbitRef,
+  reducedMotion = false,
 }: {
   presetRef: MutableRefObject<CameraPreset | null>;
   orbitRef: RefObject<OrbitControllerLike | null>;
+  reducedMotion?: boolean;
 }) {
   const { camera, size } = useThree();
   const targetPositionRef = useRef(new THREE.Vector3());
   const targetLookAtRef = useRef(new THREE.Vector3());
   const directionRef = useRef(new THREE.Vector3());
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const preset = presetRef.current;
     const orbit = orbitRef.current;
     if (!preset || !orbit) return;
@@ -109,7 +167,11 @@ export function CameraAnimator({
     targetLookAtRef.current.set(...preset.target);
     targetPositionRef.current.set(...preset.pos);
 
-    if (typeof preset.zoom === "number" && preset.zoom > 0) {
+    if (preset.frame) {
+      const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : SCENE_CAMERA_FOV;
+      const fitted = fitOfficeCameraFrame(preset.frame, size.width / Math.max(1, size.height), fov);
+      targetPositionRef.current.set(...fitted.pos);
+    } else if (typeof preset.zoom === "number" && preset.zoom > 0) {
       // Re-project the preset position so the perspective camera frames the
       // same world height the old orthographic zoom described.
       directionRef.current
@@ -128,8 +190,9 @@ export function CameraAnimator({
         .addScaledVector(directionRef.current, distance);
     }
 
-    camera.position.lerp(targetPositionRef.current, 0.06);
-    orbit.target.lerp(targetLookAtRef.current, 0.06);
+    const blend = reducedMotion ? 1 : 1 - Math.pow(0.94, delta * 60);
+    camera.position.lerp(targetPositionRef.current, blend);
+    orbit.target.lerp(targetLookAtRef.current, blend);
     orbit.update();
 
     if (camera.position.distanceTo(targetPositionRef.current) < 0.05) {

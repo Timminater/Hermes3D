@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import {
   buildCronJobCreateInput,
   type CronCreateDraft,
@@ -9,6 +10,7 @@ import {
   sortCronJobsByUpdatedAt,
   type CronJobCreateInput,
   type CronJobSummary,
+  type CronListParams,
 } from "@/lib/cron/types";
 import type { GatewayClient } from "@/lib/gateway/GatewayClient";
 
@@ -17,13 +19,13 @@ export const CRON_ACTION_BUSY_MESSAGE = "Please wait for the current cron action
 const resolveCreateAgentId = (agentId: string) => {
   const trimmed = agentId.trim();
   if (!trimmed) {
-    throw new Error("Failed to create cron job: missing agent id.");
+    throw new Error(t("Failed to create cron job: missing agent id."));
   }
   return trimmed;
 };
 
 const resolveCreateErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "Failed to create cron job.";
+  error instanceof Error ? error.message : t("Failed to create cron job.");
 
 export type CronBusyState = {
   createBusy: boolean;
@@ -36,7 +38,7 @@ type CronCreateDeps = {
   createCronJob?: (client: GatewayClient, input: CronJobCreateInput) => Promise<unknown>;
   listCronJobs?: (
     client: GatewayClient,
-    params: { includeDisabled?: boolean }
+    params: CronListParams
   ) => Promise<{ jobs: CronJobSummary[] }>;
 };
 
@@ -76,10 +78,25 @@ export const performCronCreateFlow = async (params: {
 
   try {
     const input = buildInput(resolvedAgentId, params.draft);
-    await createCronJob(params.client, input);
-    const listResult = await listCronJobs(params.client, { includeDisabled: true });
-    const jobs = sortCronJobsByUpdatedAt(filterCronJobsForAgent(listResult.jobs, resolvedAgentId));
-    params.onJobs(jobs);
+    const native = params.client.getLastHello?.()?.adapterType === "hermes-agent";
+    if (native && input.schedule.kind === "every" && input.schedule.anchorMs != null &&
+        input.schedule.everyMs === 86_400_000 && params.draft.everyAtTime) {
+      const [hour, minute] = params.draft.everyAtTime.split(":").map(Number);
+      input.schedule = { kind: "cron", expr: `${minute} ${hour} * * *`,
+        tz: params.draft.everyTimeZone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
+    }
+    const created = await createCronJob(params.client, input);
+    try {
+      const listResult = await listCronJobs(params.client, {
+        includeDisabled: true, ...(native ? { agentId: resolvedAgentId } : {}),
+      });
+      const jobs = sortCronJobsByUpdatedAt(filterCronJobsForAgent(listResult.jobs, resolvedAgentId));
+      params.onJobs(jobs);
+    } catch (error) {
+      // A confirmed creation is complete even if the follow-up refresh fails.
+      if (!native || !created || typeof created !== "object" || !("id" in created)) throw error;
+      params.onError(t("Cron job created. Refresh the list to see updated jobs."));
+    }
     return "created";
   } catch (error) {
     const message = resolveCreateErrorMessage(error);

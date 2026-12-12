@@ -8,7 +8,56 @@ import {
   PING_PONG_TABLE_SURFACE_Y,
 } from "@/features/retro-office/core/constants";
 import { toWorld } from "@/features/retro-office/core/geometry";
+import {
+  DEFAULT_RENDER_DPR_FLOOR,
+  resolveRenderDpr,
+} from "@/features/retro-office/core/graphicsQuality";
 import type { RenderAgent } from "@/features/retro-office/core/types";
+
+export function AdaptiveDprController({
+  maxDpr,
+  onDprChange,
+}: {
+  maxDpr: number;
+  onDprChange: (dpr: number) => void;
+}) {
+  const get = useThree((state) => state.get);
+  const timing = useRef({ frames: 0, averageDelta: 1 / 60 });
+
+  useEffect(() => {
+    const resetTiming = () => {
+      timing.current = { frames: 0, averageDelta: 1 / 60 };
+    };
+    resetTiming();
+    onDprChange(resolveRenderDpr(window.devicePixelRatio, maxDpr));
+    document.addEventListener("visibilitychange", resetTiming);
+    return () => document.removeEventListener("visibilitychange", resetTiming);
+  }, [maxDpr, onDprChange]);
+
+  useFrame((_, delta) => {
+    if (document.visibilityState !== "visible") return;
+    const sample = timing.current;
+    // The first RAF after showing the tab may include the time spent hidden.
+    if (sample.frames > 0) {
+      sample.averageDelta = sample.averageDelta * 0.92 + delta * 0.08;
+    }
+    sample.frames += 1;
+    if (sample.frames % 45 !== 0) return;
+
+    const ceiling = resolveRenderDpr(window.devicePixelRatio, maxDpr);
+    const floor = Math.min(DEFAULT_RENDER_DPR_FLOOR, ceiling);
+    const currentDpr = get().viewport.dpr;
+    let nextDpr = THREE.MathUtils.clamp(currentDpr, floor, ceiling);
+    if (sample.averageDelta > 1 / 42) {
+      nextDpr = Math.max(floor, nextDpr - 0.1);
+    } else if (sample.averageDelta < 1 / 57) {
+      nextDpr = Math.min(ceiling, nextDpr + 0.05);
+    }
+    if (nextDpr !== currentDpr) onDprChange(nextDpr);
+  });
+
+  return null;
+}
 
 export function FloorRaycaster({
   enabled,
@@ -182,8 +231,65 @@ export function PingPongBall({
   );
 }
 
-export function GameLoop({ tick }: { tick: () => void }) {
-  useFrame(() => tick());
+export const GAME_LOOP_FPS = 60;
+export const MAX_GAME_LOOP_CATCH_UP_STEPS = 8;
+
+export const consumeGameLoopSteps = (
+  accumulator: number,
+  deltaSeconds: number,
+): { steps: number; remainder: number } => {
+  const safeAccumulator = Number.isFinite(accumulator)
+    ? Math.max(0, accumulator)
+    : 0;
+  const safeDelta = Number.isFinite(deltaSeconds)
+    ? Math.max(0, deltaSeconds)
+    : 0;
+  const accumulated = Math.min(
+    MAX_GAME_LOOP_CATCH_UP_STEPS,
+    safeAccumulator + safeDelta * GAME_LOOP_FPS,
+  );
+  const steps = Math.floor(accumulated);
+  return { steps, remainder: accumulated - steps };
+};
+
+export function GameLoop({
+  tick,
+  pauseWhenHidden = true,
+}: {
+  tick: () => void;
+  pauseWhenHidden?: boolean;
+}) {
+  const accumulatorRef = useRef(0);
+  const resumedRef = useRef(false);
+
+  useEffect(() => {
+    if (!pauseWhenHidden) return;
+    const markResumed = () => {
+      if (document.visibilityState === "visible") resumedRef.current = true;
+    };
+    document.addEventListener("visibilitychange", markResumed);
+    return () => document.removeEventListener("visibilitychange", markResumed);
+  }, [pauseWhenHidden]);
+
+  useFrame((_, delta) => {
+    if (pauseWhenHidden) {
+      if (document.visibilityState !== "visible") return;
+      if (resumedRef.current) {
+        resumedRef.current = false;
+        return;
+      }
+    }
+    // The scene simulation uses nominal 60 FPS steps. Catch up when the
+    // renderer produces fewer frames so movement and avatar animation do not
+    // become slower while pointer events remain responsive. Cap catch-up to
+    // avoid a spiral after a long tab/background stall.
+    const { steps, remainder } = consumeGameLoopSteps(
+      accumulatorRef.current,
+      delta,
+    );
+    accumulatorRef.current = remainder;
+    for (let step = 0; step < steps; step += 1) tick();
+  });
   return null;
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { buildStandupMeeting } from "@/lib/office/standup/service";
+import { getStandupGatewayKey } from "@/lib/office/standup/handoff-store";
 import { saveStandupMeeting } from "@/lib/office/standup/store";
 import type { StandupAgentSnapshot, StandupTriggerKind } from "@/lib/office/standup/types";
 import {
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       scheduledFor:
         typeof body.scheduledFor === "string" ? body.scheduledFor : null,
     });
+    meeting.handoffGatewayKey = getStandupGatewayKey(gatewayUrl) ?? undefined;
     saveStandupMeeting(meeting);
     if (trigger === "scheduled") {
       applyStudioSettingsPatch({

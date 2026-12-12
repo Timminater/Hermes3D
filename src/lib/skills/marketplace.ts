@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 import {
   buildSkillMissingDetails,
   canRemoveSkill,
@@ -144,19 +146,19 @@ const titleCaseWords = (value: string): string =>
 const buildFallbackCapabilities = (skill: SkillStatusEntry): string[] => {
   const capabilities: string[] = [];
   if (skill.primaryEnv) {
-    capabilities.push(`Uses ${skill.primaryEnv}.`);
+    capabilities.push(t("Uses {variable}.", { variable: skill.primaryEnv }));
   }
   if (skill.install.length > 0) {
-    capabilities.push("Supports guided dependency install.");
+    capabilities.push(t("Supports guided dependency install."));
   }
   if (skill.always) {
-    capabilities.push("Always available by policy.");
+    capabilities.push(t("Always available by policy."));
   }
   if (skill.homepage) {
-    capabilities.push("Has external docs.");
+    capabilities.push(t("Has external docs."));
   }
   if (capabilities.length === 0) {
-    capabilities.push("Reusable operational workflow.");
+    capabilities.push(t("Reusable operational workflow."));
   }
   return capabilities.slice(0, 3);
 };
@@ -186,11 +188,11 @@ const buildFallbackMetadata = (
           ? "Workspace"
           : "Community";
   return {
-    category,
+    category: t(category),
     tagline:
       skill.description.trim() ||
-      `${titleCaseWords(skill.name)} capability pack.`,
-    trustLabel,
+      t("{name} capability pack.", { name: titleCaseWords(skill.name) }),
+    trustLabel: t(trustLabel),
     capabilities: buildFallbackCapabilities(skill),
     featured: skill.bundled || source === "hermes-managed",
     rating: 4.2 + (seed % 7) / 10,
@@ -216,7 +218,10 @@ export const resolveSkillMarketplaceMetadata = (
   return {
     ...fallback,
     ...override,
-    capabilities: override.capabilities ?? fallback.capabilities,
+    category: override.category ? t(override.category) : fallback.category,
+    tagline: override.tagline ? t(override.tagline) : fallback.tagline,
+    capabilities: override.capabilities?.map((capability) => t(capability)) ?? fallback.capabilities,
+    editorBadge: override.editorBadge ? t(override.editorBadge) : undefined,
     poweredByName: packagedSkill?.creatorName,
     poweredByUrl: packagedSkill?.creatorUrl,
     hideStats: override.hideStats ?? Boolean(packagedSkill),
@@ -230,7 +235,7 @@ export const buildSkillMarketplaceEntry = (
   const missingDetails = buildSkillMissingDetails(skill);
   if (packagedSkill && !skill.baseDir.trim()) {
     missingDetails.unshift(
-      "Install this packaged Hermes3D skill to make it available on the gateway.",
+      t("Install this packaged Hermes3D skill to make it available on the gateway."),
     );
   }
   return {
@@ -262,7 +267,7 @@ export const buildSkillMarketplaceCollections = (
     .filter((entry) => entry.metadata.featured)
     .slice(0, 6);
   if (featured.length > 0) {
-    collections.push({ id: "featured", label: "Featured", entries: featured });
+    collections.push({ id: "featured", label: t("Featured"), entries: featured });
   }
 
   const hermes3d = entries.filter((entry) =>
@@ -278,7 +283,7 @@ export const buildSkillMarketplaceCollections = (
   if (installed.length > 0) {
     collections.push({
       id: "installed",
-      label: "Installed",
+      label: t("Installed"),
       entries: installed,
     });
   }
@@ -289,7 +294,7 @@ export const buildSkillMarketplaceCollections = (
   if (setupRequired.length > 0) {
     collections.push({
       id: "setup-required",
-      label: "Needs setup",
+      label: t("Needs setup"),
       entries: setupRequired,
     });
   }

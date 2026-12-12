@@ -1,9 +1,12 @@
 "use client";
 
+import { formatLocale, t, tError } from "@/i18n";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shouldPreferBrowserScreenshot } from "@/lib/office/browserPreview";
 import type { OfficeDeskMonitor } from "@/lib/office/deskMonitor";
+import type { LoadKanbanRunMonitor } from "@/lib/tasks/kanbanMonitor";
+import { KanbanRunMonitor } from "./KanbanRunMonitor";
 
 type BrowserPreviewSnapshot = {
   mediaUrl: string | null;
@@ -207,7 +210,7 @@ function MonitorBrowserContent({
             }}
             className="rounded-full border border-white/12 bg-white/6 px-4 py-2 text-[12px] font-semibold uppercase tracking-[0.18em] text-white/72 transition-colors hover:bg-white/10"
           >
-            {browserView === "screenshot" ? "Live Embed" : "Screenshot"}
+            {browserView === "screenshot" ? t("Live Embed") : t("Screenshot")}
           </button>
           {browserView === "screenshot" ? (
             <button
@@ -215,7 +218,7 @@ function MonitorBrowserContent({
               onClick={() => void browserPreview.refresh()}
               className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-4 py-2 text-[12px] font-semibold uppercase tracking-[0.18em] text-emerald-200 transition-colors hover:bg-emerald-400/20"
             >
-              Refresh Shot
+              {t("Refresh Shot")}
             </button>
           ) : null}
           <button
@@ -225,7 +228,7 @@ function MonitorBrowserContent({
             }
             className="rounded-full border border-sky-400/25 bg-sky-400/10 px-4 py-2 text-[12px] font-semibold uppercase tracking-[0.18em] text-sky-200 transition-colors hover:bg-sky-400/20"
           >
-            Open Browser
+            {t("Open Browser")}
           </button>
         </div>
         <div className="relative flex-1 bg-[#f4f7fb]">
@@ -233,7 +236,7 @@ function MonitorBrowserContent({
             <div className="relative flex h-full items-center justify-center overflow-hidden bg-[#0a0f12]">
               {browserPreview.mediaUrl ? (
                 <Image
-                  alt={`${monitor.agentName} browser screenshot`}
+                  alt={t("{name} browser screenshot", { name: monitor.agentName })}
                   src={browserPreview.mediaUrl}
                   fill
                   unoptimized
@@ -243,22 +246,22 @@ function MonitorBrowserContent({
               ) : (
                 <div className="rounded-2xl border border-white/10 bg-white/5 px-6 py-5 text-center font-mono text-[14px] text-white/68">
                   {browserPreview.loading
-                    ? "Capturing browser screenshot..."
-                    : browserPreview.error || "Waiting for browser screenshot."}
+                    ? t("Capturing browser screenshot...")
+                    : browserPreview.error ? tError(browserPreview.error) : t("Waiting for browser screenshot.")}
                 </div>
               )}
               <div className="pointer-events-none absolute right-4 top-4 rounded-full border border-white/10 bg-black/45 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-white/70">
                 {browserPreview.loading
-                  ? "Refreshing"
+                  ? t("Refreshing")
                   : browserPreview.capturedAt
-                    ? `Screenshot ${new Date(browserPreview.capturedAt).toLocaleTimeString()}`
-                    : "Screenshot fallback"}
+                    ? t("Screenshot {time}", { time: new Date(browserPreview.capturedAt).toLocaleTimeString(formatLocale()) })
+                    : t("Screenshot fallback")}
               </div>
             </div>
           ) : (
             <iframe
               ref={embedFrameRef}
-              title={`${monitor.agentName} browser preview`}
+              title={t("{name} browser preview", { name: monitor.agentName })}
               src={monitor.browserUrl ?? undefined}
               className="h-full w-full"
               onLoad={handleEmbedLoad}
@@ -274,7 +277,7 @@ function MonitorBrowserContent({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-black/10 bg-gradient-to-t from-black/50 to-transparent px-6 py-4 font-mono text-[13px] text-white/80">
             {monitor.entries.length > 0
               ? monitor.entries[monitor.entries.length - 1]?.text
-              : "Waiting for browser activity."}
+              : t("Waiting for browser activity.")}
           </div>
         </div>
       </div>
@@ -284,7 +287,31 @@ function MonitorBrowserContent({
 
 export function MonitorImmersiveContent({
   monitor,
+  loadRunMonitor,
 }: {
+  monitor: OfficeDeskMonitor;
+  loadRunMonitor?: LoadKanbanRunMonitor | null;
+}) {
+  const [view, setView] = useState<"kanban" | "desk">("kanban");
+  if (loadRunMonitor === undefined) return <DeskPreview monitor={monitor} />;
+  return (
+    <div className="absolute inset-0 flex flex-col bg-[#10181b]">
+      <nav aria-label={t("Desk monitor views")} className="flex gap-2 border-b border-[#314645] px-4 py-2 text-sm text-[#d9e8e4]">
+        <button type="button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}
+          className="rounded px-3 py-1 aria-pressed:bg-[#314645]">{t("Kanban activity")}</button>
+        <button type="button" aria-pressed={view === "desk"} onClick={() => setView("desk")}
+          className="rounded px-3 py-1 aria-pressed:bg-[#314645]">{t("Desk preview")}</button>
+      </nav>
+      <div className="relative min-h-0 flex-1">
+        {view === "kanban" ? (
+          <KanbanRunMonitor key={monitor.agentId} agentId={monitor.agentId} agentName={monitor.agentName} load={loadRunMonitor} />
+        ) : <DeskPreview monitor={monitor} />}
+      </div>
+    </div>
+  );
+}
+
+function DeskPreview({ monitor }: {
   monitor: OfficeDeskMonitor;
 }) {
   const browserUrl = monitor.mode === "browser" ? monitor.browserUrl : null;
@@ -344,7 +371,7 @@ export function MonitorImmersiveContent({
                 </div>
               </div>
               <div className="mt-5 px-2 text-[11px] uppercase tracking-[0.2em] text-white/28">
-                Agent
+                {t("Agent")}
               </div>
               <div className="rounded-md border border-white/6 bg-black/20 px-3 py-2 text-white/82">
                 {monitor.agentName}
@@ -365,7 +392,7 @@ export function MonitorImmersiveContent({
                 </div>
               </div>
               <div className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.18em] text-emerald-200/90">
-                {monitor.live ? "Live" : "Idle"}
+                {monitor.live ? t("Live") : t("Idle")}
               </div>
             </div>
             <div className="flex min-h-0 flex-1">
@@ -397,7 +424,7 @@ export function MonitorImmersiveContent({
                 </div>
                 <div className="h-[28%] border-t border-white/6 bg-[#18191d]">
                   <div className="border-b border-white/6 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-white/32">
-                    Terminal
+                    {t("Terminal")}
                   </div>
                   <div className="space-y-2 overflow-auto px-4 py-3 font-mono text-[13px] text-[#9cdcfe]">
                     {(
@@ -411,14 +438,14 @@ export function MonitorImmersiveContent({
                       </div>
                     ))}
                     {(editor?.terminalLines ?? []).length === 0 ? (
-                      <div className="text-white/35">No terminal output yet.</div>
+                      <div className="text-white/35">{t("No terminal output yet.")}</div>
                     ) : null}
                   </div>
                 </div>
               </div>
               <div className="flex w-[290px] flex-col border-l border-white/6 bg-[#1f2024]">
                 <div className="border-b border-white/6 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Agent Movement And Behavior
+                  {t("Agent Movement And Behavior")}
                 </div>
                 <div className="flex-1 space-y-3 overflow-auto px-4 py-4">
                   {monitor.entries.length > 0 ? (
@@ -436,8 +463,8 @@ export function MonitorImmersiveContent({
                         }`}
                       >
                         <div className="mb-2 text-[10px] uppercase tracking-[0.22em] text-white/28">
-                          {entry.kind}
-                          {entry.live ? " · live" : ""}
+                          {t(entry.kind)}
+                          {entry.live ? t(" · live") : ""}
                         </div>
                         <div className="whitespace-pre-wrap break-words font-mono text-[12px] leading-5 text-white/76">
                           {entry.text}
@@ -446,7 +473,7 @@ export function MonitorImmersiveContent({
                     ))
                   ) : (
                     <div className="rounded-lg border border-white/8 bg-white/[0.03] px-3 py-4 text-[12px] text-white/40">
-                      No live activity yet.
+                      {t("No live activity yet.")}
                     </div>
                   )}
                 </div>
@@ -456,11 +483,11 @@ export function MonitorImmersiveContent({
               <div className="flex items-center gap-4">
                 <span>{editor?.language ?? "tsx"}</span>
                 <span>UTF-8</span>
-                <span>Spaces: 2</span>
+                <span>{t("Spaces: 2")}</span>
               </div>
               <div className="flex items-center gap-4 text-white/85">
-                <span>Ln {editor?.cursorLine ?? 1}</span>
-                <span>Col {editor?.cursorColumn ?? 1}</span>
+                <span>{t("Ln")} {editor?.cursorLine ?? 1}</span>
+                <span>{t("Col")} {editor?.cursorColumn ?? 1}</span>
               </div>
             </div>
           </div>

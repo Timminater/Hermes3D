@@ -18,7 +18,7 @@ export type ApprovalRecord = {
   createdAtMs: number;
   expiresAtMs: number;
   resolvedAtMs: number | null;
-  decision: ExecApprovalDecision | null;
+  decision: ExecApprovalDecision | "cancelled" | null;
   resolvedBy: string | null;
 };
 

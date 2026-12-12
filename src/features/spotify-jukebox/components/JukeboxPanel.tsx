@@ -1,5 +1,6 @@
 "use client";
 
+import { t, tError } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
 import { useJukeboxStore } from "../store";
@@ -75,7 +76,7 @@ export function JukeboxPanel({ onClose }: JukeboxPanelProps) {
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-400/70">
                 Soundhermes
               </div>
-              <h2 className="text-base font-semibold text-white">Office Jukebox</h2>
+              <h2 className="text-base font-semibold text-white">{t("Office Jukebox")}</h2>
             </div>
           </div>
           <button
@@ -83,7 +84,7 @@ export function JukeboxPanel({ onClose }: JukeboxPanelProps) {
             onClick={onClose}
             className="rounded-full border border-white/10 px-4 py-1.5 text-sm text-slate-400 transition hover:bg-white/5 hover:text-white"
           >
-            Close
+            {t("Close")}
           </button>
         </div>
 
@@ -124,7 +125,11 @@ function SetupView() {
       setIsRedirecting(false);
       return;
     }
-    popup.document.write("<p style=\"font-family: sans-serif; padding: 24px;\">Redirecting to Spotify...</p>");
+    const redirectMessage = popup.document.createElement("p");
+    redirectMessage.style.fontFamily = "sans-serif";
+    redirectMessage.style.padding = "24px";
+    redirectMessage.textContent = t("Redirecting to Spotify...");
+    popup.document.body.append(redirectMessage);
     await startSpotifyAuth(inputId.trim(), redirectUri, popup);
     setIsRedirecting(false);
   };
@@ -132,26 +137,26 @@ function SetupView() {
   return (
     <div className="space-y-6 p-6">
       <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 px-4 py-3 text-sm text-cyan-100">
-        Keep Hermes3D open on <code className="rounded bg-slate-900/70 px-1">{localhostOrigin}</code>.
-        Spotify will redirect to your ngrok callback, which sends the auth code back into this window.
+        {t("Keep Hermes3D open on")}{" "}<code className="rounded bg-slate-900/70 px-1">{localhostOrigin}</code>.
+        {" "}{t("Spotify will redirect to your ngrok callback, which sends the auth code back into this window.")}
       </div>
 
       {!callbackLooksValid && callbackBaseUrl.trim().length > 0 && (
         <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          Enter a valid HTTPS ngrok URL, for example <code className="rounded bg-slate-900/70 px-1">https://your-id.ngrok-free.app</code>.
+          {t("Enter a valid HTTPS ngrok URL, for example")}{" "}<code className="rounded bg-slate-900/70 px-1">https://your-id.ngrok-free.app</code>.
         </div>
       )}
 
       {/* What you need card. */}
       <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-5">
         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-300">
-          <span>⚠️</span> What you need before connecting
+          <span>⚠️</span> {t("What you need before connecting")}
         </h3>
         <ol className="space-y-3 text-sm text-slate-300">
           <li className="flex gap-2">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-300">1</span>
             <span>
-              Go to{" "}
+              {t("Go to")}{" "}
               <a
                 href="https://developer.spotify.com/dashboard"
                 target="_blank"
@@ -160,13 +165,13 @@ function SetupView() {
               >
                 developer.spotify.com/dashboard
               </a>{" "}
-              and create an app (or use an existing one).
+              {t("and create an app (or use an existing one).")}
             </span>
           </li>
           <li className="flex gap-2">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-300">2</span>
             <span>
-              In your Spotify app settings, add this <strong className="text-white">Redirect URI</strong>:
+              {t("In your Spotify app settings, add this")}{" "}<strong className="text-white">{t("Redirect URI")}</strong>:
             </span>
           </li>
           {redirectUri && (
@@ -179,28 +184,28 @@ function SetupView() {
                 onClick={() => navigator.clipboard.writeText(redirectUri)}
                 className="mt-1.5 text-xs text-slate-500 hover:text-slate-300"
               >
-                Copy to clipboard
+                {t("Copy to clipboard")}
               </button>
             </li>
           )}
           <li className="flex gap-2">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-300">3</span>
-            <span>Paste your public <strong className="text-white">ngrok URL</strong> below, then use the exact redirect shown here in Spotify.</span>
+            <span>{t("Paste your public")}{" "}<strong className="text-white">{t("ngrok URL")}</strong>{" "}{t("below, then use the exact redirect shown here in Spotify.")}</span>
           </li>
           <li className="flex gap-2">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-300">4</span>
-            <span>Keep this local office tab open while authenticating. The popup callback will hand the code back to this page.</span>
+            <span>{t("Keep this local office tab open while authenticating. The popup callback will hand the code back to this page.")}</span>
           </li>
           <li className="flex gap-2">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-xs font-bold text-amber-300">5</span>
-            <span>Make sure Spotify is open and playing on at least one device before using playback controls.</span>
+            <span>{t("Make sure Spotify is open and playing on at least one device before using playback controls.")}</span>
           </li>
         </ol>
       </div>
 
       <div className="space-y-2">
         <label className="block text-sm font-medium text-slate-300">
-          ngrok Public URL
+          {t("ngrok Public URL")}
         </label>
         <input
           type="url"
@@ -210,24 +215,24 @@ function SetupView() {
           className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-2.5 font-mono text-sm text-white placeholder-slate-600 focus:border-cyan-500/50 focus:outline-none focus:ring-1 focus:ring-cyan-500/30"
         />
         <p className="text-xs text-slate-500">
-          This is only used for the Spotify OAuth callback bridge. Your app can stay on {localhostOrigin}.
+          {t("This is only used for the Spotify OAuth callback bridge. Your app can stay on {origin}.", { origin: localhostOrigin })}
         </p>
       </div>
 
       {/* Client ID input. */}
       <div className="space-y-2">
         <label className="block text-sm font-medium text-slate-300">
-          Spotify Client ID
+          {t("Spotify Client ID")}
         </label>
         <input
           type="text"
           value={inputId}
           onChange={(e) => setInputId(e.target.value)}
-          placeholder="e.g. 1a2b3c4d5e6f…"
+          placeholder={t("e.g. 1a2b3c4d5e6f…")}
           className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-2.5 font-mono text-sm text-white placeholder-slate-600 focus:border-cyan-500/50 focus:outline-none focus:ring-1 focus:ring-cyan-500/30"
         />
         <p className="text-xs text-slate-500">
-          Stored locally in your browser. Never sent to any server other than Spotify.
+          {t("Stored locally in your browser. Never sent to any server other than Spotify.")}
         </p>
       </div>
 
@@ -237,7 +242,7 @@ function SetupView() {
         onClick={handleConnect}
         className="w-full rounded-xl bg-[#1DB954] py-3 text-sm font-semibold text-black transition hover:bg-[#1ed760] active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {isRedirecting ? "Opening Spotify…" : "Connect with Spotify"}
+        {isRedirecting ? t("Opening Spotify…") : t("Connect with Spotify")}
       </button>
     </div>
   );
@@ -292,19 +297,19 @@ function PlayerView() {
     <div className="flex flex-col gap-4 p-6">
       {error && (
         <div className="rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-400">
-          {error}
+          {tError(error)}
         </div>
       )}
 
       {/* Now playing. */}
       <div className="rounded-2xl border border-white/5 bg-slate-900/60 p-4">
         <div className="mb-3 font-mono text-[10px] uppercase tracking-[0.2em] text-slate-500">
-          Now playing
+          {t("Now playing")}
         </div>
         {isLoadingPlayer && !track ? (
           <div className="flex items-center gap-3 text-slate-500">
             <RunningAvatarLoader size={16} trackWidth={32} inline />
-            <span className="text-sm">Loading player…</span>
+            <span className="text-sm">{t("Loading player…")}</span>
           </div>
         ) : track ? (
           <div className="flex items-center gap-4">
@@ -326,19 +331,19 @@ function PlayerView() {
           </div>
         ) : (
           <p className="text-sm text-slate-500">
-            No active playback. Open Spotify on a device first, then hit play.
+            {t("No active playback. Open Spotify on a device first, then hit play.")}
           </p>
         )}
 
         {/* Transport controls. */}
         <div className="mt-4 flex items-center justify-center gap-4">
-          <ControlButton icon="⏮" onClick={() => void previous()} title="Previous" />
+          <ControlButton icon="⏮" onClick={() => void previous()} title={t("Previous")} />
           {playerState?.isPlaying ? (
-            <ControlButton icon="⏸" onClick={() => void pause()} title="Pause" large />
+            <ControlButton icon="⏸" onClick={() => void pause()} title={t("Pause")} large />
           ) : (
-            <ControlButton icon="▶" onClick={() => void resume()} title="Play" large />
+            <ControlButton icon="▶" onClick={() => void resume()} title={t("Play")} large />
           )}
-          <ControlButton icon="⏭" onClick={() => void next()} title="Next" />
+          <ControlButton icon="⏭" onClick={() => void next()} title={t("Next")} />
         </div>
 
         {/* Volume. */}
@@ -347,6 +352,7 @@ function PlayerView() {
             <span className="text-sm text-slate-500">🔈</span>
             <input
               type="range"
+              aria-label={t("Volume")}
               min={0}
               max={100}
               value={playerState.volumePercent}
@@ -363,14 +369,14 @@ function PlayerView() {
       {/* Search. */}
       <div>
         <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-slate-500">
-          Search tracks
+          {t("Search tracks")}
         </div>
         <div className="relative">
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Artist, song, or album…"
+            placeholder={t("Artist, song, or album…")}
             className="w-full rounded-xl border border-white/10 bg-slate-900 py-2.5 pl-4 pr-10 text-sm text-white placeholder-slate-600 focus:border-cyan-500/50 focus:outline-none focus:ring-1 focus:ring-cyan-500/30"
           />
           {isSearching && (
@@ -396,7 +402,7 @@ function PlayerView() {
           onClick={disconnect}
           className="text-xs text-slate-600 underline underline-offset-2 hover:text-slate-400"
         >
-          Disconnect Spotify
+          {t("Disconnect Spotify")}
         </button>
       </div>
     </div>
@@ -457,7 +463,7 @@ function SearchResult({
         onClick={onPlay}
         className="shrink-0 rounded-full border border-cyan-500/30 px-3 py-1 text-xs font-medium text-cyan-400 transition hover:bg-cyan-500/10"
       >
-        Play
+        {t("Play")}
       </button>
     </li>
   );

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { buildAgentMainSessionKey, type GatewayClient } from "@/lib/gateway/GatewayClient";
 import {
   removeGatewayAgentFromConfigOnly,
@@ -14,7 +15,7 @@ import {
 const normalizeRequired = (value: string, field: string): string => {
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new Error(`${field} is required.`);
+    throw new Error(t("{field} is required.", { field }));
   }
   return trimmed;
 };
@@ -41,9 +42,12 @@ const validateWorkspaceInstallTarget = (params: {
     const targetLabel =
       normalizeOptional(params.agentName) ||
       normalizeOptional(params.agentId) ||
-      "the selected agent";
+      t("the selected agent");
     throw new Error(
-      `Cannot install a packaged skill because the workspace reported for ${targetLabel} resolves to the gateway root workspace (${params.workspaceDir}). Re-select the agent and refresh the marketplace before installing.`
+      t("Cannot install a packaged skill because the workspace reported for {agent} resolves to the gateway root workspace ({workspace}). Re-select the agent and refresh the marketplace before installing.", {
+        agent: targetLabel,
+        workspace: params.workspaceDir,
+      })
     );
   }
 };
@@ -94,10 +98,13 @@ export const installPackagedSkillViaGatewayAgent = async (params: {
   client: GatewayClient;
   request: PackagedSkillInstallRequest;
 }): Promise<PackagedSkillInstallResult> => {
+  if (params.client.getLastHello?.()?.adapterType === "hermes-agent") {
+    throw new Error("Use the native Hermes skill manager to install skills in this profile.");
+  }
   const packageId = normalizeRequired(params.request.packageId, "packageId");
   const packagedSkill = getPackagedSkillById(packageId);
   if (!packagedSkill) {
-    throw new Error(`Unknown packaged skill: ${packageId}`);
+    throw new Error(t("Unknown packaged skill: {packageId}", { packageId }));
   }
   if (params.request.source !== "hermes-workspace") {
     throw new Error("Gateway-native packaged install currently supports workspace skills only.");

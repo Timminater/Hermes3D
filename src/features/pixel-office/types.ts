@@ -133,6 +133,9 @@ export type PixelMapObject = {
 
 export type PixelZoneKind =
   | "team_pod"
+  | "department"
+  | "lead_office"
+  | "director_office"
   | "meeting"
   | "lounge"
   | "kitchen"
@@ -207,6 +210,8 @@ export type PixelOfficeMap = {
   stations: PixelStation[];
   /** Where new agents appear before walking to their spot. */
   spawn: { tx: number; ty: number };
+  /** Initial camera focus when the layout extends beyond the HQ. */
+  cameraFocus?: { tx: number; ty: number };
 };
 
 /** Object kinds that block movement by default. */

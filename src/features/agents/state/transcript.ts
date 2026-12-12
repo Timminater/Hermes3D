@@ -32,6 +32,8 @@ export type TranscriptEntryKind = "meta" | "user" | "assistant" | "thinking" | "
 
 export type TranscriptEntryRole = "user" | "assistant" | "tool" | "system" | "other";
 
+export type TranscriptTerminalNotice = "aborted" | "error";
+
 export type TranscriptEntrySource =
   | "local-send"
   | "runtime-chat"
@@ -51,6 +53,8 @@ export type TranscriptEntry = {
   sequenceKey: number;
   confirmed: boolean;
   fingerprint: string;
+  outputTokens?: number;
+  terminalNotice?: TranscriptTerminalNotice;
 };
 
 export type TranscriptAppendMeta = {
@@ -62,6 +66,8 @@ export type TranscriptAppendMeta = {
   kind?: TranscriptEntryKind;
   entryId?: string;
   confirmed?: boolean;
+  outputTokens?: number;
+  terminalNotice?: TranscriptTerminalNotice;
 };
 
 export type BuildTranscriptEntriesFromLinesParams = {
@@ -73,6 +79,7 @@ export type BuildTranscriptEntriesFromLinesParams = {
   defaultTimestampMs?: number | null;
   confirmed?: boolean;
   entryIdPrefix?: string;
+  terminalNotices?: ReadonlyMap<number, TranscriptTerminalNotice>;
 };
 
 export type MergeTranscriptEntriesResult = {
@@ -229,6 +236,8 @@ export const areTranscriptEntriesEqual = (
     if (a.text !== b.text) return false;
     if (a.timestampMs !== b.timestampMs) return false;
     if (a.confirmed !== b.confirmed) return false;
+    if (a.outputTokens !== b.outputTokens) return false;
+    if (a.terminalNotice !== b.terminalNotice) return false;
   }
   return true;
 };
@@ -245,6 +254,8 @@ export const createTranscriptEntryFromLine = (params: {
   kind?: TranscriptEntryKind;
   entryId?: string;
   confirmed?: boolean;
+  outputTokens?: number;
+  terminalNotice?: TranscriptTerminalNotice;
 }): TranscriptEntry | null => {
   const text = params.line;
   if (!text) return null;
@@ -283,6 +294,9 @@ export const createTranscriptEntryFromLine = (params: {
     sequenceKey: params.sequenceKey,
     confirmed: params.confirmed ?? params.source === "history",
     fingerprint,
+    ...(params.terminalNotice ? { terminalNotice: params.terminalNotice } : {}),
+    ...(typeof params.outputTokens === "number" && Number.isSafeInteger(params.outputTokens) && params.outputTokens > 0
+      ? { outputTokens: params.outputTokens } : {}),
   };
 };
 
@@ -295,13 +309,14 @@ export const buildTranscriptEntriesFromLines = ({
   defaultTimestampMs = null,
   confirmed,
   entryIdPrefix,
+  terminalNotices,
 }: BuildTranscriptEntriesFromLinesParams): TranscriptEntry[] => {
   // `activeTimestamp` lets meta markdown stamp the lines that follow, which keeps transcript
   // reconstruction stable when history returns grouped timestamp markers instead of per-line times.
   const entries: TranscriptEntry[] = [];
   let cursor = startSequence;
   let activeTimestamp = defaultTimestampMs;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const parsedMeta = isMetaMarkdown(line) ? parseMetaMarkdown(line) : null;
     if (parsedMeta && typeof parsedMeta.timestamp === "number") {
       activeTimestamp = parsedMeta.timestamp;
@@ -317,6 +332,7 @@ export const buildTranscriptEntriesFromLines = ({
       role: parsedMeta?.role,
       kind: parsedMeta ? "meta" : undefined,
       confirmed,
+      terminalNotice: terminalNotices?.get(index),
       entryId: entryIdPrefix
         ? `${entryIdPrefix}:${cursor}:${fnv1a(line)}`
         : undefined,
@@ -351,6 +367,7 @@ const findHistoryMatchCandidateIndex = (
     if (matchedCandidateIndexes.has(i)) continue;
     if (candidate.sessionKey !== historyEntry.sessionKey) continue;
     if (candidate.kind !== historyEntry.kind || candidate.role !== historyEntry.role) continue;
+    if (candidate.terminalNotice !== historyEntry.terminalNotice) continue;
     if (normalizeComparableText(candidate.text) !== normalizedTarget) continue;
     candidates.push(i);
   }

@@ -24,6 +24,8 @@ type AgentsListResult = {
     id: string;
     name?: string;
     role?: string;
+    model?: string;
+    modelProvider?: string;
     identity?: {
       name?: string;
       theme?: string;
@@ -236,7 +238,9 @@ export const deriveHydrateAgentFleetResult = (
     const model =
       modelProvider && modelId
         ? `${modelProvider}/${modelId}`
-        : resolveDefaultModelForAgent(agent.id, input.configSnapshot);
+        : agent.modelProvider?.trim() && agent.model?.trim()
+          ? `${agent.modelProvider.trim()}/${agent.model.trim()}`
+          : resolveDefaultModelForAgent(agent.id, input.configSnapshot);
     const thinkingLevel =
       typeof mainSession?.thinkingLevel === "string" ? mainSession.thinkingLevel : null;
     const sessionExecHost = normalizeExecHost(mainSession?.execHost);

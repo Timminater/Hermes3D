@@ -1,3 +1,4 @@
+import { t, tError } from "@/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createRafBatcher } from "@/lib/dom";
@@ -43,6 +44,7 @@ const buildQueuedAttachmentMessage = (message: string, attachments: RuntimeAttac
 
 export type UseChatInteractionControllerParams = {
   client: GatewayClientLike;
+  skipSessionSettingsSync?: boolean;
   status: GatewayStatus;
   agents: AgentState[];
   dispatch: (action: ChatInteractionDispatchAction) => void;
@@ -55,6 +57,7 @@ export type UseChatInteractionControllerParams = {
   setInspectSidebarNull: () => void;
   setMobilePaneChat: () => void;
   draftDebounceMs?: number;
+  draftScope?: string;
 };
 
 export type ChatInteractionController = {
@@ -72,6 +75,7 @@ export type ChatInteractionController = {
 export function useChatInteractionController(
   params: UseChatInteractionControllerParams
 ): ChatInteractionController {
+  const { dispatch, draftDebounceMs, draftScope } = params;
   const [stopBusyAgentId, setStopBusyAgentId] = useState<string | null>(null);
   const stopBusyAgentIdRef = useRef<string | null>(stopBusyAgentId);
   const pendingDraftValuesRef = useRef<Map<string, string>>(new Map());
@@ -103,13 +107,13 @@ export function useChatInteractionController(
       const value = pendingDraftValuesRef.current.get(flushIntent.agentId);
       if (value === undefined) return;
       pendingDraftValuesRef.current.delete(flushIntent.agentId);
-      params.dispatch({
+      dispatch({
         type: "updateAgent",
         agentId: flushIntent.agentId,
-        patch: { draft: value },
+        patch: { draft: value, draftScope },
       });
     },
-    [params]
+    [dispatch, draftScope]
   );
 
   useEffect(() => {
@@ -176,10 +180,15 @@ export function useChatInteractionController(
 
       const timerIntent = planDraftTimerIntent({
         agentId,
-        delayMs: params.draftDebounceMs,
+        delayMs: draftDebounceMs,
       });
       if (timerIntent.kind !== "schedule") {
         pendingDraftTimersRef.current.delete(agentId);
+        return;
+      }
+
+      if (timerIntent.delayMs === 0) {
+        flushPendingDraft(agentId);
         return;
       }
 
@@ -192,15 +201,15 @@ export function useChatInteractionController(
         });
         if (flushIntent.kind !== "flush" || pendingValue === undefined) return;
         pendingDraftValuesRef.current.delete(agentId);
-        params.dispatch({
+        dispatch({
           type: "updateAgent",
           agentId,
-          patch: { draft: pendingValue },
+          patch: { draft: pendingValue, draftScope },
         });
       }, timerIntent.delayMs);
       pendingDraftTimersRef.current.set(agentId, timer);
     },
-    [params]
+    [flushPendingDraft, draftDebounceMs, draftScope, dispatch]
   );
 
   const handleSend = useCallback(
@@ -223,7 +232,7 @@ export function useChatInteractionController(
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: "Error: Agent not found.",
+          line: t("Error: Agent not found."),
         });
         return;
       }
@@ -238,6 +247,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,
@@ -276,6 +286,7 @@ export function useChatInteractionController(
       clearPendingLivePatch(agent.agentId);
       await sendChatMessageViaStudio({
         client: params.client,
+        skipSessionSettingsSync: params.skipSessionSettingsSync,
         dispatch: params.dispatch,
         getAgent: (currentAgentId) =>
           params.getAgents().find((entry) => entry.agentId === currentAgentId) ?? null,
@@ -333,13 +344,13 @@ export function useChatInteractionController(
           sessionKey: stopIntent.sessionKey,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to stop run.";
+        const message = err instanceof Error ? err.message : t("Failed to stop run.");
         params.setError(message);
         console.error(message);
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: `Stop failed: ${message}`,
+          line: t("Stop failed: {message}", { message: tError(message) }),
         });
       } finally {
         setStopBusyAgentId((current) => {
@@ -383,12 +394,12 @@ export function useChatInteractionController(
         params.setInspectSidebarNull();
         params.setMobilePaneChat();
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to start new session.";
+        const message = err instanceof Error ? err.message : t("Failed to start new session.");
         params.setError(message);
         params.dispatch({
           type: "appendOutput",
           agentId,
-          line: `New session failed: ${message}`,
+          line: t("New session failed: {message}", { message: tError(message) }),
         });
       }
     },

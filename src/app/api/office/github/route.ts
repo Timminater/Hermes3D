@@ -20,6 +20,7 @@ type ReviewRequestBody = {
   line?: number;
   side?: GitHubInlineCommentSide;
   commitId?: string | null;
+  project?: string | null;
 };
 
 const parsePullRequestNumber = (value: string | null): number | null => {
@@ -33,14 +34,15 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const repo = (searchParams.get("repo") ?? "").trim();
+    const project = searchParams.get("project");
     const number = parsePullRequestNumber(searchParams.get("number"));
     if (repo && number) {
-      return NextResponse.json(loadGitHubPullRequestDetail({ repo, number }), {
+      return NextResponse.json(loadGitHubPullRequestDetail({ repo, number, project }), {
         headers: { "Cache-Control": "no-store" },
       });
     }
 
-    return NextResponse.json(loadGitHubDashboard(), {
+    return NextResponse.json(loadGitHubDashboard(project), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
@@ -87,6 +89,7 @@ export async function POST(request: Request) {
         number,
         action,
         body: commentBody,
+        project: body.project,
       });
       return NextResponse.json(result, {
         headers: { "Cache-Control": "no-store" },
@@ -108,6 +111,7 @@ export async function POST(request: Request) {
       side,
       body: commentBody,
       commitId: typeof body.commitId === "string" ? body.commitId : null,
+      project: body.project,
     });
     return NextResponse.json(result, {
       headers: { "Cache-Control": "no-store" },

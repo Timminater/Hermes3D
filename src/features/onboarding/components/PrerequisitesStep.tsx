@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 /**
  * PrerequisitesStep — Tells users what they need before connecting.
  */
@@ -28,8 +29,7 @@ const prerequisites = [
 export const PrerequisitesStep = () => (
   <div className="space-y-2.5">
     <p className="text-[13px] leading-5 text-white/70">
-      Make sure you have these ready before connecting. If you already have
-      Hermes running, you can skip this step.
+      {t("Make sure you have these ready before connecting. If you already have Hermes running, you can skip this step.")}
     </p>
 
     <div className="space-y-1.5">
@@ -40,8 +40,8 @@ export const PrerequisitesStep = () => (
         >
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white/30" />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold text-white">{label}</p>
-            <p className="mt-0.5 text-[10px] leading-4 text-white/55">{detail}</p>
+            <p className="text-[11px] font-semibold text-white">{t(label)}</p>
+            <p className="mt-0.5 text-[10px] leading-4 text-white/55">{t(detail)}</p>
             {"command" in rest ? (
               <code className="mt-1 block rounded bg-black/40 px-2 py-0.5 font-mono text-[10px] text-amber-300">
                 {rest.command}
@@ -54,7 +54,7 @@ export const PrerequisitesStep = () => (
                 rel="noopener noreferrer"
                 className="mt-1 inline-flex items-center gap-1 text-[10px] leading-4 text-amber-300 hover:text-amber-200"
               >
-                {rest.linkLabel ?? "Learn more"}
+                {t(rest.linkLabel ?? "Learn more")}
                 <ExternalLink className="h-3 w-3" />
               </a>
             ) : null}
@@ -64,14 +64,14 @@ export const PrerequisitesStep = () => (
     </div>
 
     <p className="text-[10px] leading-4 text-white/40">
-      Need help? Check the{" "}
+      {t("Need help? Check the")}{" "}
       <a
         href="https://github.com/iamlukethedev/Hermes3D"
         target="_blank"
         rel="noopener noreferrer"
         className="text-amber-300/70 hover:text-amber-200"
       >
-        Hermes3D repository
+        {t("Hermes3D repository")}
       </a>
       .
     </p>

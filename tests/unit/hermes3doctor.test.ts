@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveEffectiveGateway } from "../../server/studio-settings";
 
 import {
   buildCustomRuntimeWarnings,
@@ -34,8 +35,8 @@ describe("hermes3doctor core", () => {
         },
       },
       upstreamGateway: {
-        url: "ws://localhost:18789",
-        token: "file-token",
+        url: "ws://localhost:18790",
+        token: "",
         adapterType: "hermes",
       },
       env: process.env,
@@ -51,6 +52,38 @@ describe("hermes3doctor core", () => {
       { url: string; token: string }
     >;
     expect(profiles.demo?.url).toBe("ws://localhost:18789");
+  });
+
+  it("uses the effective deployment profile ahead of saved profiles", () => {
+    const saved = {
+      adapterType: "demo",
+      url: "ws://localhost:18789",
+      token: "saved-demo",
+      profiles: {
+        demo: { url: "ws://localhost:18789", token: "saved-demo" },
+        "hermes-agent": { url: "https://previous.example", token: "saved-native" },
+      },
+    };
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: "test",
+      HERMES3D_GATEWAY_URL: "https://deployed.example",
+      HERMES3D_GATEWAY_TOKEN: "deployment-credential",
+      HERMES3D_GATEWAY_ADAPTER_TYPE: "hermes-agent",
+    };
+    const runtime = resolveRuntimeContext({
+      settings: { gateway: saved },
+      upstreamGateway: resolveEffectiveGateway(saved, env),
+      env,
+    });
+    expect(runtime).toMatchObject({
+      adapterType: "hermes-agent",
+      gatewayUrl: env.HERMES3D_GATEWAY_URL,
+      token: env.HERMES3D_GATEWAY_TOKEN,
+      profiles: {
+        demo: saved.profiles.demo,
+        "hermes-agent": { url: env.HERMES3D_GATEWAY_URL, token: env.HERMES3D_GATEWAY_TOKEN },
+      },
+    });
   });
 
   it("warns on insecure remote websocket and public studio without access token", () => {
@@ -279,10 +312,12 @@ describe("hermes3doctor core", () => {
       summary: DOCTOR_STATUSES.warn,
       runtimeContext: {
         adapterType: "hermes",
-        gatewayUrl: "ws://localhost:18789",
-        token: "",
-        tokenConfigured: false,
-        profiles: {},
+        gatewayUrl: "ws://user:embedded-secret@localhost:18789/?token=query-secret",
+        token: "saved-secret",
+        tokenConfigured: true,
+        profiles: {
+          hermes: { url: "ws://localhost:18789/?ticket=ticket-secret", token: "saved-secret" },
+        },
       },
       paths: {
         stateDir: "C:/tmp/.hermes",
@@ -302,9 +337,13 @@ describe("hermes3doctor core", () => {
       summary: DOCTOR_STATUSES.warn,
       runtimeContext: {
         adapterType: "hermes",
+        gatewayUrl: "ws://localhost:18789/",
+        tokenConfigured: true,
+        profiles: { hermes: { url: "ws://localhost:18789/", tokenConfigured: true } },
       },
       checks: [{ label: "Gateway token" }],
     });
+    expect(JSON.stringify(report)).not.toContain("secret");
   });
 
   it("formats a grouped terminal report with configured profiles", () => {
