@@ -114,6 +114,12 @@ Then open `http://localhost:3000` and configure the gateway URL and token in Stu
 Studio now also persists the selected backend mode (`Hermes`, `Demo`, `Local`, `Hermes3D`, or `Custom`) and
 shows the active backend reported by the connected gateway.
 
+### Studio language
+
+Studio recognizes English and Dutch from the browser, including `nl-NL` and `nl-BE`. You can switch on the sign-in screen, during setup or under **Studio settings → Language**. Save drafts before switching because Studio reloads.
+
+Kies **Studio-instellingen → Taal → Nederlands**. Je keuze geldt voor deze browser. Lees de [Nederlandse taalhandleiding](docs/phases/i18n.md) voor de instellingen, vertaalregels en controles.
+
 ### Runtime profiles
 
 If you are integrating an orchestrator-backed runtime through the direct
@@ -304,6 +310,7 @@ After signing in, check `/api/health` for `ok: true`, the build ID in the JSON b
 - `npm run build` builds the production Next.js app.
 - `npm run start` starts the production server.
 - `npm run lint` runs ESLint.
+- `npm run i18n:check` checks Dutch messages, placeholders and static translation calls.
 - `npm run typecheck` runs TypeScript without emitting output.
 - `npm run test` runs unit tests with Vitest.
 - `npm run e2e` runs Playwright tests.

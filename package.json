@@ -11,6 +11,7 @@
     "build": "next build",
     "start": "node server/index.js",
     "lint": "eslint .",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "cleanup:ux-artifacts": "node scripts/cleanup-ux-artifacts.mjs",
     "studio:setup": "node scripts/studio-setup.js",
     "doctor": "node scripts/hermes3doctor.mjs",

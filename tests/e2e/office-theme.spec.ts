@@ -1,8 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { stubStudioRoute } from "./helpers/studioRoute";
 
-test("switches the 3D office theme in place and restores it after reload", async ({ page }) => {
-  test.setTimeout(240_000);
+async function openOffice(page: Page) {
   await page.setViewportSize({ width: 440, height: 400 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
@@ -26,7 +25,11 @@ test("switches the 3D office theme in place and restores it after reload", async
   );
   await page.goto("/office");
   expect(await (await preferencesResponse).json()).toEqual({ preferences });
+}
 
+test("switches the 3D office theme in place and restores it after reload", async ({ page }) => {
+  test.setTimeout(240_000);
+  await openOffice(page);
   const scene = page.getByTestId("office-3d-scene");
   const canvas = scene.locator("canvas");
   const settings = page.getByRole("button", { name: "Studio settings" });
@@ -55,4 +58,21 @@ test("switches the 3D office theme in place and restores it after reload", async
   await expect(theme).toHaveValue("forest-lodge");
   await theme.selectOption("classic", { timeout: 20_000 });
   await expect(scene).toHaveAttribute("data-office-theme", "classic", { timeout: 15_000 });
+});
+
+test.describe("Dutch 3D office", () => {
+  test.use({ locale: "nl-NL" });
+
+  test("uses Dutch controls while preserving layout identifiers", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openOffice(page);
+    const scene = page.getByTestId("office-3d-scene");
+    await expect(scene).toHaveAttribute("data-office-layout", "standard", { timeout: 40_000 });
+    await page.getByRole("button", { name: "Studio-instellingen" }).press("Enter", { timeout: 20_000 });
+    const theme = page.getByRole("combobox", { name: "Thema van het 3D-kantoor" });
+    await expect(theme).toHaveValue("classic");
+    const layout = page.getByRole("combobox", { name: "Indeling van het 3D-kantoor" });
+    await layout.selectOption({ label: "Binnenplaats" }, { timeout: 20_000 });
+    await expect(scene).toHaveAttribute("data-office-layout", "courtyard", { timeout: 20_000 });
+  });
 });

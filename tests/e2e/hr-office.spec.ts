@@ -123,3 +123,35 @@ test("omits HR from Headquarters when the gateway lacks HR capabilities", async 
   expect(actions).toEqual([]);
   expect(calls.filter((method) => method.startsWith("hr.") || method === "chat.send")).toEqual([]);
 });
+
+test.describe("Dutch HR", () => {
+  test.use({ locale: "nl-BE" });
+
+  test("translates staffing controls and preserves the submitted task and protocol", async ({ page }) => {
+    test.setTimeout(60_000);
+    const { calls, actions } = await installGatewayFixture(page, true);
+    await page.goto("/office");
+    await expect.poll(() => calls.includes("agents.list"), { timeout: 25_000 }).toBe(true);
+    await page.getByRole("button", { name: "Zijbalk van het hoofdkantoor openen" }).click();
+    await page.getByRole("tab", { name: "HR-afdeling", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "HR-afdeling", exact: true });
+    await expect(panel.getByRole("heading", { name: "Personeelszaken" })).toBeVisible();
+    await panel.getByRole("button", { name: "Personeelsbezetting", exact: true }).click();
+    const form = panel.getByTestId("hr-request-form");
+    await form.getByLabel("Rol", { exact: true }).fill(STAFFING.role);
+    await form.getByLabel("Afdeling", { exact: true }).fill(STAFFING.department);
+    await form.getByLabel("Project", { exact: true }).fill(STAFFING.project);
+    // Deliberately use a word that is itself a UI translation key.
+    await form.getByLabel("Taak", { exact: true }).fill("Language");
+    await form.getByRole("button", { name: "Personeel aanvragen", exact: true }).click();
+    const confirmation = page.getByTestId("hr-action-confirmation");
+    await expect(confirmation).toBeVisible();
+    expect(actions).toEqual([]);
+    await confirmation.getByRole("button", { name: "Aanvraag bevestigen", exact: true }).click();
+    const request = panel.getByTestId(`hr-request-${REQUEST_ID}`);
+    await expect(request.getByText("Wacht op goedkeuring", { exact: true })).toBeVisible();
+    await expect(request.getByText("Language", { exact: true })).toBeVisible();
+    expect(actions).toEqual([{ ...STAFFING, task: "Language", type: "request",
+      connectionScope: "fixture-office", revision: 4, idempotencyKey: expect.any(String) }]);
+  });
+});
