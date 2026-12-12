@@ -4,16 +4,16 @@ import { getOrganizationMember, MAX_ORGANIZATION_LABEL, type OfficeOrganization 
 import type { HrConfirm } from "./HrStaffing";
 import type { HrAction, HrEmployee, HrSnapshot } from "./hrTypes";
 import { HrBadge, HrFacts, HrField, HrSection, hrButton, hrDanger, hrDate, hrGrid, hrInput, hrMuted, hrName,
-  hrPrimary, uniqueNames } from "./hrUi";
+  hrPrimary, isProtectedEmployee, uniqueNames } from "./hrUi";
 
 function EmployeeStatus({ employee }: { employee: HrEmployee }) {
   const { status, busy } = employee;
-  if (status === "active") return <HrBadge tone={busy ? "waiting" : "good"}>{busy ? "Busy" : "Available"}</HrBadge>;
+  if (status === "active") return <HrBadge tone={busy ? "waiting" : "good"}>{busy ? "Busy" : isProtectedEmployee(employee) ? "Active" : "Available"}</HrBadge>;
   return <HrBadge>{status === "standby" ? "On standby" : "Archived"}</HrBadge>;
 }
 
 function Dossier({ employee }: { employee: HrEmployee }) {
-  const { name, agentId, role, department, project, model, protected: protectedAgent, temporary,
+  const { name, agentId, role, department, project, model, temporary,
     cost, joinedAt, lastActiveAt, completed, failed, probationUntil, expiresAt, skills, review, recommendations } = employee;
   return <HrSection title="Employee dossier">
     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -23,7 +23,7 @@ function Dossier({ employee }: { employee: HrEmployee }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         <EmployeeStatus employee={employee} />
-        {protectedAgent && <HrBadge tone="good"><ShieldCheck size={12} aria-hidden="true" /> Protected</HrBadge>}
+        {isProtectedEmployee(employee) && <HrBadge tone="good"><ShieldCheck size={12} aria-hidden="true" /> Protected</HrBadge>}
         {temporary && <HrBadge>Temporary</HrBadge>}
       </div>
     </div>
@@ -54,7 +54,8 @@ function Coaching({ snapshot, employee, busy, confirm }: { snapshot: HrSnapshot;
   const [expected, setExpected] = useState("");
   const [error, setError] = useState("");
   const { agentId, training } = employee;
-  const editable = employee.status === "active" && !employee.busy && !employee.protected;
+  const protectedAgent = isProtectedEmployee(employee);
+  const editable = employee.status === "active" && !employee.busy && !protectedAgent;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,7 +100,7 @@ function Coaching({ snapshot, employee, busy, confirm }: { snapshot: HrSnapshot;
           onClick={() => confirm({ action: { type: "rollback", agentId }, title: "Roll back coaching", detail: `Restore the configuration saved before the last coaching update for ${hrName(employee)}.`, label: "Roll back changes" })}>Roll back</button>}
       </div>}
     </div>}
-    {!editable ? <p className={hrMuted}>{employee.protected ? "This profile is protected from coaching changes." : "Coaching requires an active, available employee."}</p> :
+    {!editable ? <p className={hrMuted}>{protectedAgent ? "This profile is protected from coaching changes." : "Coaching requires an active, available employee."}</p> :
       <form data-testid="hr-coaching-form" onSubmit={submit}>
         <fieldset disabled={busy} className="grid min-w-0 gap-3">
           <p className={hrMuted}>Use the same task to test the current and proposed profile. The candidate must meet the expected phrase check where the baseline missed it.</p>
@@ -172,15 +173,17 @@ function Handover({ employees, employee, busy, confirm }: {
 }) {
   const [targetId, setTargetId] = useState("");
   const [notes, setNotes] = useState("");
-  const targets = employees.filter((target) => target.agentId !== employee.agentId && target.status === "active");
+  const targets = employees.filter((target) => target.agentId !== employee.agentId && target.status === "active"
+    && !target.busy && !isProtectedEmployee(target));
   const target = targets.find((entry) => entry.agentId === targetId);
   return <details className="rounded-lg border border-white/10 p-2.5">
     <summary className="cursor-pointer text-xs font-semibold text-slate-100">Hand over knowledge and work</summary>
+    <p className="mt-2 text-xs text-slate-400">The recipient gets saved role memory and outstanding HR assignments. Use notes to summarize knowledge from prior chats.</p>
     <form className="mt-3" onSubmit={(event) => {
       event.preventDefault();
       if (!target || busy) return;
       confirm({ action: { type: "transfer", agentId: employee.agentId, targetId, notes: notes.trim() }, title: "Confirm handover",
-        detail: `Transfer knowledge and eligible outstanding work from ${hrName(employee)} to ${hrName(target)}. Move the original profile to standby or archive it after reviewing the handover.`,
+        detail: `Transfer knowledge and eligible outstanding work from ${hrName(employee)} to ${hrName(target)}.${employee.status === "archived" ? "" : " Move the original profile to standby or archive it after reviewing the handover."}`,
         label: "Confirm handover" });
     }}>
       <fieldset disabled={busy || !targets.length} className="grid min-w-0 gap-2.5">
@@ -197,10 +200,16 @@ function Handover({ employees, employee, busy, confirm }: {
   </details>;
 }
 
+function restoreDetail(employee: HrEmployee) {
+  const renewal = employee.temporary && employee.expiresAt !== null && employee.expiresAt <= Date.now();
+  return `Return ${hrName(employee)} to the active roster subject to staffing limits.${renewal ? " Restore also renews the expired temporary appointment for 30 days." : ""}`;
+}
+
 function Lifecycle({ snapshot, organization, employee, confirm, busy }: {
   snapshot: HrSnapshot; organization?: OfficeOrganization; employee: HrEmployee; confirm: HrConfirm; busy: boolean;
 }) {
-  const { status, agentId, protected: protectedAgent } = employee;
+  const { status, agentId } = employee;
+  const protectedAgent = isProtectedEmployee(employee);
   const name = hrName(employee);
   function change(type: "standby" | "archive" | "restore", title: string, detail: string) {
     confirm({ action: { type, agentId }, title, detail, label: title });
@@ -211,15 +220,15 @@ function Lifecycle({ snapshot, organization, employee, confirm, busy }: {
       {status !== "archived" && <>
         <Assignment key={`${employee.department}:${employee.role}`} snapshot={snapshot} organization={organization}
           employee={employee} confirm={confirm} busy={busy || employee.busy} />
-        <Handover employees={snapshot.employees} employee={employee} confirm={confirm} busy={busy || employee.busy} />
       </>}
+      <Handover employees={snapshot.employees} employee={employee} confirm={confirm} busy={busy || employee.busy} />
       <div className="flex flex-wrap gap-2">
         {status === "active" && <button type="button" className={hrButton} disabled={busy || employee.busy} onClick={() =>
           change("standby", "Move to standby", `${name} will leave the active roster until restored.`)}>Move to standby</button>}
         {status !== "archived" && <button type="button" className={hrButton} disabled={busy || employee.busy} onClick={() =>
           change("archive", "Archive profile", `Archive ${name} to remove the profile from staffing. You can restore it later.`)}>Archive profile</button>}
         {status !== "active" && <button type="button" className={hrPrimary} disabled={busy || employee.busy} onClick={() =>
-          change("restore", "Restore profile", `Return ${name} to the active roster subject to staffing limits.`)}>Restore profile</button>}
+          change("restore", "Restore profile", restoreDetail(employee))}>Restore profile</button>}
         {status === "archived" && <button type="button" className={hrDanger} disabled={busy || employee.busy} onClick={() => {
           const action: HrAction = { type: "delete", agentId, confirm: agentId };
           confirm({ action, title: "Permanently dismiss profile", detail: `Permanently remove ${name} and the profile files and sessions held by this adapter. This action is irreversible.`,
