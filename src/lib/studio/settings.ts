@@ -1,3 +1,9 @@
+import {
+  DEFAULT_VOICE_PROVIDER,
+  isVoiceReplyProvider,
+  normalizeVoiceSpeed,
+  type VoiceReplyProvider,
+} from "@/lib/voiceReply/types";
 import type {
   StandupConfig,
   StandupJiraConfig,
@@ -127,21 +133,18 @@ export type StudioAnalyticsPreferencePatch = {
   budgets?: Partial<StudioAnalyticsBudgetSettings>;
 };
 
-export type StudioVoiceRepliesProvider = "elevenlabs";
-
 export type StudioVoiceRepliesPreference = {
   enabled: boolean;
-  provider: StudioVoiceRepliesProvider;
+  boothSpeechEnabled: boolean;
+  boothEffectsEnabled: boolean;
+  provider: VoiceReplyProvider;
   voiceId: string | null;
+  localVoiceId: string | null;
+  minimaxVoiceId: string | null;
   speed: number;
 };
 
-export type StudioVoiceRepliesPreferencePatch = {
-  enabled?: boolean;
-  provider?: StudioVoiceRepliesProvider;
-  voiceId?: string | null;
-  speed?: number;
-};
+export type StudioVoiceRepliesPreferencePatch = Partial<StudioVoiceRepliesPreference>;
 
 export type StudioOfficePreference = {
   title: string;
@@ -408,8 +411,12 @@ export const defaultStudioAnalyticsPreference = (): StudioAnalyticsPreference =>
 export const defaultStudioVoiceRepliesPreference =
   (): StudioVoiceRepliesPreference => ({
     enabled: false,
-    provider: "elevenlabs",
+    boothSpeechEnabled: false,
+    boothEffectsEnabled: false,
+    provider: DEFAULT_VOICE_PROVIDER,
     voiceId: null,
+    localVoiceId: null,
+    minimaxVoiceId: null,
     speed: 1,
   });
 
@@ -462,11 +469,6 @@ export const defaultStudioFloorRuntimeState = (
     lastErrorCode: null,
     lastErrorMessage: null,
   };
-};
-
-const normalizeVoiceReplySpeed = (value: unknown, fallback: number = 1): number => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(1.2, Math.max(0.7, value));
 };
 
 const normalizeOptionalIsoString = (
@@ -1131,24 +1133,25 @@ const normalizeAnalytics = (value: unknown): Record<string, StudioAnalyticsPrefe
   return analytics;
 };
 
-const normalizeVoiceRepliesProvider = (
-  value: unknown,
-  fallback: StudioVoiceRepliesProvider = "elevenlabs"
-): StudioVoiceRepliesProvider => {
-  const provider = coerceString(value);
-  return provider === "elevenlabs" ? provider : fallback;
-};
-
 const normalizeVoiceRepliesPreference = (
   value: unknown,
-  fallback: StudioVoiceRepliesPreference = defaultStudioVoiceRepliesPreference()
+  fallback: StudioVoiceRepliesPreference = defaultStudioVoiceRepliesPreference(),
+  migrateLegacy = false,
 ): StudioVoiceRepliesPreference => {
   if (!isRecord(value)) return fallback;
+  // Earlier versions stored ElevenLabs as the only provider. Respect existing
+  // opt-ins and saved voices even when an older entry omitted that field.
+  const legacyProvider = migrateLegacy && value.provider === undefined &&
+    (value.enabled === true || coerceString(value.voiceId)) ? "elevenlabs" : fallback.provider;
   return {
     enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    provider: normalizeVoiceRepliesProvider(value.provider, fallback.provider),
+    boothSpeechEnabled: typeof value.boothSpeechEnabled === "boolean" ? value.boothSpeechEnabled : fallback.boothSpeechEnabled,
+    boothEffectsEnabled: typeof value.boothEffectsEnabled === "boolean" ? value.boothEffectsEnabled : fallback.boothEffectsEnabled,
+    provider: isVoiceReplyProvider(value.provider) ? value.provider : legacyProvider,
     voiceId: normalizeSelectedAgentId(value.voiceId, fallback.voiceId),
-    speed: normalizeVoiceReplySpeed(value.speed, fallback.speed),
+    localVoiceId: normalizeSelectedAgentId(value.localVoiceId, fallback.localVoiceId),
+    minimaxVoiceId: normalizeSelectedAgentId(value.minimaxVoiceId, fallback.minimaxVoiceId),
+    speed: normalizeVoiceSpeed(value.speed, fallback.speed),
   };
 };
 
@@ -1160,7 +1163,7 @@ const normalizeVoiceReplies = (
   for (const [gatewayKeyRaw, voiceRepliesRaw] of Object.entries(value)) {
     const gatewayKey = normalizeGatewayKey(gatewayKeyRaw);
     if (!gatewayKey) continue;
-    voiceReplies[gatewayKey] = normalizeVoiceRepliesPreference(voiceRepliesRaw);
+    voiceReplies[gatewayKey] = normalizeVoiceRepliesPreference(voiceRepliesRaw, undefined, true);
   }
   return voiceReplies;
 };

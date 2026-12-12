@@ -3,7 +3,7 @@ import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothV
 
 afterEach(() => vi.unstubAllGlobals());
 
-const request = { text: "A recorded phone message" };
+const request = { text: "A recorded phone message", provider: "elevenlabs" } as const;
 
 function audioFixture() {
   const source = { start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn() };
@@ -24,6 +24,29 @@ describe("phone booth voice", () => {
 
     await createBoothVoicePlayback().play({ enabled: false, request, getAudioContext });
 
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getAudioContext).not.toHaveBeenCalled();
+  });
+
+  it("speaks through the on-device service without a fetch or effects context", async () => {
+    const fetchMock = vi.fn();
+    const localVoice = { voiceURI: "installed", lang: "en-GB", localService: true };
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("speechSynthesis", { speak, cancel, getVoices: () => [localVoice] });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {
+      constructor(readonly text: string) {}
+    });
+    const { getAudioContext } = audioFixture();
+    const booth = createBoothVoicePlayback();
+
+    const playback = booth.play({ enabled: true, request: { ...request, provider: "local" }, getAudioContext });
+    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ voice: localVoice }));
+    booth.stop();
+    await playback;
+
+    expect(cancel).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getAudioContext).not.toHaveBeenCalled();
   });

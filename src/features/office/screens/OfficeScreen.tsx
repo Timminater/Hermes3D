@@ -188,6 +188,7 @@ import {
   useVoiceRecorder,
   type VoiceSendPayload,
 } from "@/hooks/useVoiceRecorder";
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { useVoiceReplyPlayback } from "@/hooks/useVoiceReplyPlayback";
 import {
   buildOfficeAnimationState,
@@ -1226,29 +1227,27 @@ export function OfficeScreen({
     enabled: remoteOfficeEnabled,
     presenceUrl: remoteOfficePresenceUrl,
   });
-  const {
-    loaded: voiceRepliesLoaded,
-    preference: voiceRepliesPreference,
-    enabled: voiceRepliesEnabled,
-    voiceId: voiceRepliesVoiceId,
-    speed: voiceRepliesSpeed,
-    setEnabled: setVoiceRepliesEnabled,
-    setVoiceId: setVoiceRepliesVoiceId,
-    setSpeed: setVoiceRepliesSpeed,
-  } = useStudioVoiceRepliesPreference({
-    gatewayUrl,
-    settingsCoordinator,
-  });
+  const voice = useStudioVoiceRepliesPreference({ gatewayUrl, settingsCoordinator });
   const {
     enqueue: enqueueVoiceReply,
     preview: previewVoiceReply,
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
-    enabled: voiceRepliesEnabled,
-    provider: voiceRepliesPreference.provider,
-    voiceId: voiceRepliesPreference.voiceId,
-    speed: voiceRepliesPreference.speed,
+    enabled: voice.loaded && voice.preference.enabled,
+    previewEnabled: voice.loaded && (voice.preference.enabled || voice.preference.boothSpeechEnabled),
+    provider: voice.preference.provider,
+    voiceId: voice.voiceId,
+    speed: voice.preference.speed,
   });
+  const audioSettings: OfficeAudioSettingsProps = {
+    loaded: voice.loaded,
+    preference: voice.preference,
+    voiceId: voice.voiceId,
+    onChange: voice.patchPreference,
+    onVoiceChange: voice.setVoiceId,
+    onPreview: previewVoiceReply,
+    onStopPlayback: stopVoiceReplyPlayback,
+  };
   const showOnboardingWizard = forceShowOnboarding || (showOnboarding && companyCreatedSignal > 0);
   const handleCloseOnboarding = useCallback(() => {
     setOnboardingSaveError(null);
@@ -3994,12 +3993,7 @@ export function OfficeScreen({
   });
 
   useFinalizedAssistantReplyListener(state.agents, ({ text }) => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) return;
-    enqueueVoiceReply({
-      text,
-      provider: voiceRepliesPreference.provider,
-      voiceId: voiceRepliesPreference.voiceId,
-    });
+    enqueueVoiceReply(text);
   });
 
   useEffect(() => {
@@ -4648,21 +4642,7 @@ export function OfficeScreen({
           onRemoteOfficePresenceUrlChange={setRemoteOfficePresenceUrl}
           onRemoteOfficeGatewayUrlChange={setRemoteOfficeGatewayUrl}
           onRemoteOfficeTokenChange={setRemoteOfficeToken}
-          voiceRepliesEnabled={voiceRepliesEnabled}
-          voiceRepliesVoiceId={voiceRepliesVoiceId}
-          voiceRepliesSpeed={voiceRepliesSpeed}
-          voiceRepliesLoaded={voiceRepliesLoaded}
-          onVoiceRepliesToggle={setVoiceRepliesEnabled}
-          onVoiceRepliesVoiceChange={setVoiceRepliesVoiceId}
-          onVoiceRepliesSpeedChange={setVoiceRepliesSpeed}
-          onVoiceRepliesPreview={(voiceId, voiceName) => {
-            void previewVoiceReply({
-              text: `Hi, how can I help you? My name is ${voiceName}.`,
-              provider: voiceRepliesPreference.provider,
-              voiceId,
-              speed: voiceRepliesSpeed,
-            });
-          }}
+          audioSettings={audioSettings}
         />
         ) : (
         <RetroOffice3D
@@ -4696,10 +4676,7 @@ export function OfficeScreen({
           remoteOfficeStatusText={remoteOfficeStatusText}
           remoteLayoutSnapshot={remoteOfficeLayoutSnapshot}
           remoteOfficeTokenConfigured={remoteOfficeTokenConfigured}
-          voiceRepliesEnabled={voiceRepliesEnabled}
-          voiceRepliesVoiceId={voiceRepliesVoiceId}
-          voiceRepliesSpeed={voiceRepliesSpeed}
-          voiceRepliesLoaded={voiceRepliesLoaded}
+          audioSettings={audioSettings}
           onOfficeTitleChange={setOfficeTitle}
           onRemoteOfficeEnabledChange={setRemoteOfficeEnabled}
           onRemoteOfficeSourceKindChange={setRemoteOfficeSourceKind}
@@ -4707,17 +4684,6 @@ export function OfficeScreen({
           onRemoteOfficePresenceUrlChange={setRemoteOfficePresenceUrl}
           onRemoteOfficeGatewayUrlChange={setRemoteOfficeGatewayUrl}
           onRemoteOfficeTokenChange={setRemoteOfficeToken}
-          onVoiceRepliesToggle={setVoiceRepliesEnabled}
-          onVoiceRepliesVoiceChange={setVoiceRepliesVoiceId}
-          onVoiceRepliesSpeedChange={setVoiceRepliesSpeed}
-          onVoiceRepliesPreview={(voiceId, voiceName) => {
-            void previewVoiceReply({
-              text: `Hi, how can I help you? My name is ${voiceName}.`,
-              provider: voiceRepliesPreference.provider,
-              voiceId,
-              speed: voiceRepliesSpeed,
-            });
-          }}
           atmAnalytics={{
             client,
             status,

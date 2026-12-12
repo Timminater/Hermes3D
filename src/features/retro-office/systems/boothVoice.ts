@@ -1,4 +1,5 @@
-import type { VoiceReplySynthesisRequest } from "@/lib/voiceReply/provider";
+import { requestVoiceAudio, speakLocally } from "@/lib/voiceReply/playback";
+import type { VoiceReplyRequest } from "@/lib/voiceReply/types";
 
 export function createBoothVoicePlayback() {
   let pending: AbortController | null = null;
@@ -16,21 +17,20 @@ export function createBoothVoicePlayback() {
 
   const play = async ({ enabled, request, getAudioContext }: {
     enabled: boolean;
-    request: VoiceReplySynthesisRequest;
+    request: VoiceReplyRequest;
     getAudioContext: () => Promise<AudioContext | null>;
   }) => {
-    if (!enabled || !request.text.trim()) return;
     stop();
+    if (!enabled || !request.text.trim()) return;
     const controller = new AbortController();
     pending = controller;
     try {
-      const response = await fetch("/api/office/voice/reply", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request),
-        signal: controller.signal,
-      });
-      if (!response.ok || controller.signal.aborted) return;
+      const { provider } = request;
+      if (provider === "local") {
+        await speakLocally(request, controller.signal);
+        return;
+      }
+      const response = await requestVoiceAudio({ ...request, provider }, controller.signal);
       const audioContext = await getAudioContext();
       if (!audioContext || controller.signal.aborted) return;
       if (audioContext.state === "suspended") await audioContext.resume();
@@ -44,10 +44,17 @@ export function createBoothVoicePlayback() {
         source.disconnect();
         if (active === source) active = null;
       };
-      source.start();
-      active = source;
+      try {
+        source.start();
+        active = source;
+      } catch (error) {
+        source.disconnect();
+        throw error;
+      }
     } catch (error) {
-      if (!controller.signal.aborted) console.warn("Booth voice playback failed.", error);
+      if (!controller.signal.aborted && !(error instanceof DOMException && error.name === "AbortError")) {
+        console.warn("Booth voice playback failed.", error);
+      }
     } finally {
       if (pending === controller) pending = null;
     }

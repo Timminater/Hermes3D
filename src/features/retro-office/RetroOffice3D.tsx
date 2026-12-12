@@ -23,6 +23,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -35,6 +36,7 @@ import { useOfficeReducedMotion } from "@/features/office/hooks/useOfficeReduced
 import { createBoothVoicePlayback } from "@/features/retro-office/systems/boothVoice";
 import { shouldIgnoreOfficeShortcut } from "@/lib/isTypingTarget";
 import { finishSharedFurnitureSwitch, saveSharedFurniture, scheduleSharedFurnitureAutosave } from "@/features/retro-office/core/sharedFurnitureSave";
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -2606,10 +2608,7 @@ export function RetroOffice3D({
   remoteOfficeStatusText = "Remote office disabled.",
   remoteLayoutSnapshot = null,
   remoteOfficeTokenConfigured = false,
-  voiceRepliesEnabled = false,
-  voiceRepliesVoiceId = null,
-  voiceRepliesSpeed = 1,
-  voiceRepliesLoaded = false,
+  audioSettings,
   onOfficeTitleChange,
   onRemoteOfficeEnabledChange,
   onRemoteOfficeSourceKindChange,
@@ -2617,10 +2616,6 @@ export function RetroOffice3D({
   onRemoteOfficePresenceUrlChange,
   onRemoteOfficeGatewayUrlChange,
   onRemoteOfficeTokenChange,
-  onVoiceRepliesToggle,
-  onVoiceRepliesVoiceChange,
-  onVoiceRepliesSpeedChange,
-  onVoiceRepliesPreview,
   onGatewayDisconnect,
   onGatewayConnect,
   onGatewayUrlChange,
@@ -2727,10 +2722,7 @@ export function RetroOffice3D({
   remoteOfficeStatusText?: string;
   remoteLayoutSnapshot?: OfficeLayoutSnapshot | null;
   remoteOfficeTokenConfigured?: boolean;
-  voiceRepliesEnabled?: boolean;
-  voiceRepliesVoiceId?: string | null;
-  voiceRepliesSpeed?: number;
-  voiceRepliesLoaded?: boolean;
+  audioSettings?: OfficeAudioSettingsProps;
   onOfficeTitleChange?: (title: string) => void;
   onRemoteOfficeEnabledChange?: (enabled: boolean) => void;
   onRemoteOfficeSourceKindChange?: (
@@ -2740,10 +2732,6 @@ export function RetroOffice3D({
   onRemoteOfficePresenceUrlChange?: (url: string) => void;
   onRemoteOfficeGatewayUrlChange?: (url: string) => void;
   onRemoteOfficeTokenChange?: (token: string) => void;
-  onVoiceRepliesToggle?: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange?: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange?: (speed: number) => void;
-  onVoiceRepliesPreview?: (voiceId: string | null, voiceName: string) => void;
   onGatewayDisconnect?: () => void;
   onGatewayConnect?: () => void;
   onGatewayUrlChange?: (value: string) => void;
@@ -3270,6 +3258,11 @@ export function RetroOffice3D({
   const activePhoneCallFlowKeyRef = useRef<string | null>(null);
   const activeTextMessageFlowKeyRef = useRef<string | null>(null);
   const boothAudioCtxRef = useRef<AudioContext | null>(null);
+  const boothEffectsGainRef = useRef<GainNode | null>(null);
+  const boothEffectsAllowed = useRef(false);
+  const boothSpeechEnabled = Boolean(audioSettings?.loaded && audioSettings.preference.boothSpeechEnabled);
+  const boothEffectsEnabled = Boolean(audioSettings?.loaded && audioSettings.preference.boothEffectsEnabled);
+  const boothVoiceProvider = audioSettings?.preference.provider;
   const effectivePhoneBoothAgentIdRef = useRef<string | null>(null);
   const effectivePhoneCallScenarioRef = useRef<MockPhoneCallScenario | null>(
     null,
@@ -4038,18 +4031,41 @@ export function RetroOffice3D({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ((window as any).webkitAudioContext as typeof AudioContext | undefined);
     if (!AudioContextCtor) return null;
-    if (!boothAudioCtxRef.current) {
-      boothAudioCtxRef.current = new AudioContextCtor();
+    try {
+      boothAudioCtxRef.current ??= new AudioContextCtor();
+      const audioContext = boothAudioCtxRef.current;
+      if (audioContext.state === "suspended") await audioContext.resume();
+      return audioContext.state === "closed" ? null : audioContext;
+    } catch {
+      return null;
     }
-    if (boothAudioCtxRef.current.state === "suspended") {
-      await boothAudioCtxRef.current.resume();
-    }
-    return boothAudioCtxRef.current;
   }, []);
 
-  const playPhoneKeyTone = useCallback(async () => {
+  useLayoutEffect(() => {
+    boothEffectsAllowed.current = boothEffectsEnabled;
+    return () => {
+      boothEffectsAllowed.current = false;
+      boothEffectsGainRef.current?.disconnect();
+      boothEffectsGainRef.current = null;
+    };
+  }, [boothEffectsEnabled]);
+
+  const getBoothEffectsOutput = useCallback(async () => {
+    if (!boothEffectsAllowed.current) return null;
     const audioContext = await getBoothAudioContext();
-    if (!audioContext) return;
+    if (!audioContext || !boothEffectsAllowed.current) return null;
+    if (!boothEffectsGainRef.current) {
+      const output = audioContext.createGain();
+      output.connect(audioContext.destination);
+      boothEffectsGainRef.current = output;
+    }
+    return { audioContext, destination: boothEffectsGainRef.current };
+  }, [getBoothAudioContext]);
+
+  const playPhoneKeyTone = useCallback(async () => {
+    const output = await getBoothEffectsOutput();
+    if (!output) return;
+    const { audioContext, destination } = output;
     const now = audioContext.currentTime;
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
@@ -4059,10 +4075,10 @@ export function RetroOffice3D({
     gainNode.gain.exponentialRampToValueAtTime(0.028, now + 0.006);
     gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
     oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
+    gainNode.connect(destination);
     oscillator.start(now);
     oscillator.stop(now + 0.09);
-  }, [getBoothAudioContext]);
+  }, [getBoothEffectsOutput]);
 
   const playTextKeyTone = useCallback(
     async (options?: {
@@ -4070,8 +4086,9 @@ export function RetroOffice3D({
       durationMs?: number;
       gain?: number;
     }) => {
-      const audioContext = await getBoothAudioContext();
-      if (!audioContext) return;
+      const output = await getBoothEffectsOutput();
+      if (!output) return;
+      const { audioContext, destination } = output;
       const now = audioContext.currentTime;
       const oscillator = audioContext.createOscillator();
       const gainNode = audioContext.createGain();
@@ -4084,20 +4101,21 @@ export function RetroOffice3D({
       gainNode.gain.exponentialRampToValueAtTime(peakGain, now + 0.004);
       gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
+      gainNode.connect(destination);
       oscillator.start(now);
       oscillator.stop(now + duration + 0.01);
     },
-    [getBoothAudioContext],
+    [getBoothEffectsOutput],
   );
 
   const playPhoneRingTone = useCallback(async () => {
-    const audioContext = await getBoothAudioContext();
-    if (!audioContext) return 1400;
+    const output = await getBoothEffectsOutput();
+    if (!output) return 1400;
+    const { audioContext, destination } = output;
     const now = audioContext.currentTime;
     const gainNode = audioContext.createGain();
     gainNode.gain.setValueAtTime(0.0001, now);
-    gainNode.connect(audioContext.destination);
+    gainNode.connect(destination);
 
     const oscillatorA = audioContext.createOscillator();
     oscillatorA.type = "sine";
@@ -4122,24 +4140,40 @@ export function RetroOffice3D({
     oscillatorA.stop(now + 1.38);
     oscillatorB.stop(now + 1.38);
     return 1400;
-  }, [getBoothAudioContext]);
+  }, [getBoothEffectsOutput]);
 
   const [boothVoice] = useState(createBoothVoicePlayback);
   const playBoothVoice = useEffectEvent((scenario: MockPhoneCallScenario) => {
-    if (!scenario.spokenText) return;
+    if (!scenario.spokenText || !audioSettings || !boothSpeechEnabled) return;
     void boothVoice.play({
-      enabled: voiceRepliesLoaded && voiceRepliesEnabled && scenario.voiceAvailable,
+      enabled: boothSpeechEnabled,
       request: {
         text: scenario.spokenText,
-        voiceId: voiceRepliesVoiceId,
-        speed: voiceRepliesSpeed ?? 1,
+        provider: audioSettings.preference.provider,
+        voiceId: audioSettings.voiceId,
+        speed: audioSettings.preference.speed,
       },
       getAudioContext: getBoothAudioContext,
     });
   });
+  useLayoutEffect(() => () => boothVoice.stop(), [boothVoice, boothSpeechEnabled, boothVoiceProvider]);
+
   useEffect(() => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) boothVoice.stop();
-  }, [boothVoice, voiceRepliesEnabled, voiceRepliesLoaded]);
+    if (!boothEffectsEnabled && (!boothSpeechEnabled || boothVoiceProvider === "local")) return;
+    const unlockBoothAudio = () => { void getBoothAudioContext(); };
+    window.addEventListener("pointerdown", unlockBoothAudio, true);
+    window.addEventListener("keydown", unlockBoothAudio, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlockBoothAudio, true);
+      window.removeEventListener("keydown", unlockBoothAudio, true);
+    };
+  }, [boothEffectsEnabled, boothSpeechEnabled, boothVoiceProvider, getBoothAudioContext]);
+
+  useEffect(() => () => {
+    const audioContext = boothAudioCtxRef.current;
+    boothAudioCtxRef.current = null;
+    if (audioContext && audioContext.state !== "closed") void audioContext.close().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (followAgentId && (activeGithubTerminalUid || githubReviewAgentId)) {
@@ -5273,10 +5307,6 @@ export function RetroOffice3D({
           buildMockPhoneCallScenario({
             callee: "my contact",
             message: "This is a demo call from the Hermes phone booth.",
-            voiceAvailable:
-              voiceRepliesLoaded &&
-              Boolean(voiceRepliesVoiceId) &&
-              voiceRepliesEnabled,
           }),
         );
         setManualPhoneBoothOpen(true);
@@ -5358,9 +5388,6 @@ export function RetroOffice3D({
       planPath,
       renderAgentsRef,
       serverTerminal,
-      voiceRepliesEnabled,
-      voiceRepliesLoaded,
-      voiceRepliesVoiceId,
     ],
   );
 
@@ -7485,6 +7512,7 @@ export function RetroOffice3D({
               scenario={effectivePhoneCallScenario}
               step={phoneCallStep}
               typedDigits={dialedDigits}
+              speechEnabled={boothSpeechEnabled}
             />
           </div>
           <div className="absolute bottom-[4vh] left-1/2 h-[1.6vh] w-[16vw] -translate-x-1/2 rounded-full bg-[#07111f] shadow-[0_0_0_1px_rgba(56,189,248,0.22)]" />
@@ -7894,22 +7922,7 @@ export function RetroOffice3D({
                 onRemoteOfficeTokenChange={(token) =>
                   onRemoteOfficeTokenChange?.(token)
                 }
-                voiceRepliesEnabled={voiceRepliesEnabled}
-                voiceRepliesVoiceId={voiceRepliesVoiceId}
-                voiceRepliesSpeed={voiceRepliesSpeed}
-                voiceRepliesLoaded={voiceRepliesLoaded}
-                onVoiceRepliesToggle={(enabled) =>
-                  onVoiceRepliesToggle?.(enabled)
-                }
-                onVoiceRepliesVoiceChange={(voiceId) =>
-                  onVoiceRepliesVoiceChange?.(voiceId)
-                }
-                onVoiceRepliesSpeedChange={(speed) =>
-                  onVoiceRepliesSpeedChange?.(speed)
-                }
-                onVoiceRepliesPreview={(voiceId, voiceName) =>
-                  onVoiceRepliesPreview?.(voiceId, voiceName)
-                }
+                audioSettings={audioSettings}
               />
             </div>
           </div>

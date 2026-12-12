@@ -6,7 +6,15 @@ import {
   defaultStudioVoiceRepliesPreference,
   resolveVoiceRepliesPreference,
   type StudioVoiceRepliesPreference,
+  type StudioVoiceRepliesPreferencePatch,
 } from "@/lib/studio/settings";
+
+const VOICE_ID_FIELDS = {
+  local: "localVoiceId",
+  elevenlabs: "voiceId",
+  minimax: "minimaxVoiceId",
+} as const;
+const defaultPreference = defaultStudioVoiceRepliesPreference();
 
 type UseStudioVoiceRepliesPreferenceParams = {
   gatewayUrl: string;
@@ -17,111 +25,51 @@ export const useStudioVoiceRepliesPreference = ({
   gatewayUrl,
   settingsCoordinator,
 }: UseStudioVoiceRepliesPreferenceParams) => {
-  const [preference, setPreference] = useState<StudioVoiceRepliesPreference>(
-    defaultStudioVoiceRepliesPreference()
-  );
-  const [loaded, setLoaded] = useState(false);
+  const gatewayKey = gatewayUrl.trim();
+  const [snapshot, setSnapshot] = useState<{ gatewayKey: string; preference: StudioVoiceRepliesPreference }>();
+  const loaded = !gatewayKey || snapshot?.gatewayKey === gatewayKey;
+  const preference = snapshot?.gatewayKey === gatewayKey ? snapshot.preference : defaultPreference;
 
   useEffect(() => {
+    if (!gatewayKey) return;
     let cancelled = false;
-    const gatewayKey = gatewayUrl.trim();
-    if (!gatewayKey) {
-      setPreference(defaultStudioVoiceRepliesPreference());
-      setLoaded(true);
-      return;
-    }
-    setLoaded(false);
     const loadPreference = async () => {
+      let preference = defaultPreference;
       try {
         const settings = await settingsCoordinator.loadSettings({ maxAgeMs: 30_000 });
-        if (cancelled) return;
-        setPreference(
-          settings
-            ? resolveVoiceRepliesPreference(settings, gatewayKey)
-            : defaultStudioVoiceRepliesPreference()
-        );
+        if (settings) preference = resolveVoiceRepliesPreference(settings, gatewayKey);
       } catch (error) {
-        if (!cancelled) {
-          console.error("Failed to load voice replies preference.", error);
-          setPreference(defaultStudioVoiceRepliesPreference());
-        }
-      } finally {
-        if (!cancelled) {
-          setLoaded(true);
-        }
+        if (!cancelled) console.warn("Failed to load voice replies preference.", error);
       }
+      if (!cancelled) setSnapshot({ gatewayKey, preference });
     };
     void loadPreference();
     return () => {
       cancelled = true;
     };
-  }, [gatewayUrl, settingsCoordinator]);
+  }, [gatewayKey, settingsCoordinator]);
 
-  const setEnabled = useCallback(
-    (enabled: boolean) => {
-      const gatewayKey = gatewayUrl.trim();
-      setPreference((current) => ({ ...current, enabled }));
-      if (!gatewayKey) return;
-      settingsCoordinator.schedulePatch(
-        {
-          voiceReplies: {
-            [gatewayKey]: {
-              enabled,
-            },
-          },
-        },
-        0
-      );
-    },
-    [gatewayUrl, settingsCoordinator]
-  );
+  const patchPreference = useCallback((patch: StudioVoiceRepliesPreferencePatch) => {
+    if (!loaded) return;
+    setSnapshot((current) => ({
+      gatewayKey,
+      preference: {
+        ...(current?.gatewayKey === gatewayKey ? current.preference : defaultPreference),
+        ...patch,
+      },
+    }));
+    if (gatewayKey) settingsCoordinator.schedulePatch({ voiceReplies: { [gatewayKey]: patch } }, 0);
+  }, [gatewayKey, loaded, settingsCoordinator]);
 
-  const setVoiceId = useCallback(
-    (voiceId: string | null) => {
-      const gatewayKey = gatewayUrl.trim();
-      setPreference((current) => ({ ...current, voiceId }));
-      if (!gatewayKey) return;
-      settingsCoordinator.schedulePatch(
-        {
-          voiceReplies: {
-            [gatewayKey]: {
-              voiceId,
-            },
-          },
-        },
-        0
-      );
-    },
-    [gatewayUrl, settingsCoordinator]
-  );
-
-  const setSpeed = useCallback(
-    (speed: number) => {
-      const gatewayKey = gatewayUrl.trim();
-      setPreference((current) => ({ ...current, speed }));
-      if (!gatewayKey) return;
-      settingsCoordinator.schedulePatch(
-        {
-          voiceReplies: {
-            [gatewayKey]: {
-              speed,
-            },
-          },
-        },
-        0
-      );
-    },
-    [gatewayUrl, settingsCoordinator]
-  );
+  const setVoiceId = useCallback((voiceId: string | null) => {
+    patchPreference({ [VOICE_ID_FIELDS[preference.provider]]: voiceId });
+  }, [patchPreference, preference.provider]);
 
   return {
     loaded,
     preference,
-    enabled: preference.enabled,
-    voiceId: preference.voiceId,
-    speed: preference.speed,
-    setEnabled,
+    voiceId: preference[VOICE_ID_FIELDS[preference.provider]],
+    patchPreference,
     setVoiceId,
-    setSpeed,
   };
 };

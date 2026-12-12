@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { OFFICE_THEME_OPTIONS, useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
-import { CURATED_ELEVENLABS_VOICES } from "@/lib/voiceReply/catalog";
+import { OfficeAudioSettings, type OfficeAudioSettingsProps } from "./OfficeAudioSettings";
 import { DEFAULT_OFFICE_TITLE, type StudioGatewayAdapterType } from "@/lib/studio/settings";
 import {
   GRAPHICS_QUALITY_OPTIONS,
@@ -40,14 +40,7 @@ type SettingsPanelProps = {
   onRemoteOfficePresenceUrlChange: (url: string) => void;
   onRemoteOfficeGatewayUrlChange: (url: string) => void;
   onRemoteOfficeTokenChange: (token: string) => void;
-  voiceRepliesEnabled: boolean;
-  voiceRepliesVoiceId: string | null;
-  voiceRepliesSpeed: number;
-  voiceRepliesLoaded: boolean;
-  onVoiceRepliesToggle: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange: (speed: number) => void;
-  onVoiceRepliesPreview: (voiceId: string | null, voiceName: string) => void;
+  audioSettings?: OfficeAudioSettingsProps;
   reducedMotion?: boolean;
   onReducedMotionChange?: (reduced: boolean) => void;
   graphicsQuality?: GraphicsQuality;
@@ -83,14 +76,7 @@ export function SettingsPanel({
   onRemoteOfficePresenceUrlChange,
   onRemoteOfficeGatewayUrlChange,
   onRemoteOfficeTokenChange,
-  voiceRepliesEnabled,
-  voiceRepliesVoiceId,
-  voiceRepliesSpeed,
-  voiceRepliesLoaded,
-  onVoiceRepliesToggle,
-  onVoiceRepliesVoiceChange,
-  onVoiceRepliesSpeedChange,
-  onVoiceRepliesPreview,
+  audioSettings,
   reducedMotion,
   onReducedMotionChange,
   graphicsQuality,
@@ -114,7 +100,6 @@ export function SettingsPanel({
     selectedAdapterType === "hermes3d" ||
     selectedAdapterType === "custom";
   const [remoteOfficeTokenDraft, setRemoteOfficeTokenDraft] = useState("");
-  const selectedVoice = CURATED_ELEVENLABS_VOICES.find((voice) => voice.id === voiceRepliesVoiceId);
 
   return (
     <div className="px-4 py-4">
@@ -538,97 +523,7 @@ export function SettingsPanel({
           </div>
         </div>
       ) : null}
-      <div className="ui-settings-row mt-3 flex min-h-[72px] items-center justify-between gap-6 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            role="switch"
-            aria-label="Voice replies"
-            aria-checked={voiceRepliesEnabled}
-            className={`ui-switch self-center ${voiceRepliesEnabled ? "ui-switch--on" : ""}`}
-            onClick={() => onVoiceRepliesToggle(!voiceRepliesEnabled)}
-            disabled={!voiceRepliesLoaded}
-          >
-            <span className="ui-switch-thumb" />
-          </button>
-          <div className="flex flex-col">
-            <span className="text-[11px] font-medium text-white">Voice replies</span>
-            <span className="text-[10px] text-white/80">
-              Play finalized assistant replies with a natural voice.
-            </span>
-          </div>
-        </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-          {voiceRepliesLoaded ? (voiceRepliesEnabled ? "On" : "Off") : "Loading"}
-        </span>
-      </div>
-      <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
-        <div className="text-[11px] font-medium text-white">Voice</div>
-        <div className="mt-1 text-[10px] text-white/75">
-          Choose the voice used for spoken agent replies.
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {CURATED_ELEVENLABS_VOICES.map((voice) => {
-            const selected = voice.id === voiceRepliesVoiceId;
-            return (
-              <button
-                key={voice.id ?? "default"}
-                type="button"
-                onClick={() => onVoiceRepliesVoiceChange(voice.id)}
-                aria-pressed={selected}
-                disabled={!voiceRepliesLoaded}
-                className={`rounded-lg border px-3 py-2 text-left transition-colors ${
-                  selected
-                    ? "border-cyan-400/40 bg-cyan-500/12 text-white"
-                    : "border-cyan-500/10 bg-black/15 text-white/80 hover:border-cyan-400/20 hover:bg-cyan-500/6"
-                }`}
-              >
-                <div className="text-[11px] font-medium">{voice.label}</div>
-                <div className="mt-1 text-[10px] text-white/65">{voice.description}</div>
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          disabled={!voiceRepliesLoaded || !selectedVoice}
-          className="ui-btn-secondary mt-3 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
-          onClick={() => {
-            if (selectedVoice) onVoiceRepliesPreview(selectedVoice.id, selectedVoice.label);
-          }}
-        >
-          Preview selected voice
-        </button>
-      </div>
-      <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-medium text-white">Speed</div>
-            <div className="mt-1 text-[10px] text-white/75">
-              Adjust how fast the selected voice speaks.
-            </div>
-          </div>
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-200/70">
-            {voiceRepliesSpeed.toFixed(2)}x
-          </span>
-        </div>
-        <input
-          type="range"
-          min="0.7"
-          max="1.2"
-          step="0.05"
-          value={voiceRepliesSpeed}
-          disabled={!voiceRepliesLoaded}
-          onChange={(event) =>
-            onVoiceRepliesSpeedChange(Number.parseFloat(event.target.value))
-          }
-          className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-cyan-500/15 accent-cyan-400"
-        />
-        <div className="mt-1 flex items-center justify-between text-[10px] text-white/45">
-          <span>Slower</span>
-          <span>Faster</span>
-        </div>
-      </div>
+      {audioSettings ? <OfficeAudioSettings {...audioSettings} /> : null}
     </div>
   );
 }

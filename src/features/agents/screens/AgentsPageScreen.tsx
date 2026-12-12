@@ -183,23 +183,15 @@ const AgentsPageScreen = () => {
   const runtimeSupportsConfig = supportsCapability("config");
   const runtimeSupportsModels = supportsCapability("models");
   const runtimeSupportsCron = supportsCapability("cron");
-  const {
-    loaded: voiceRepliesLoaded,
-    preference: voiceRepliesPreference,
-    enabled: voiceRepliesEnabled,
-    speed: voiceRepliesSpeed,
-  } = useStudioVoiceRepliesPreference({
-    gatewayUrl,
-    settingsCoordinator,
-  });
+  const voice = useStudioVoiceRepliesPreference({ gatewayUrl, settingsCoordinator });
   const {
     enqueue: enqueueVoiceReply,
     stop: stopVoiceReplyPlayback,
   } = useVoiceReplyPlayback({
-    enabled: voiceRepliesEnabled,
-    provider: voiceRepliesPreference.provider,
-    voiceId: voiceRepliesPreference.voiceId,
-    speed: voiceRepliesSpeed,
+    enabled: voice.loaded && voice.preference.enabled,
+    provider: voice.preference.provider,
+    voiceId: voice.voiceId,
+    speed: voice.preference.speed,
   });
 
   const { state, dispatch, hydrateAgents, setError, setLoading } = useAgentStore();
@@ -797,12 +789,7 @@ const AgentsPageScreen = () => {
     },
   });
   useFinalizedAssistantReplyListener(state.agents, ({ text }) => {
-    if (!voiceRepliesLoaded || !voiceRepliesEnabled) return;
-    enqueueVoiceReply({
-      text,
-      provider: voiceRepliesPreference.provider,
-      voiceId: voiceRepliesPreference.voiceId,
-    });
+    enqueueVoiceReply(text);
   });
   const handleChatSend = useCallback(
     async (agentId: string, sessionKey: string, message: string, attachments?: import("@/lib/runtime/types").RuntimeAttachment[]) => {

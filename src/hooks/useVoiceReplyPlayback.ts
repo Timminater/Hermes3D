@@ -1,310 +1,200 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { VoiceReplyProvider } from "@/lib/voiceReply/provider";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { getLocalSpeechVoices, requestVoiceAudio, speakLocally } from "@/lib/voiceReply/playback";
+import { type VoiceReplyRequest } from "@/lib/voiceReply/types";
 
-export type VoiceReplyPlaybackRequest = {
-  text: string;
-  provider?: VoiceReplyProvider;
-  voiceId?: string | null;
-  speed?: number;
+const getAudioContextConstructor = () =>
+  window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+const playAudioElement = async (blob: Blob, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        signal.removeEventListener("abort", cancel);
+        audio.onended = null;
+        audio.onerror = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const cancel = () => {
+        audio.pause();
+        finish(signal.reason);
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      audio.onended = () => finish();
+      audio.onerror = () => finish(new Error("Voice reply playback failed."));
+      void audio.play().catch(finish);
+    });
+  } finally {
+    audio.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
 };
 
-const normalizeVoiceReplyText = (value: string): string => {
-  return value.replace(/\s+/g, " ").trim();
-};
-
-export const useVoiceReplyPlayback = (params: {
-  enabled: boolean;
-  provider?: VoiceReplyProvider;
-  voiceId?: string | null;
-  speed?: number;
-}) => {
-  const { enabled, provider = "elevenlabs", voiceId = null, speed = 1 } = params;
-  const queueRef = useRef<VoiceReplyPlaybackRequest[]>([]);
-  const processingRef = useRef(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const sourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const generationRef = useRef(0);
-  const [playing, setPlaying] = useState(false);
-
-  const releaseAudio = useCallback(() => {
-    const source = sourceRef.current;
-    if (source) {
-      source.onended = null;
-      try {
-        source.stop();
-      } catch {
-        /* ignore */
-      }
+const playCloudAudio = async (blob: Blob, context: AudioContext | null, signal: AbortSignal) => {
+  if (!context) return playAudioElement(blob, signal);
+  try {
+    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    signal.throwIfAborted();
+    if (context.state === "suspended") await context.resume();
+    signal.throwIfAborted();
+    const source = context.createBufferSource();
+    source.buffer = decoded;
+    source.connect(context.destination);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const finish = (error?: unknown) => {
+          signal.removeEventListener("abort", cancel);
+          source.onended = null;
+          if (error) reject(error);
+          else resolve();
+        };
+        const cancel = () => {
+          source.stop();
+          finish(signal.reason);
+        };
+        signal.addEventListener("abort", cancel, { once: true });
+        source.onended = () => finish();
+        try {
+          source.start();
+        } catch (error) {
+          finish(error);
+        }
+      });
+      return;
+    } finally {
       source.disconnect();
-      sourceRef.current = null;
     }
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.src = "";
-      audioRef.current = null;
-    }
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current);
-      audioUrlRef.current = null;
-    }
-  }, []);
+  } catch (error) {
+    if (signal.aborted) throw error;
+  }
+  return playAudioElement(blob, signal);
+};
+
+type PlaybackEntry = {
+  text: string;
+  finishPreview?: (error: string | null) => void;
+};
+type PlaybackOptions = Omit<VoiceReplyRequest, "text"> & {
+  enabled: boolean;
+  previewEnabled?: boolean;
+};
+
+export const useVoiceReplyPlayback = (options: PlaybackOptions) => {
+  const currentOptions = useRef(options);
+  const queue = useRef<PlaybackEntry[]>([]);
+  const active = useRef<{ controller: AbortController; preview: boolean } | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
 
   const getAudioContext = useCallback(() => {
-    if (typeof window === "undefined") return null;
-    if (audioContextRef.current) return audioContextRef.current;
-    const AudioContextCtor =
-      window.AudioContext ||
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ((window as any).webkitAudioContext as typeof AudioContext | undefined);
-    if (!AudioContextCtor) return null;
-    audioContextRef.current = new AudioContextCtor();
-    return audioContextRef.current;
+    if (!audioContext.current) {
+      const Constructor = getAudioContextConstructor();
+      try {
+        audioContext.current = Constructor ? new Constructor() : null;
+      } catch {
+        return null;
+      }
+    }
+    return audioContext.current;
   }, []);
 
   const stop = useCallback(() => {
-    generationRef.current += 1;
-    queueRef.current = [];
-    abortRef.current?.abort();
-    abortRef.current = null;
-    releaseAudio();
-    setPlaying(false);
-  }, [releaseAudio]);
+    active.current?.controller.abort();
+    active.current = null;
+    for (const entry of queue.current) entry.finishPreview?.(null);
+    queue.current = [];
+  }, []);
+
+  useLayoutEffect(() => {
+    const providerChanged = options.provider !== currentOptions.current.provider;
+    currentOptions.current = options;
+    if (providerChanged || (active.current && !(active.current.preview ? options.previewEnabled : options.enabled))) {
+      stop();
+    }
+  });
+
+  const primeLocalVoices = options.provider === "local" && Boolean(options.enabled || options.previewEnabled);
+  useEffect(() => {
+    if (primeLocalVoices) getLocalSpeechVoices();
+  }, [primeLocalVoices]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const unlockAudio = () => {
+    const unlockCloudAudio = () => {
+      const { provider, enabled, previewEnabled } = currentOptions.current;
+      if (provider === "local" || (!enabled && !previewEnabled)) return;
       const context = getAudioContext();
-      if (!context || context.state !== "suspended") return;
-      void context.resume().catch(() => {
-        /* ignore */
-      });
+      if (context?.state === "suspended") void context.resume().catch(() => undefined);
     };
-    window.addEventListener("pointerdown", unlockAudio, true);
-    window.addEventListener("keydown", unlockAudio, true);
+    window.addEventListener("pointerdown", unlockCloudAudio, true);
+    window.addEventListener("keydown", unlockCloudAudio, true);
     return () => {
-      window.removeEventListener("pointerdown", unlockAudio, true);
-      window.removeEventListener("keydown", unlockAudio, true);
+      window.removeEventListener("pointerdown", unlockCloudAudio, true);
+      window.removeEventListener("keydown", unlockCloudAudio, true);
+      stop();
+      if (audioContext.current && audioContext.current.state !== "closed") {
+        void audioContext.current.close().catch(() => undefined);
+      }
+      audioContext.current = null;
     };
-  }, [getAudioContext]);
-
-  const playBlob = useCallback(
-    async (blob: Blob, generation: number) => {
-      if (generation !== generationRef.current) return;
-      releaseAudio();
-      const audioContext = getAudioContext();
-      if (audioContext) {
-        try {
-          if (audioContext.state === "suspended") {
-            await audioContext.resume();
-          }
-          const buffer = await blob.arrayBuffer();
-          const decoded = await audioContext.decodeAudioData(buffer.slice(0));
-          if (generation !== generationRef.current) return;
-          const source = audioContext.createBufferSource();
-          source.buffer = decoded;
-          source.connect(audioContext.destination);
-          sourceRef.current = source;
-          setPlaying(true);
-          await new Promise<void>((resolve, reject) => {
-            source.onended = () => {
-              resolve();
-            };
-            try {
-              source.start();
-            } catch (error) {
-              reject(error);
-            }
-          }).finally(() => {
-            if (sourceRef.current === source) {
-              source.disconnect();
-              sourceRef.current = null;
-            }
-            setPlaying(false);
-          });
-          return;
-        } catch (error) {
-          console.warn("AudioContext playback fallback engaged.", error);
-          releaseAudio();
-        }
-      }
-      const nextUrl = URL.createObjectURL(blob);
-      audioUrlRef.current = nextUrl;
-      const audio = new Audio(nextUrl);
-      audioRef.current = audio;
-      setPlaying(true);
-      await new Promise<void>((resolve, reject) => {
-        const cleanup = () => {
-          audio.removeEventListener("ended", handleDone);
-          audio.removeEventListener("pause", handleDone);
-          audio.removeEventListener("error", handleError);
-        };
-        const handleDone = () => {
-          cleanup();
-          resolve();
-        };
-        const handleError = () => {
-          cleanup();
-          reject(new Error("Voice reply playback failed."));
-        };
-        audio.addEventListener("ended", handleDone);
-        audio.addEventListener("pause", handleDone);
-        audio.addEventListener("error", handleError);
-        audio.play().catch((error) => {
-          cleanup();
-          reject(error);
-        });
-      }).finally(() => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-        }
-        setPlaying(false);
-        if (audioUrlRef.current === nextUrl) {
-          URL.revokeObjectURL(nextUrl);
-          audioUrlRef.current = null;
-        }
-      });
-    },
-    [getAudioContext, releaseAudio]
-  );
-
-  const requestAudio = useCallback(
-    async (request: VoiceReplyPlaybackRequest, signal: AbortSignal) => {
-      const response = await fetch("/api/office/voice/reply", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          text: request.text,
-          provider: request.provider ?? provider,
-          voiceId: request.voiceId ?? voiceId,
-          speed: request.speed ?? speed,
-        }),
-        signal,
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as
-          | { error?: string }
-          | null;
-        throw new Error(body?.error?.trim() || "Voice reply request failed.");
-      }
-      return response.blob();
-    },
-    [provider, speed, voiceId]
-  );
+  }, [getAudioContext, stop]);
 
   const drainQueue = useCallback(async () => {
-    if (processingRef.current) return;
-    processingRef.current = true;
-    try {
-      while (queueRef.current.length > 0) {
-        if (!enabled) {
-          queueRef.current = [];
-          break;
-        }
-        const nextRequest = queueRef.current.shift();
-        if (!nextRequest) continue;
-        const generation = generationRef.current;
-        const controller = new AbortController();
-        abortRef.current = controller;
-        try {
-          const blob = await requestAudio(nextRequest, controller.signal);
-          abortRef.current = null;
-          await playBlob(blob, generation);
-        } catch (error) {
-          abortRef.current = null;
-          if (
-            error instanceof DOMException &&
-            (error.name === "AbortError" || error.name === "NotAllowedError")
-          ) {
-            continue;
-          }
-          console.error("Failed to play voice reply.", error);
-        }
+    while (!active.current) {
+      const entry = queue.current.shift();
+      if (!entry) return;
+      const { provider, voiceId, speed, enabled, previewEnabled } = currentOptions.current;
+      const isPreview = Boolean(entry.finishPreview);
+      if (!(isPreview ? previewEnabled : enabled)) {
+        entry.finishPreview?.(null);
+        continue;
       }
-    } finally {
-      processingRef.current = false;
-      setPlaying(false);
-    }
-  }, [enabled, playBlob, requestAudio]);
-
-  const enqueue = useCallback(
-    (request: VoiceReplyPlaybackRequest) => {
-      const text = normalizeVoiceReplyText(request.text);
-      if (!text || !enabled) return;
-      queueRef.current.push({
-        text,
-        provider: request.provider ?? provider,
-        voiceId: request.voiceId ?? voiceId,
-        speed: request.speed ?? speed,
-      });
-      void drainQueue();
-    },
-    [drainQueue, enabled, provider, speed, voiceId]
-  );
-
-  const preview = useCallback(
-    async (request: VoiceReplyPlaybackRequest) => {
-      const text = normalizeVoiceReplyText(request.text);
-      if (!text) return;
-      stop();
-      const generation = generationRef.current;
       const controller = new AbortController();
-      abortRef.current = controller;
+      const { signal } = controller;
+      active.current = { controller, preview: isPreview };
+      const request = { text: entry.text, voiceId, speed };
       try {
-        const blob = await requestAudio(
-          {
-            text,
-            provider: request.provider ?? provider,
-            voiceId: request.voiceId ?? voiceId,
-            speed: request.speed ?? speed,
-          },
-          controller.signal
-        );
-        abortRef.current = null;
-        await playBlob(blob, generation);
-      } catch (error) {
-        abortRef.current = null;
-        if (
-          error instanceof DOMException &&
-          (error.name === "AbortError" || error.name === "NotAllowedError")
-        ) {
-          return;
+        if (provider === "local") {
+          await speakLocally({ ...request, provider }, signal);
+        } else {
+          const response = await requestVoiceAudio({ ...request, provider }, signal);
+          const blob = await response.blob();
+          signal.throwIfAborted();
+          await playCloudAudio(blob, getAudioContext(), signal);
         }
-        console.error("Failed to preview voice reply.", error);
+        entry.finishPreview?.(null);
+      } catch (error) {
+        const canceled = signal.aborted || (error instanceof DOMException && error.name === "AbortError");
+        if (isPreview) {
+          entry.finishPreview?.(canceled ? null : error instanceof Error ? error.message : "Voice preview failed.");
+        } else if (!canceled) {
+          console.warn("Failed to play voice reply.", error);
+        }
+      } finally {
+        if (active.current?.controller === controller) active.current = null;
       }
-    },
-    [playBlob, provider, requestAudio, speed, stop, voiceId]
-  );
+    }
+  }, [getAudioContext]);
 
-  useEffect(() => {
-    if (enabled) return;
+  const enqueue = useCallback((value: string) => {
+    const text = value.replace(/\s+/g, " ").trim();
+    if (!text || !currentOptions.current.enabled) return;
+    queue.current.push({ text });
+    void drainQueue();
+  }, [drainQueue]);
+
+  const preview = useCallback((value: string): Promise<string | null> => {
+    const text = value.trim();
+    if (!text || !currentOptions.current.previewEnabled) return Promise.resolve(null);
     stop();
-  }, [enabled, stop]);
+    return new Promise((finishPreview) => {
+      queue.current.push({ text, finishPreview });
+      void drainQueue();
+    });
+  }, [drainQueue, stop]);
 
-  useEffect(() => {
-    return () => {
-      stop();
-      const audioContext = audioContextRef.current;
-      audioContextRef.current = null;
-      if (audioContext && audioContext.state !== "closed") {
-        void audioContext.close().catch(() => {
-          /* ignore */
-        });
-      }
-    };
-  }, [stop]);
-
-  return {
-    enqueue,
-    preview,
-    stop,
-    playing,
-  };
+  return { enqueue, preview, stop };
 };

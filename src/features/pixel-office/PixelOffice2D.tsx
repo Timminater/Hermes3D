@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Boxes, PanelsTopLeft, Settings2, UserPlus, X } from "lucide-react";
 
+import type { OfficeAudioSettingsProps } from "@/features/office/components/panels/OfficeAudioSettings";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
@@ -68,14 +69,7 @@ export type PixelOffice2DProps = {
   onRemoteOfficePresenceUrlChange?: (url: string) => void;
   onRemoteOfficeGatewayUrlChange?: (url: string) => void;
   onRemoteOfficeTokenChange?: (token: string) => void;
-  voiceRepliesEnabled: boolean;
-  voiceRepliesVoiceId: string | null;
-  voiceRepliesSpeed: number;
-  voiceRepliesLoaded: boolean;
-  onVoiceRepliesToggle?: (enabled: boolean) => void;
-  onVoiceRepliesVoiceChange?: (voiceId: string | null) => void;
-  onVoiceRepliesSpeedChange?: (speed: number) => void;
-  onVoiceRepliesPreview?: (voiceId: string | null, voiceName: string) => void;
+  audioSettings: OfficeAudioSettingsProps;
 };
 
 export function PixelOffice2D(props: PixelOffice2DProps) {
@@ -420,20 +414,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
                 onRemoteOfficeTokenChange={(token) =>
                   props.onRemoteOfficeTokenChange?.(token)
                 }
-                voiceRepliesEnabled={props.voiceRepliesEnabled}
-                voiceRepliesVoiceId={props.voiceRepliesVoiceId}
-                voiceRepliesSpeed={props.voiceRepliesSpeed}
-                voiceRepliesLoaded={props.voiceRepliesLoaded}
-                onVoiceRepliesToggle={(enabled) => props.onVoiceRepliesToggle?.(enabled)}
-                onVoiceRepliesVoiceChange={(voiceId) =>
-                  props.onVoiceRepliesVoiceChange?.(voiceId)
-                }
-                onVoiceRepliesSpeedChange={(speed) =>
-                  props.onVoiceRepliesSpeedChange?.(speed)
-                }
-                onVoiceRepliesPreview={(voiceId, voiceName) =>
-                  props.onVoiceRepliesPreview?.(voiceId, voiceName)
-                }
+                audioSettings={props.audioSettings}
               />
             </div>
           </div>

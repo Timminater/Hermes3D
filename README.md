@@ -261,9 +261,15 @@ Common environment variables:
 - `HERMES_ADAPTER_HOST` defaults to `127.0.0.1`. To reach the standalone adapter on a different host or container, set its bind address explicitly and configure `HERMES_ADAPTER_TOKEN` there and the same value as Studio's `HERMES3D_GATEWAY_TOKEN`.
 - `HERMES_STATE_DIR` and `HERMES_CONFIG_PATH` override the default Hermes paths.
 - `HERMES_GATEWAY_SSH_TARGET`, `HERMES_GATEWAY_SSH_USER`, `HERMES_GATEWAY_SSH_PORT`, and `HERMES_GATEWAY_SSH_STRICT_HOST_KEY_CHECKING` support advanced gateway-host operations over SSH when needed.
-- `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and `ELEVENLABS_MODEL_ID` enable voice reply integration.
+- `ELEVENLABS_API_KEY` and `MINIMAX_API_KEY` configure the corresponding optional speech providers for Studio. See [Speech and booth audio](#speech-and-booth-audio).
 
 See [`.env.example`](.env.example) for the full local development template.
+
+### Speech and booth audio
+
+Open **Studio settings** to enable **Voice replies**, **Booth speech**, or **Booth sound effects** independently. These settings are saved per gateway. New configurations start with all three off and **On-device voices** selected. The browser only uses voices it reports as local. If no matching voice is installed, replies and booth messages stay available as text. Install a system speech voice or select another on-device voice in Studio settings. There is no automatic cloud fallback.
+
+Select **ElevenLabs** or **MiniMax** explicitly to use cloud synthesis. With speech enabled, the chosen provider receives the text being spoken. Set the API key on the Studio server and restart it. For ElevenLabs, optional `ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL_ID` override its defaults. For MiniMax, optional `MINIMAX_API_REGION` (`global_en` or `cn_zh`), `MINIMAX_MODEL_ID`, `MINIMAX_VOICE_ID`, and `MINIMAX_TIMEOUT_MS` override the server defaults. Enter a MiniMax voice ID in Studio to override the server voice just for that gateway. Existing ElevenLabs reply settings retain their opt-in, saved voice, and speed. Preview requires either reply or booth speech to be enabled.
 
 ### Container deployment
 

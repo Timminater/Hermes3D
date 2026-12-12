@@ -1,60 +1,89 @@
 import { expect, test } from "@playwright/test";
 import { stubStudioRoute } from "./helpers/studioRoute";
 
-test("voice reply settings persist to the studio settings API", async ({ page }) => {
+test("voice reply settings persist and preview requires speech opt-in", async ({ page }) => {
   await stubStudioRoute(page);
 
-  const sampleBytes = 160;
-  const silence = Buffer.alloc(44 + sampleBytes);
-  silence.write("RIFF", 0);
-  silence.writeUInt32LE(36 + sampleBytes, 4);
-  silence.write("WAVEfmt ", 8);
-  silence.writeUInt32LE(16, 16);
-  silence.writeUInt16LE(1, 20);
-  silence.writeUInt16LE(1, 22);
-  silence.writeUInt32LE(8_000, 24);
-  silence.writeUInt32LE(16_000, 28);
-  silence.writeUInt16LE(2, 32);
-  silence.writeUInt16LE(16, 34);
-  silence.write("data", 36);
-  silence.writeUInt32LE(sampleBytes, 40);
-  let previewRequests = 0;
+  const previews: Array<Record<string, unknown>> = [];
   await page.route("**/api/office/voice/reply", (route) => {
-    previewRequests += 1;
-    return route.fulfill({ contentType: "audio/wav", body: silence });
+    previews.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, json: { error: "Preview fixture unavailable." } });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Studio settings" }).click();
-  await expect(page.getByRole("switch", { name: "Voice replies" })).toBeVisible();
-  await page.waitForFunction(() => {
-    const element = document.querySelector('[aria-label="Voice replies"]');
-    return element instanceof HTMLButtonElement && !element.disabled;
+  const replies = page.getByRole("switch", { name: "Voice replies" });
+  const boothSpeech = page.getByRole("switch", { name: "Booth speech" });
+  const effects = page.getByRole("switch", { name: "Booth sound effects" });
+  const provider = page.getByRole("combobox", { name: "Speech provider" });
+  const preview = page.getByRole("button", { name: "Preview selected voice" });
+  await expect(replies).toBeEnabled();
+  await expect(replies).not.toBeChecked();
+  await expect(boothSpeech).not.toBeChecked();
+  await expect(effects).not.toBeChecked();
+  await expect(provider).toHaveValue("local");
+
+  await provider.selectOption("minimax");
+  await page.getByRole("textbox", { name: "MiniMax voice ID" }).fill("fixture-voice");
+  await page.getByRole("slider", { name: "Speech speed" }).press("End");
+  await effects.click();
+  await expect(preview).toBeDisabled();
+  expect(previews).toHaveLength(0);
+
+  await boothSpeech.click();
+  await expect(replies).not.toBeChecked();
+  await preview.click();
+  await expect(page.getByText("Preview fixture unavailable.")).toBeVisible();
+  expect(previews).toEqual([{ provider: "minimax", text: "Hi, how can I help you?", voiceId: "fixture-voice", speed: 1.2 }]);
+
+  const savedReplies = page.waitForRequest((request) => {
+    if (!request.url().includes("/api/studio") || request.method() !== "PUT") return false;
+    const voiceReplies = request.postDataJSON().voiceReplies ?? {};
+    return Object.values(voiceReplies).some((entry) => (entry as { enabled?: boolean })?.enabled === true);
   });
-
-  await expect(page.getByRole("switch", { name: "Voice replies" })).not.toBeChecked();
-  await page.getByRole("button", { name: /Rachel/ }).click();
-  expect(previewRequests).toBe(0);
-  const preview = page.waitForRequest("**/api/office/voice/reply");
-  await page.getByRole("button", { name: "Preview selected voice" }).click();
-  await preview;
-  await expect.poll(() => previewRequests).toBe(1);
-
-  const requestPromise = page.waitForRequest((req) => {
-    if (!req.url().includes("/api/studio") || req.method() !== "PUT") {
-      return false;
-    }
-    const payload = JSON.parse(req.postData() ?? "{}") as Record<string, unknown>;
-    const voiceReplies = (payload.voiceReplies ?? {}) as Record<string, { enabled?: boolean }>;
-    return Object.values(voiceReplies).some((entry) => entry.enabled === true);
-  });
-  await page.getByRole("switch", { name: "Voice replies" }).click();
-  const request = await requestPromise;
-
-  const payload = JSON.parse(request.postData() ?? "{}") as Record<string, unknown>;
-  const voiceReplies = (payload.voiceReplies ?? {}) as Record<string, { enabled?: boolean }>;
-  expect(Object.keys(voiceReplies).length).toBeGreaterThan(0);
-  expect(Object.values(voiceReplies).some((entry) => entry.enabled === true)).toBe(true);
+  await replies.click();
+  const request = await savedReplies;
+  await request.response();
   await page.reload();
   await page.getByRole("button", { name: "Studio settings" }).click();
-  await expect(page.getByRole("switch", { name: "Voice replies" })).toBeChecked();
+  await expect(replies).toBeChecked();
+  await expect(boothSpeech).toBeChecked();
+  await expect(effects).toBeChecked();
+  await expect(provider).toHaveValue("minimax");
+  await expect(page.getByRole("textbox", { name: "MiniMax voice ID" })).toHaveValue("fixture-voice");
+  await expect(page.getByRole("slider", { name: "Speech speed" })).toHaveValue("1.2");
+});
+
+test("on-device speech only lists and speaks installed voices", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "speechSynthesis", { value: {
+      getVoices: () => [
+        { voiceURI: "remote", name: "Remote voice", lang: "en-US", default: true, localService: false },
+        { voiceURI: "device", name: "Installed voice", lang: "en-GB", default: false, localService: true },
+      ],
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        document.body.dataset.speechVoice = utterance.voice?.voiceURI;
+        queueMicrotask(() => utterance.onend?.call(utterance, {} as SpeechSynthesisEvent));
+      },
+      cancel: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class {
+      constructor(readonly text: string) {}
+    } });
+  });
+  let cloudCalls = 0;
+  await page.route("**/api/office/voice/reply", (route) => {
+    cloudCalls += 1;
+    return route.abort();
+  });
+  await stubStudioRoute(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Studio settings" }).click();
+  await expect(page.getByRole("option", { name: "Installed voice (en-GB)" })).toBeAttached();
+  await expect(page.getByRole("option", { name: /Remote voice/ })).toHaveCount(0);
+  await page.getByRole("switch", { name: "Voice replies" }).click();
+  await page.getByRole("button", { name: "Preview selected voice" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-speech-voice", "device");
+  expect(cloudCalls).toBe(0);
 });
