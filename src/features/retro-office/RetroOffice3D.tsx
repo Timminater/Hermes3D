@@ -6935,7 +6935,7 @@ function RetroOfficeScene({
   }
 
   return (
-    <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden bg-[#1a1008] font-mono text-white max-lg:grid max-lg:grid-cols-[7.5rem_minmax(0,1fr)] max-lg:content-start max-lg:items-start max-lg:gap-2 max-lg:pt-3 max-lg:pr-10 max-lg:pl-3">
       {layoutSaveError ? (
         <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
           {layoutSaveError}
@@ -6949,9 +6949,9 @@ function RetroOfficeScene({
       ) : null}
       {scene}
 
-      {/* New Idea 2: Camera preset buttons — top left. */}
+      {/* On compact screens the camera controls and toolbar share a row between the title and roster. */}
       {!readOnly && !immersiveOverlayActive ? (
-        <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-2">
+        <div className="z-20 col-start-1 row-start-2 flex flex-col items-start gap-2 lg:absolute lg:top-3 lg:left-3">
           <div className="flex items-center gap-1">
             {(
               [
@@ -7023,13 +7023,13 @@ function RetroOfficeScene({
 
       {/* Title — top center overlay. */}
       {!immersiveOverlayActive ? (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none select-none z-10">
-          <div className="flex items-center gap-3">
-            <div className="h-px w-12 bg-gradient-to-r from-transparent to-amber-500/40" />
-            <span className="text-sm tracking-[0.3em] text-amber-300/80 font-bold uppercase">
+        <div className="pointer-events-none z-10 col-span-2 row-start-1 flex min-w-0 justify-center select-none lg:absolute lg:top-3 lg:left-1/2 lg:-translate-x-1/2">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="h-px w-12 shrink-0 bg-gradient-to-r from-transparent to-amber-500/40 max-lg:hidden" />
+            <span className="text-sm font-bold tracking-[0.3em] text-amber-300/80 uppercase max-lg:truncate">
               {officeTitle}
             </span>
-            <div className="h-px w-12 bg-gradient-to-l from-transparent to-amber-500/40" />
+            <div className="h-px w-12 shrink-0 bg-gradient-to-l from-transparent to-amber-500/40 max-lg:hidden" />
           </div>
         </div>
       ) : null}
@@ -7037,7 +7037,7 @@ function RetroOfficeScene({
       {/* Agent roster — compact top summary with overflow panel. */}
       {!readOnly && !immersiveOverlayActive ? (
         <div
-          className="absolute top-10 left-1/2 z-20 -translate-x-1/2"
+          className="relative z-20 col-span-2 row-start-3 justify-self-center lg:absolute lg:top-10 lg:left-1/2 lg:-translate-x-1/2"
           data-conversation-groups={conversationGroups
             .map((group) => group.id)
             .join("|")}
@@ -7125,7 +7125,7 @@ function RetroOfficeScene({
           </div>
 
           {agentRosterVisible ? (
-            <div className="absolute left-1/2 top-full mt-2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl border border-amber-900/25 bg-[#120e08]/96 p-3 shadow-2xl backdrop-blur-sm">
+            <div className="absolute left-1/2 top-full mt-2 w-[min(calc(100vw-4rem),560px)] -translate-x-1/2 rounded-2xl border border-amber-900/25 bg-[#120e08]/96 p-3 shadow-2xl backdrop-blur-sm lg:w-[min(92vw,560px)]">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-500/70">
@@ -7145,7 +7145,7 @@ function RetroOfficeScene({
                 </button>
               </div>
 
-              <div className="grid max-h-[min(60vh,420px)] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div className="grid max-h-[min(33dvh,420px)] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:max-h-[min(60vh,420px)]">
                 {agents.map((agent) => {
                   const status = agentStatusLookup[agent.id];
                   const isError = status?.isError ?? agent.status === "error";
@@ -8096,7 +8096,7 @@ function RetroOfficeScene({
 
       {/* Toolbar — top right. */}
       {!readOnly && !immersiveOverlayActive ? (
-        <div className="absolute right-3 top-14 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5 sm:top-3 sm:gap-2">
+        <div className="z-20 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 lg:absolute lg:top-3 lg:right-3 lg:max-w-[calc(100%-1.5rem)]">
           {remoteOfficeEnabled &&
           (remoteOfficeSourceKind === "presence_endpoint"
             ? remoteOfficePresenceUrl.trim().length > 0
@@ -8104,9 +8104,9 @@ function RetroOfficeScene({
             <button
               onClick={() => setSettingsModalOpen(true)}
               title={remoteOfficeStatusText}
-              className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
+              className="flex h-7 max-w-full items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
             >
-              <span>{remoteOfficeLabel}</span>
+              <span className="truncate">{remoteOfficeLabel}</span>
             </button>
           ) : null}
           {onAddAgent ? (
@@ -8129,7 +8129,7 @@ function RetroOfficeScene({
             </button>
           ) : null}
           <div
-            className={`flex h-7 items-center rounded-md border px-2 text-[10px] font-mono uppercase tracking-[0.12em] ${
+            className={`flex h-7 items-center rounded-md border px-2 text-[10px] font-mono uppercase tracking-[0.12em] max-lg:order-last ${
               gatewayStatus === "connected"
                 ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-100"
                 : gatewayStatus === "connecting"
