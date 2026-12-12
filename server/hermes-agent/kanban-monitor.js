@@ -19,6 +19,8 @@ const EVENT_LABELS = new Map([
 const taskIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 const workerSessionPattern = /^local-[a-f0-9]{64}$/;
 const toolNamePattern = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
+const toolIds = (value) => typeof value === "string" && value.length <= 256
+  ? value.split("|").filter(Boolean) : [];
 const canonicalProfile = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const asRunId = (value) => Number.isSafeInteger(value) && value > 0 ? String(value) : null;
 const toMilliseconds = (value) => Number.isFinite(value) && value > 0 && value < 10_000_000_000
@@ -68,12 +70,17 @@ const readMessages = (response, sessionId, profile, startedAt) => {
       if (output) entries.push({ kind: "assistant", text: output, timestamp });
       for (const call of Array.isArray(row.tool_calls) ? row.tool_calls.slice(0, 12) : []) {
         const name = call?.function?.name;
-        if (typeof call?.id !== "string" || call.id.length > 128 || !toolNamePattern.test(name ?? "")) continue;
-        calls.set(call.id, name);
+        const ids = [call?.id, call?.call_id, call?.response_item_id].flatMap(toolIds);
+        if (!ids.length || !toolNamePattern.test(name ?? "")) continue;
+        const entry = { name };
+        for (const id of new Set(ids)) calls.set(id, calls.has(id) ? null : entry);
         entries.push({ kind: "tool", text: `${name} called`, timestamp });
       }
     } else if (row.role === "tool") {
-      const name = calls.get(row.tool_call_id);
+      // Responses-style providers can join the call and item ID with a pipe in
+      // either row. Only project a tool result with one unambiguous issuing call.
+      const candidates = new Set(toolIds(row.tool_call_id).filter((id) => calls.has(id)).map((id) => calls.get(id)));
+      const name = candidates.size === 1 ? candidates.values().next().value?.name : null;
       if (!name || (row.tool_name && row.tool_name !== name)) continue;
       entries.push({ kind: "tool", text: `${name} returned a result`, timestamp });
       if (name !== "terminal" || row.content_truncated || typeof row.content !== "string" || row.content.length > 4_096) continue;

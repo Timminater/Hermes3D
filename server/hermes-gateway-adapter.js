@@ -245,6 +245,7 @@ const defaultAgent = {
 };
 let adapterState;
 let teamRuns;
+const teamRunConnectionScope = randomBytes(16).toString("hex");
 const activeRuns = new Map();
 const busyAgents = new Set();
 const activeSendEventFns = new Set();
@@ -1155,6 +1156,7 @@ async function startAdapter() {
           payload: {
             type: "hello-ok", protocol: 3,
             adapterType: "hermes",
+            ...(teamRuns ? { teamRunConnectionScope } : {}),
             features: { methods: ADAPTER_METHODS, events: [
               "chat", "agent", "presence", "exec.approval.requested", "exec.approval.resolved",
             ] },

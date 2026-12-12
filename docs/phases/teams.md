@@ -20,6 +20,8 @@ Two team runs can execute at once, with one active turn per specialist shared ac
 
 Use the same idempotency key and payload when retrying a submission. The adapter durably records the team and its member IDs before issuing requests. A repeated key and changed payload returns a conflict. After a restart, unfinished members appear as interrupted and completed member results remain available. An interrupted assignment may have reached the provider, so review its outcome before intentionally starting replacement work with a new key. Agent-specific session settings and the adapter’s existing approval handling apply to team turns.
 
+The HQ panel keeps an uncertain submission available for retry while connected to the same adapter instance. Replacing or restarting the adapter clears that form. Check the persisted recent runs on the connected adapter before resubmitting a goal.
+
 ## Donor references
 
 - Team assignment, busy tracking, wait and lifecycle design. [6dc5658](https://github.com/satset19/Hermes3D/commit/6dc56588921bc3b9a6db7f64457bb9840461f1ff)

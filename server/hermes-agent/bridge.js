@@ -344,6 +344,17 @@ function createHermesAgentUpstream(options) {
     emitEvent("office.subagents", { sessionKey, count });
   };
 
+  const startSubagent = (sessionKey, childId, runId) => {
+    let children = subagentsBySession.get(sessionKey);
+    if (children?.has(childId)) return;
+    if (!children) {
+      children = new Map();
+      subagentsBySession.set(sessionKey, children);
+    }
+    children.set(childId, runId);
+    emitSubagentCount(sessionKey, children);
+  };
+
   const clearSubagents = (sessionKey, runId) => {
     const children = subagentsBySession.get(sessionKey);
     if (!children) return;
@@ -376,7 +387,12 @@ function createHermesAgentUpstream(options) {
     if (entry.lastSeq === undefined && Number.isInteger(result?.last_sequence)) entry.lastSeq = result.last_sequence;
     if (prior && (prior.runtimeId !== runtimeId || prior.storedId !== entry.storedId)) {
       sessionKeyByRuntimeId.delete(prior.runtimeId);
+    }
+    if (prior && (prior.runtimeId !== runtimeId || prior.storedId !== entry.storedId ||
+      prior.replayEpoch !== entry.replayEpoch)) {
       clearSubagents(sessionKey);
+      const run = activeRuns.get(runBySessionKey.get(sessionKey));
+      if (run) run.replyUsage = null;
     }
     sessions.set(sessionKey, entry);
     const existingKey = sessionKeyByRuntimeId.get(runtimeId);
@@ -642,11 +658,19 @@ function createHermesAgentUpstream(options) {
     if (!NATIVE_RUN_EVENTS.has(type)) return;
     const generation = frame?.execution_generation ?? payload?.execution_generation;
     const nativeIds = [admissionId, asString(payload?.turn_id), Number.isInteger(generation) ? `generation-${generation}` : ""].filter(Boolean);
-    if (type === "subagent.complete" && entry.subscriptionId && !nativeIds.length) {
-      // A detached child can finish after its parent reply, even during a new
-      // turn. Only remove a previously observed child from this session.
-      const children = subagentsBySession.get(sessionKey);
-      if (children?.delete(asString(payload?.subagent_id))) emitSubagentCount(sessionKey, children);
+    if (entry.subscriptionId && !nativeIds.length && (type === "subagent.start" || type === "subagent.complete")) {
+      const childId = asString(payload?.subagent_id);
+      if (!childId) return;
+      if (type === "subagent.start") {
+        // The native authority stamps detached children with the session's
+        // private replay epoch without giving them a later turn's identity.
+        if (entry.replayEpoch && frame?.replay_epoch === entry.replayEpoch && Number.isInteger(frame.seq)) {
+          startSubagent(sessionKey, childId, null);
+        }
+      } else {
+        const children = subagentsBySession.get(sessionKey);
+        if (children?.delete(childId)) emitSubagentCount(sessionKey, children);
+      }
       return;
     }
     if (run?.status === "queued" && run.admissionId && admissionId !== run.admissionId) return;
@@ -686,18 +710,11 @@ function createHermesAgentUpstream(options) {
       case "subagent.complete": {
         const childId = asString(payload?.subagent_id);
         if (!run || run.aborted || !childId || (entry.subscriptionId && !nativeIds.length)) return;
-        let children = subagentsBySession.get(sessionKey);
+        const children = subagentsBySession.get(sessionKey);
         if (type === "subagent.complete") {
           (run.settledSubagents ??= new Set()).add(childId);
           if (children?.get(childId) === runId && children.delete(childId)) emitSubagentCount(sessionKey, children);
-        } else if (!children?.has(childId) && !run.settledSubagents?.has(childId)) {
-          if (!children) {
-            children = new Map();
-            subagentsBySession.set(sessionKey, children);
-          }
-          children.set(childId, runId);
-          emitSubagentCount(sessionKey, children);
-        }
+        } else if (!run.settledSubagents?.has(childId)) startSubagent(sessionKey, childId, runId);
         return;
       }
 

@@ -918,6 +918,52 @@ it("binds a queued prompt to its admitted turn after an older session info gener
 });
 
 describe("native reply telemetry", () => {
+  it("counts an authority-fenced background child that starts after the parent reply", async () => {
+    const agent = await startFakeHermesAgent({
+      "profiles.list": () => ({ profiles: nativeProfiles }),
+      "session.resume": (params) => nativeSnapshot(params.profile),
+    }, true);
+    const bridge = await openBridge(agent.url);
+    await bridge.call("hello", "connect");
+    const sessionKey = "agent:default:main";
+    await bridge.call("attach", "chat.history", { sessionKey });
+    const push = (type: string, seq: number, payload: Frame = {}, scope: Frame = {}) =>
+      agent.push(nativeEvent("default-runtime", type, payload, {
+        profile: "default", replay_epoch: "native-epoch", seq, ...scope,
+      }));
+    const first = { execution_generation: 5, admission_id: "parent" };
+    const second = { execution_generation: 6, admission_id: "next" };
+    push("message.start", 1, {}, first);
+    push("message.complete", 2, { text: "Parent finished" }, first);
+    push("subagent.start", 3, { subagent_id: "wrong-profile" }, { profile: "second" });
+    push("subagent.start", 3, { subagent_id: "wrong-epoch" }, { replay_epoch: "stale" });
+    push("subagent.start", 3, { subagent_id: "detached" }, { profile: undefined });
+    push("subagent.start", 3, { subagent_id: "duplicate" });
+    push("message.start", 4, {}, second);
+    push("message.complete", 5, { status: "error", error: "Later turn failed" }, second);
+    push("subagent.complete", 6, { subagent_id: "detached" });
+    await bridge.call("flush", "status");
+    expect(bridge.frames.filter((frame) => frame.event === "office.subagents").map((frame) => frame.payload))
+      .toEqual([{ sessionKey, count: 1 }, { sessionKey, count: 0 }]);
+  });
+
+  it("clears observed children when the native replay epoch changes on history reconnect", async () => {
+    let epoch = "native-epoch";
+    const agent = await startFakeHermesAgent({
+      "session.resume": () => ({ ...nativeSnapshot("hermes"), replay_epoch: epoch }),
+    }, true);
+    const bridge = await openBridge(agent.url);
+    const sessionKey = "agent:hermes:main";
+    await bridge.call("attach", "chat.history", { sessionKey });
+    agent.push(nativeEvent("hermes-runtime", "subagent.start", { subagent_id: "prior-child" }, {
+      replay_epoch: epoch, seq: 1,
+    }));
+    await bridge.waitFor((frame) => frame.event === "office.subagents" && at(frame, "payload.count") === 1, "child starts");
+    epoch = "changed";
+    await bridge.call("resumed", "chat.history", { sessionKey });
+    await bridge.waitFor((frame) => frame.event === "office.subagents" && at(frame, "payload.count") === 0, "old epoch cleared");
+  });
+
   it("counts real children for the correct profile and run and attaches only final per-turn output tokens", async () => {
     const agent = await startFakeHermesAgent({
       "profiles.list": () => ({ profiles: nativeProfiles }),

@@ -124,3 +124,29 @@ it("removes expired requests even without a gateway event and prevents sending a
     vi.useRealTimers();
   }
 });
+
+it("does not apply an old decision acknowledgement to a replacement request using the same ID", async () => {
+  const client = new GatewayClient();
+  await client.connect({ gatewayUrl: "ws://standalone.test" });
+  const { result, unmount } = renderHook(() => useOfficeExecApprovals(client, "connected", true, () => []));
+  const now = Date.now();
+  const request = (sessionKey: string, createdAtMs: number) => transport.options!.onEvent?.({
+    type: "event", event: "exec.approval.requested", payload: {
+      id: "reused-id", managedByBackend: true, request: { sessionKey, command: "Fixture command" },
+      createdAtMs, expiresAtMs: now + 30_000,
+    },
+  });
+  let confirm!: (value: { ok: boolean }) => void;
+  transport.request.mockImplementationOnce(() => new Promise((resolve) => { confirm = resolve; }));
+  act(() => {
+    request("original-session", now);
+    result.current.resolve("reused-id", "deny");
+    request("replacement-session", now + 1);
+  });
+  await act(async () => confirm({ ok: true }));
+  expect(result.current.pending.unscopedApprovals).toEqual([
+    expect.objectContaining({ id: "reused-id", sessionKey: "replacement-session", resolving: false }),
+  ]);
+  unmount();
+  client.disconnect();
+});

@@ -58,6 +58,11 @@ function errorMessage(error: unknown) {
 }
 
 export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props) {
+  const scope = client.getLastHello()?.teamRunConnectionScope;
+  return <TeamRunContent key={scope ?? ""} client={client} status={status} agents={agents} eligibleAgentIds={eligibleAgentIds} />;
+}
+
+function TeamRunContent({ client, status, agents, eligibleAgentIds }: Props) {
   const hello = status === "connected" ? client.getLastHello() : null;
   const methods = hello?.features?.methods ?? [];
   const supported = hello?.adapterType === "hermes" && METHODS.every((method) => methods.includes(method));
@@ -75,7 +80,7 @@ export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props
   const [cancelling, setCancelling] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const sending = useRef(false);
-  const activeRunId = selectedId ?? recent?.[0]?.runId;
+  const activeRunId = recent?.some(({ runId }) => runId === selectedId) ? selectedId : recent?.[0]?.runId;
 
   useEffect(() => {
     if (!supported) return;
@@ -86,7 +91,7 @@ export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props
         const { runs } = await client.call<{ runs: TeamRunSummary[] }>("team.runs.list", { limit: 10 });
         if (stopped) return;
         setRecent(runs);
-        const runId = selectedId ?? runs[0]?.runId;
+        const runId = runs.some((run) => run.runId === selectedId) ? selectedId : runs[0]?.runId;
         const selected = runId && (await client.call<{ run: TeamRun }>("team.runs.get", { runId })).run;
         if (stopped) return;
         setDetail(selected || null);
@@ -102,7 +107,7 @@ export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props
       stopped = true;
       clearTimeout(timer);
     };
-  }, [client, supported, selectedId, refresh]);
+  }, [client, hello, supported, selectedId, refresh]);
 
   const valid = goal.trim() && rows.every((row) => row.task.trim() && specialists.some((agent) => agent.agentId === row.agentId))
     && new Set(rows.map((row) => row.agentId)).size === rows.length;
@@ -121,6 +126,7 @@ export function TeamRunPanel({ client, status, agents, eligibleAgentIds }: Props
     setActionError(undefined);
     try {
       const { run } = await client.call<{ run: TeamRun }>("team.runs.start", submission);
+      setRecent((current) => [run, ...(current ?? []).filter(({ runId }) => runId !== run.runId)].slice(0, 10));
       setSelectedId(run.runId);
       setDetail(run);
       setGoal("");

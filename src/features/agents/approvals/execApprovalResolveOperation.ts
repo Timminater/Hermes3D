@@ -52,6 +52,13 @@ export const resolveExecApprovalViaStudio = async (params: {
   const approval = findPendingApprovalById(params.getPendingState(), id);
   if (!approval || approval.resolving || approval.expiresAtMs <= Date.now()) return;
   if (approval.decisions && !approval.decisions.includes(params.decision)) return;
+  const isOriginalRequest = (candidate: PendingExecApproval) =>
+    candidate.createdAtMs === approval.createdAtMs &&
+    candidate.agentId === approval.agentId && candidate.sessionKey === approval.sessionKey;
+  const wasReplaced = () => {
+    const current = findPendingApprovalById(params.getPendingState(), id);
+    return current !== undefined && !isOriginalRequest(current);
+  };
 
   const removeLocalApproval = (approvalId: string) => {
     params.setPendingExecApprovalsByAgentId((current) => {
@@ -75,11 +82,8 @@ export const resolveExecApprovalViaStudio = async (params: {
       let changed = false;
       const next: Record<string, PendingExecApproval[]> = {};
       for (const [agentId, approvals] of Object.entries(current)) {
-        const updated = updatePendingApprovalById(approvals, id, (approval) => ({
-          ...approval,
-          resolving,
-          error,
-        }));
+        const updated = updatePendingApprovalById(approvals, id, (approval) => isOriginalRequest(approval)
+          ? { ...approval, resolving, error } : approval);
         if (updated !== approvals) {
           changed = true;
         }
@@ -90,11 +94,8 @@ export const resolveExecApprovalViaStudio = async (params: {
       return changed ? next : current;
     });
     params.setUnscopedPendingExecApprovals((current) =>
-      updatePendingApprovalById(current, id, (approval) => ({
-        ...approval,
-        resolving,
-        error,
-      }))
+      updatePendingApprovalById(current, id, (approval) => isOriginalRequest(approval)
+        ? { ...approval, resolving, error } : approval)
     );
   };
 
@@ -102,6 +103,7 @@ export const resolveExecApprovalViaStudio = async (params: {
 
   try {
     await params.client.call("exec.approval.resolve", { id, decision: params.decision });
+    if (wasReplaced()) return;
     removeLocalApproval(id);
 
     if (params.decision !== "allow-once" && params.decision !== "allow-always") {
@@ -132,6 +134,7 @@ export const resolveExecApprovalViaStudio = async (params: {
     await params.requestHistoryRefresh(targetAgentId);
     await params.onAllowed?.({ approval, targetAgentId });
   } catch (err) {
+    if (wasReplaced()) return;
     const shouldTreatUnknownId = params.shouldTreatUnknownId ?? shouldTreatExecApprovalResolveErrorAsUnknownId;
     if (shouldTreatUnknownId(err)) {
       removeLocalApproval(id);

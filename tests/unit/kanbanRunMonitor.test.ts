@@ -39,7 +39,7 @@ const fixture = async () => {
     { ...sourceRow, role: "assistant", display_kind: "hidden", content: "hidden message" },
     { ...sourceRow, role: "user", content: "prompt contents" },
     { ...sourceRow, role: "assistant", content: "<think>private thoughts</think>Workers ready.\nAPI_KEY=credential value", reasoning: "raw reasoning", tool_calls: [
-      { id: "call_1", function: { name: "terminal", arguments: '{"command":"private command"}' } },
+      { id: "call_1|item_1", function: { name: "terminal", arguments: '{"command":"private command"}' } },
       { id: "call_2", function: { name: "read_file", arguments: '{"path":"private path"}' } },
     ] },
     { ...sourceRow, role: "tool", tool_name: "terminal", tool_call_id: "call_1", content: JSON.stringify({
