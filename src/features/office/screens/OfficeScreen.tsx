@@ -148,6 +148,7 @@ import {
 } from "@/features/office/components/HQSidebar";
 import { TeamRunPanel } from "@/features/office/components/TeamRunPanel";
 import { HrOffice } from "@/features/office/hr/HrOffice";
+import { KnowledgePanel } from "@/features/office/knowledge/KnowledgePanel";
 import { HrPanel } from "@/features/office/hr/HrPanel";
 import { HR_MANAGER_ID } from "@/features/office/hr/hrOrganization";
 import { useHr } from "@/features/office/hr/useHr";
@@ -5116,6 +5117,10 @@ export function OfficeScreen({
                 />
               ),
             },
+            ...(officeOrganization.key ? { knowledge: {
+              label: t("Knowledge"),
+              content: <KnowledgePanel key={officeOrganization.key} gatewayUrl={officeOrganization.key} />,
+            } } : {}),
             organization: {
               label: t("Organization"),
               content: organizationReady ? (
@@ -5565,7 +5570,7 @@ export function OfficeScreen({
           right: "var(--office-chat-right)",
           "--office-chat-right": sidebarOpen && !mobileChat
             ? activeSidebarTab === "kanban" ? "min(77rem, calc(100vw - 29rem))"
-              : activeSidebarTab === "hr" && hr.enabled ? "min(45rem, calc(100vw - 29rem))" : "28rem"
+              : (activeSidebarTab === "hr" && hr.enabled) || activeSidebarTab === "knowledge" ? "min(45rem, calc(100vw - 29rem))" : "28rem"
             : "0.75rem",
         } as CSSProperties}
       >

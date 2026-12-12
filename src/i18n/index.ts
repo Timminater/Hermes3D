@@ -1,3 +1,4 @@
+import knowledge from "./nl/knowledge.json";
 import builders from "./nl/builders.json";
 import agents from "./nl/agents.json";
 import setup from "./nl/setup.json";
@@ -15,6 +16,7 @@ type Parameters = Readonly<Record<string, unknown>>;
 // English source messages are also the fallback. Only translate application
 // copy at its presentation boundary, never stored values or gateway traffic.
 const dutch: Readonly<Record<string, string>> = {
+  ...knowledge,
   ...agents, ...builders, ...setup, ...tasks, ...panels, ...office, ...hr, ...world, ...errors, ...shared,
 };
 

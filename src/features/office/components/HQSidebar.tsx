@@ -4,7 +4,7 @@ import { getLocale, t } from "@/i18n";
 
 import type { ReactNode } from "react";
 
-const OPERATIONS = ["decisions", "health", "projects", "organization", "hr", "team", "stations"] as const;
+const OPERATIONS = ["decisions", "health", "projects", "knowledge", "organization", "hr", "team", "stations"] as const;
 type Operation = typeof OPERATIONS[number];
 type OperationPanel = { label: string; count?: number; content: ReactNode };
 type StandardTab =
@@ -75,7 +75,7 @@ export function HQSidebar({
   const tabs = [...PRIMARY_TABS, ...OPERATIONS.filter((key) => operationsPanels[key])];
   const waiting = operationsPanels.decisions?.count ?? 0;
   const panelWidth = currentTab === "kanban" ? "w-[min(calc(100vw-2.25rem),1180px)]"
-    : currentTab === "hr" ? "w-[min(calc(100vw-2.25rem),680px)]" : "w-[min(calc(100vw-2.25rem),400px)]";
+    : currentTab === "hr" || currentTab === "knowledge" ? "w-[min(calc(100vw-2.25rem),680px)]" : "w-[min(calc(100vw-2.25rem),400px)]";
 
   return (
     <aside className="dark [color-scheme:dark] pointer-events-none fixed inset-y-0 right-0 z-20 flex justify-end">

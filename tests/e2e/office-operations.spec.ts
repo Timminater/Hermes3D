@@ -83,7 +83,7 @@ for (const viewport of [
     const tabs = page.getByRole("tablist", { name: "Headquarters panels" });
     await open.click();
     await expect(tabs.getByRole("tab", { name: "Inbox" })).toHaveAttribute("aria-selected", "true");
-    for (const name of ["Kanban", "Projects", "Health", "Organization", "Stations", "Team runs"]) {
+    for (const name of ["Kanban", "Projects", "Knowledge", "Health", "Organization", "Stations", "Team runs"]) {
       const tab = tabs.getByRole("tab", { name, exact: true });
       await tab.click();
       await expect(tab).toHaveAttribute("aria-selected", "true");
