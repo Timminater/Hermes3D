@@ -108,7 +108,7 @@ async function main() {
   const handleServerUpgrade = (req, socket, head) => {
     const pathname = resolvePathname(req.url);
     const gateway = pathname === "/api/gateway/ws";
-    const hmr = dev && pathname === "/_next/webpack-hmr";
+    const hmr = dev && pathname === "/_next/hmr";
     if (!gateway && !hmr) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;

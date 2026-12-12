@@ -104,7 +104,12 @@ const main = async () => {
     } finally {
       gateway.terminate();
     }
-    const hmr = connect(wsOrigin + "/_next/webpack-hmr?page=%2F", { headers: { cookie, origin } });
+    const hmrUrl = wsOrigin + "/_next/hmr?id=smoke";
+    assert.equal(await rejectedUpgrade(connect(hmrUrl, { headers: { origin } })), 401);
+    assert.equal(await rejectedUpgrade(connect(hmrUrl, {
+      headers: { cookie, origin: "http://other.example.test" },
+    })), 403);
+    const hmr = connect(hmrUrl, { headers: { cookie, origin } });
     try {
       await once(hmr, "open");
     } finally {
