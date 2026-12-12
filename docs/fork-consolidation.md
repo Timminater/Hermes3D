@@ -52,7 +52,7 @@ The extension uses authenticated routes and POSIX directory descriptors in the i
 
 ### CI and build identity
 
-The [checks workflow](../.github/workflows/checks.yml) installs the pinned Node version and lockfile, then runs lint, typecheck, unit tests, production build and development startup smoke. It injects the commit SHA as `HERMES3D_BUILD_ID`. The [image workflow](../.github/workflows/docker-publish.yml) uses this repository’s name and publishes by its main, tag or manual triggers. Startup reports the build ID and the health endpoint returns the same value after login. A local build without an injected SHA uses the generated Next.js build ID.
+The [checks workflow](../.github/workflows/checks.yml) installs the pinned Node version and lockfile, then runs lint, typecheck, unit tests, production build and development startup smoke. It injects the commit SHA as `HERMES3D_BUILD_ID`. The [image workflow](../.github/workflows/docker-publish.yml) uses this repository’s name and publishes by its main, tag or manual triggers. Include `[skip docker]` in the merge commit message to skip container publication for that push to main. Checks still run. Startup reports the build ID and the health endpoint returns the same value after login. A local build without an injected SHA uses the generated Next.js build ID.
 
 ## Package decisions and source authors
 
