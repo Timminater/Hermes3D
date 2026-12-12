@@ -1,5 +1,7 @@
 "use client";
 
+import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
+import { StreamSceneController } from "@/features/retro-office/systems/StreamSceneController";
 import {
   Pencil,
   Check,
@@ -2575,6 +2577,7 @@ export function RetroOffice3D({
   officeCenterSignal = 0,
   animationState = null,
   readOnly = false,
+  streamOutput,
   storageNamespace = "default",
   layoutPreset = "office",
   sharedFurniture,
@@ -2689,6 +2692,7 @@ export function RetroOffice3D({
     | "jukeboxHoldByAgentId"
   > | null;
   readOnly?: boolean;
+  streamOutput?: StreamOutputConfig;
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
   sharedFurniture?: FurnitureItem[] | null;
@@ -2898,8 +2902,14 @@ export function RetroOffice3D({
   } | null>(null);
   const [deskActionUid, setDeskActionUid] = useState<string | null>(null);
   const [deskAssignPickerOpen, setDeskAssignPickerOpen] = useState(false);
+  const isStreamOutput = Boolean(streamOutput);
+  useEffect(() => {
+    if (!isStreamOutput || sharedFurniture == null) return;
+    setFurniture(sharedFurniture);
+  }, [isStreamOutput, setFurniture, sharedFurniture]);
   // Sits below every state it resets so the setters exist when it runs.
   useEffect(() => {
+    if (isStreamOutput) return;
     if (!onSaveSharedFurniture || hydratedFurnitureRevisionRef.current === null) {
       setFurniture(
         buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
@@ -2913,7 +2923,7 @@ export function RetroOffice3D({
     setDrag({ kind: "idle" });
     setGhostPos(null);
     setWallDrawStart(null);
-  }, [layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
+  }, [isStreamOutput, layoutPreset, onSaveSharedFurniture, setFurniture, storageNamespace]);
   // New Idea 3: speech bubble agent IDs. Holds at most the one agent currently
   // granted the floor — see the speech-turn queue below.
   const [speechAgentIds, setSpeechAgentIds] = useState<Set<string>>(new Set());
@@ -3130,14 +3140,16 @@ export function RetroOffice3D({
   // before audio can start, so unlock on the first pointer interaction.
   const chatterAudioRef = useRef<ConversationChatterAudio | null>(null);
   useEffect(() => {
+    if (streamOutput) return;
     if (!chatterAudioRef.current) {
       chatterAudioRef.current = new ConversationChatterAudio();
     }
     chatterAudioRef.current.setActiveConversationCount(
       conversationGroups.length,
     );
-  }, [conversationGroups]);
+  }, [conversationGroups, streamOutput]);
   useEffect(() => {
+    if (streamOutput) return;
     const unlock = () => chatterAudioRef.current?.unlock();
     window.addEventListener("pointerdown", unlock);
     return () => {
@@ -3145,7 +3157,7 @@ export function RetroOffice3D({
       chatterAudioRef.current?.dispose();
       chatterAudioRef.current = null;
     };
-  }, []);
+  }, [streamOutput]);
   // New Idea 2: camera preset target ref (shared into Canvas).
   const cameraPresetRef = useRef<{
     pos: [number, number, number];
@@ -3190,8 +3202,11 @@ export function RetroOffice3D({
     resolveInitialGraphicsQuality(),
   );
   const graphicsQualityConfig = useMemo(
-    () => getGraphicsQualityConfig(graphicsQuality),
-    [graphicsQuality],
+    () => {
+      const config = getGraphicsQualityConfig(graphicsQuality);
+      return streamOutput?.shadows === false ? { ...config, shadows: false } : config;
+    },
+    [graphicsQuality, streamOutput?.shadows],
   );
   const setGraphicsQuality = useCallback((quality: GraphicsQuality) => {
     setGraphicsQualityState(quality);
@@ -5648,6 +5663,7 @@ export function RetroOffice3D({
   };
 
   useEffect(() => {
+    if (streamOutput) return;
     const handler = (e: KeyboardEvent) => {
       if (shouldIgnoreOfficeShortcut(e)) return;
       if (e.key === "Escape") {
@@ -5742,9 +5758,11 @@ export function RetroOffice3D({
     qaImmersive,
     rotateSelectedItem,
     selectedUid,
+    streamOutput,
   ]);
 
   useEffect(() => {
+    if (streamOutput) return;
     const release = () => {
       setSpaceDown(false);
       setSpaceDragging(false);
@@ -5767,7 +5785,7 @@ export function RetroOffice3D({
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", release);
     };
-  }, []);
+  }, [streamOutput]);
 
   // New Idea 1: dismiss context menu on outside click.
   useEffect(() => {
@@ -5896,30 +5914,17 @@ export function RetroOffice3D({
     cameraPresetRef.current = overviewPreset;
   }, [officeCenterSignal, overviewPreset]);
 
-  return (
-    <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
-      {layoutSaveError ? (
-        <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
-          {layoutSaveError}
-          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furnitureRef.current, true)}>
-            Save this layout again
-          </button>
-          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
-            Use saved layout
-          </button>
-        </div>
-      ) : null}
-      {/* 3D Canvas — fills everything. */}
+  const scene = (
       <div
         className="absolute inset-0"
         style={{
           cursor: spaceDown ? (spaceDragging ? "grabbing" : "grab") : undefined,
         }}
-        onMouseDown={() => {
+        onMouseDown={streamOutput ? undefined : () => {
           if (spaceDown) setSpaceDragging(true);
         }}
-        onMouseUp={() => setSpaceDragging(false)}
-        onDoubleClick={() => orbitRef.current?.reset()}
+        onMouseUp={streamOutput ? undefined : () => setSpaceDragging(false)}
+        onDoubleClick={streamOutput ? undefined : () => orbitRef.current?.reset()}
       >
         {/*
           Key fixes vs previous version:
@@ -5930,13 +5935,14 @@ export function RetroOffice3D({
           4. Agent components read from `renderAgentsRef` via useFrame → pure Three.js mutations.
           5. Floor/walls render immediately (no Suspense). Only GLB models are suspended.
         */}
-        {!immersiveOverlayActive ? (
-          <SceneErrorBoundary>
+        {streamOutput || !immersiveOverlayActive ? (
+          <SceneErrorBoundary key={streamOutput ? canvasResetKey : undefined} quiet={Boolean(streamOutput)}>
           <OfficeCanvas
             key={canvasResetKey}
             data-testid="office-3d-scene"
             data-office-theme={officeTheme}
-            dpr={[0.85, graphicsQualityConfig.maxDpr]}
+            dpr={streamOutput?.dpr ?? [0.85, graphicsQualityConfig.maxDpr]}
+            frameloop={streamOutput ? "never" : "always"}
             camera={{
               position: CAM_POS,
               fov: SCENE_CAMERA_FOV,
@@ -5952,16 +5958,20 @@ export function RetroOffice3D({
             }}
             style={{ width: "100%", height: "100%" }}
             onCreated={handleCanvasCreated}
-            onPointerUp={() => {
+            onPointerUp={streamOutput ? undefined : () => {
               if (drag.kind === "moving") setDrag({ kind: "idle" });
             }}
           >
             {/* Ensure camera looks at the active office target after mount. */}
             <CameraRig target={cameraTarget} />
-            <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
+            {streamOutput ? (
+              <StreamSceneController config={streamOutput} target={cameraTarget} position={CAM_POS} />
+            ) : (
+              <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
+            )}
 
             {/* Orbit / pan / zoom controls — disabled while follow cam is active or while editing furniture. */}
-            <OrbitControls
+            {!streamOutput && <OrbitControls
               ref={orbitRef}
               target={cameraTarget}
               enabled={followAgentId === null && (!editMode || spaceDown)}
@@ -5979,25 +5989,25 @@ export function RetroOffice3D({
                 MIDDLE: THREE.MOUSE.DOLLY,
                 RIGHT: THREE.MOUSE.PAN,
               }}
-            />
+            />}
 
             {/* Game loop — no React state, pure ref mutations. */}
             <SceneGameLoop tick={tick} />
 
             {/* New Idea 2: Camera preset animator. */}
-            <CameraPresetAnimator
+            {!streamOutput && <CameraPresetAnimator
               presetRef={cameraPresetRef}
               orbitRef={orbitRef}
               reducedMotion={reducedMotion}
-            />
+            />}
 
             {/* Follow cam: third-person perspective camera trailing the selected agent. */}
-            <FollowCamSystem
+            {!streamOutput && <FollowCamSystem
               followRef={followAgentIdRef}
               agentsRef={renderAgentsRef}
               agentLookupRef={renderAgentLookupRef}
               focusPointRef={followFocusPointRef}
-            />
+            />}
 
             {/* E3 Idea 3: Spotlight effect on agent chip click. */}
             <SceneSpotlightEffect
@@ -6482,14 +6492,14 @@ export function RetroOffice3D({
                     onClick={isJanitor ? undefined : handleAgentClick}
                     onContextMenu={isJanitor ? undefined : handleAgentContextMenu}
                     showSpeech={
-                      isJanitor
+                      streamOutput || isJanitor
                         ? false
                         : standupMeeting?.phase === "in_progress"
                           ? Boolean(standupSpeechTextByAgentId[agent.id])
                           : agent.id === activeSpeechAgentId
                     }
                     speechText={
-                      isJanitor
+                      streamOutput || isJanitor
                         ? null
                         : standupMeeting?.phase === "in_progress"
                           ? (standupSpeechTextByAgentId[agent.id] ?? null)
@@ -6498,8 +6508,8 @@ export function RetroOffice3D({
                               null)
                     }
                     suppressSpeechBubble={
-                      suppressSceneSpeechBubbles &&
-                      standupMeeting?.currentSpeakerAgentId !== agent.id
+                      Boolean(streamOutput) || (suppressSceneSpeechBubbles &&
+                      standupMeeting?.currentSpeakerAgentId !== agent.id)
                     }
                     huddleSeatIndex={
                       renderAgentUiById[agent.id]?.conversationGroupId
@@ -6588,6 +6598,31 @@ export function RetroOffice3D({
           </SceneErrorBoundary>
         ) : null}
       </div>
+  );
+
+  if (streamOutput) {
+    return (
+      <div className="fixed inset-0 bg-black" data-stream-output="1" aria-label="Office camera">
+        {scene}
+        <style>{"html:has([data-stream-output]) nextjs-portal { display: none !important; }"}</style>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
+      {layoutSaveError ? (
+        <div className="absolute bottom-28 left-3 right-10 z-30 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/40 bg-black px-2 py-1 text-xs text-amber-100 sm:right-auto" role="alert">
+          {layoutSaveError}
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={() => void saveFurnitureToWorkspace(furnitureRef.current, true)}>
+            Save this layout again
+          </button>
+          <button type="button" className="ui-btn-secondary px-2 py-1" onClick={restoreSharedLayout}>
+            Use saved layout
+          </button>
+        </div>
+      ) : null}
+      {scene}
 
       {/* New Idea 2: Camera preset buttons — top left. */}
       {!readOnly && !immersiveOverlayActive ? (

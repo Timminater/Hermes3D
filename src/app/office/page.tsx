@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
 import { AgentStoreProvider } from "@/features/agents/state/store";
 import { OfficeScreen } from "@/features/office/screens/OfficeScreen";
+import { OfficeStreamScreen } from "@/features/office/screens/OfficeStreamScreen";
+import { resolveStreamOutput } from "@/features/retro-office/core/streamOutput";
 
 const ENABLED_RE = /^(1|true|yes|on)$/i;
 
@@ -30,13 +32,16 @@ function OfficeLoadingFallback() {
   );
 }
 
-export default function OfficePage() {
+export default async function OfficePage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const showHermesConsole = readDebugFlag(process.env.DEBUG);
+  const streamOutput = resolveStreamOutput(await searchParams);
 
   return (
     <AgentStoreProvider>
-      <Suspense fallback={<OfficeLoadingFallback />}>
-        <OfficeScreen showHermesConsole={showHermesConsole} />
+      <Suspense fallback={streamOutput ? <div className="h-full bg-black" /> : <OfficeLoadingFallback />}>
+        {streamOutput ? <OfficeStreamScreen config={streamOutput} /> : <OfficeScreen showHermesConsole={showHermesConsole} />}
       </Suspense>
     </AgentStoreProvider>
   );

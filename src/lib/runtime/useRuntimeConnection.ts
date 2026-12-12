@@ -21,9 +21,10 @@ export type RuntimeConnectionState = GatewayConnectionState & {
 };
 
 export const useRuntimeConnection = (
-  settingsCoordinator: StudioSettingsCoordinator
+  settingsCoordinator: StudioSettingsCoordinator,
+  options?: { readOnly?: boolean },
 ): RuntimeConnectionState => {
-  const gateway = useGatewayConnection(settingsCoordinator);
+  const gateway = useGatewayConnection(settingsCoordinator, options);
   const provider = useMemo(
     () => createRuntimeProvider(gateway.activeAdapterType, gateway.client, gateway.gatewayUrl),
     [gateway.activeAdapterType, gateway.client, gateway.gatewayUrl]

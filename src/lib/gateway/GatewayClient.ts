@@ -723,7 +723,8 @@ export const resolveGatewayAutoRetryDelayMs = (params: {
 };
 
 export const useGatewayConnection = (
-  settingsCoordinator: StudioSettingsCoordinatorLike
+  settingsCoordinator: StudioSettingsCoordinatorLike,
+  { readOnly = false }: { readOnly?: boolean } = {},
 ): GatewayConnectionState => {
   const [client] = useState(() => new GatewayClient());
   const didAutoConnect = useRef(false);
@@ -973,10 +974,9 @@ export const useGatewayConnection = (
       if (lastError) {
         throw lastError;
       }
-      await ensureGatewayReloadModeHotForLocalStudio({
-        client,
-        upstreamGatewayUrl: gatewayUrl,
-      });
+      if (!readOnly) {
+        await ensureGatewayReloadModeHotForLocalStudio({ client, upstreamGatewayUrl: gatewayUrl });
+      }
       const hello = client.getLastHello();
       const nextDetectedAdapterType =
         hello?.adapterType === "demo" ||
@@ -987,16 +987,18 @@ export const useGatewayConnection = (
           : "hermes";
       setDetectedAdapterType(nextDetectedAdapterType);
       setHasLastKnownGoodState(nextDetectedAdapterType === selectedAdapterType);
-      // Flush immediately (debounce=0) so lastKnownGood survives a quick refresh.
-      settingsCoordinator.schedulePatch({
-        gateway: {
-          lastKnownGood: {
-            url: gatewayUrl.trim(),
-            token: token || undefined,
-            adapterType: nextDetectedAdapterType,
+      if (!readOnly) {
+        // Flush immediately (debounce=0) so lastKnownGood survives a quick refresh.
+        settingsCoordinator.schedulePatch({
+          gateway: {
+            lastKnownGood: {
+              url: gatewayUrl.trim(),
+              token: token || undefined,
+              adapterType: nextDetectedAdapterType,
+            },
           },
-        },
-      }, 0);
+        }, 0);
+      }
       gatewayDebugLog("connect:success", {
         selectedAdapterType,
         detectedAdapterType: nextDetectedAdapterType,
@@ -1010,7 +1012,7 @@ export const useGatewayConnection = (
         message: err instanceof Error ? err.message : String(err),
       });
     }
-  }, [client, gatewayUrl, selectedAdapterType, settingsCoordinator, token]);
+  }, [client, gatewayUrl, readOnly, selectedAdapterType, settingsCoordinator, token]);
 
   useEffect(() => {
     if (didAutoConnect.current) return;
@@ -1118,7 +1120,7 @@ export const useGatewayConnection = (
   }, [gatewayUrl, selectedAdapterType, settingsLoaded, token]);
 
   useEffect(() => {
-    if (!settingsLoaded) return;
+    if (readOnly || !settingsLoaded) return;
     const baseline = loadedGatewaySettings.current;
     if (!baseline) return;
     const nextGatewayUrl = gatewayUrl.trim();
@@ -1170,7 +1172,7 @@ export const useGatewayConnection = (
       profiles: nextProfiles,
       hasLastKnownGood: baseline.hasLastKnownGood,
     };
-  }, [adapterProfiles, gatewayUrl, selectedAdapterType, settingsCoordinator, settingsLoaded, token]);
+  }, [adapterProfiles, gatewayUrl, readOnly, selectedAdapterType, settingsCoordinator, settingsLoaded, token]);
 
   const useLocalGatewayDefaults = useCallback(() => {
     if (!localGatewayDefaults) {
