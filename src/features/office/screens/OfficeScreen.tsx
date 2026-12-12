@@ -169,6 +169,7 @@ import { SkillsMarketplaceModal } from "@/features/office/components/panels/Skil
 import { TaskBoardPanel } from "@/features/office/components/panels/TaskBoardPanel";
 import { ProjectsPanel } from "@/features/office/components/panels/ProjectsPanel";
 import { useOfficeProject } from "@/features/office/hooks/useOfficeProject";
+import { StandupHandoffPanel } from "@/features/office/components/panels/StandupHandoffPanel";
 import { JukeboxPanel } from "@/features/spotify-jukebox/components/JukeboxPanel";
 import { JukeboxDisabledPanel } from "@/features/spotify-jukebox/components/JukeboxDisabledPanel";
 import { executeBrowserJukeboxCommand } from "@/features/spotify-jukebox/agentBridge";
@@ -2919,6 +2920,15 @@ export function OfficeScreen({
     standup: standupController,
   });
   const ingestTaskBoardEvent = taskBoard.ingestGatewayEvent;
+  const standupHandoff = standupController.meeting?.phase === "complete" ? (
+    <StandupHandoffPanel
+      meeting={standupController.meeting}
+      gatewayUrl={gatewayUrl}
+      client={client}
+      status={status}
+      onConfirmed={() => void taskBoard.refreshRemoteTasks()}
+    />
+  ) : null;
   taskBoardEventHandlerRef.current = ingestTaskBoardEvent;
   taskBoardRefreshRef.current = async () => {
     await taskBoard.refreshSharedTasks();
@@ -4679,6 +4689,7 @@ export function OfficeScreen({
           lastSeenByAgentId={lastSeenByAgentId}
           streamingTextByAgentId={streamingTextByAgentId}
           standupMeeting={standupController.meeting}
+          standupHandoff={standupHandoff}
           standupAutoOpenBoard={standupController.openBoardByDefault}
           onStandupArrivalsChange={(arrivedAgentIds) => {
             void standupController.reportArrivals(arrivedAgentIds);
@@ -5037,6 +5048,7 @@ export function OfficeScreen({
               cronEnabled={runtimeSupportsCron}
               agents={state.agents}
               standup={standupController}
+              standupHandoff={standupHandoff}
             />
           }
           analyticsPanel={

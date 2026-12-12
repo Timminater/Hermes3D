@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AgentState } from "@/features/agents/state/store";
 import type { OfficeStandupController } from "@/features/office/hooks/useOfficeStandupController";
@@ -143,12 +143,14 @@ export function PlaybooksPanel({
   cronEnabled = true,
   agents,
   standup,
+  standupHandoff,
 }: {
   client: GatewayClient;
   status: GatewayStatus;
   cronEnabled?: boolean;
   agents: AgentState[];
   standup: OfficeStandupController;
+  standupHandoff?: ReactNode;
 }) {
   const [jobs, setJobs] = useState<CronJobSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -744,6 +746,7 @@ export function PlaybooksPanel({
                 </div>
               </div>
             ) : null}
+            {standupHandoff ? <div className="mt-3">{standupHandoff}</div> : null}
           </div>
 
           <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">

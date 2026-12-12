@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink, X } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { StandupMeeting } from "@/lib/office/standup/types";
 
@@ -11,9 +12,11 @@ const sourceTone = (ready: boolean, stale: boolean) => {
 
 export function StandupImmersiveScreen({
   meeting,
+  handoff,
   onClose,
 }: {
   meeting: StandupMeeting;
+  handoff?: ReactNode;
   onClose: () => void;
 }) {
   return (
@@ -51,6 +54,7 @@ export function StandupImmersiveScreen({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {handoff ? <div className="mb-4 max-w-xl">{handoff}</div> : null}
           <div className="grid gap-4 xl:grid-cols-3">
             {meeting.cards.map((card) => {
               const isSpeaking = card.agentId === meeting.currentSpeakerAgentId;

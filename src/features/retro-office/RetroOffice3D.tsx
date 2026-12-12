@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   type ComponentProps,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
   memo,
@@ -2700,6 +2701,7 @@ function RetroOfficeScene({
   qaHoldByAgentId = EMPTY_BOOLEAN_RECORD,
   qaTestingAgentId = null,
   standupMeeting = null,
+  standupHandoff,
   standupAutoOpenBoard = true,
   monitorAgentId = null,
   monitorByAgentId = EMPTY_MONITOR_MAP,
@@ -2818,6 +2820,7 @@ function RetroOfficeScene({
   qaHoldByAgentId?: Record<string, boolean>;
   qaTestingAgentId?: string | null;
   standupMeeting?: StandupMeeting | null;
+  standupHandoff?: ReactNode;
   standupAutoOpenBoard?: boolean;
   monitorAgentId?: string | null;
   monitorByAgentId?: OfficeDeskMonitorMap;
@@ -7404,6 +7407,7 @@ function RetroOfficeScene({
       {standupImmersive && standupMeeting ? (
         <StandupImmersiveScreen
           meeting={standupMeeting}
+          handoff={standupHandoff}
           onClose={closeStandupBoard}
         />
       ) : null}

@@ -149,6 +149,7 @@ export const createGatewayTask = async (
   client: GatewayClient,
   input: GatewayTaskCreateInput,
   board?: string,
+  idempotencyKey?: string,
 ): Promise<GatewayTaskRecord> => {
   const title = trimOrUndefined(input.title);
   if (!title) throw new Error("Task title is required.");
@@ -167,6 +168,10 @@ export const createGatewayTask = async (
     ...(input.source ? { source: input.source } : {}),
     ...(input.sourceEventId !== undefined ? { sourceEventId: input.sourceEventId } : {}),
   };
+  if (idempotencyKey) {
+    if (!board) throw new Error("An explicit Hermes Kanban board is required.");
+    return client.call<GatewayTaskRecord>("tasks.create", { ...params, board, idempotencyKey });
+  }
   return board ? callNativeMutation<GatewayTaskRecord>(client, "tasks.create", params, board) :
     client.call<GatewayTaskRecord>("tasks.create", params);
 };
