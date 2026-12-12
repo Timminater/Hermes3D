@@ -75,11 +75,11 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { meetingId, sourceId, board, backendScope, taskId } = await readBody(request);
   if (!text(meetingId, 128) || !text(sourceId, 256) || !isNativeBoard(board) ||
-      typeof backendScope !== "string" || !isStandupNativeTaskId(taskId, board)) {
+      typeof backendScope !== "string" || !/^[a-f0-9]{64}$/.test(backendScope) || !isStandupNativeTaskId(taskId, board)) {
     return json({ error: "Hermes did not confirm a task on the saved board." }, 400);
   }
   try {
-    return json({ handoff: confirmStandupHandoff({ meetingId, sourceId, board, backendScope, taskId }) });
+    return json({ handoff: await confirmStandupHandoff({ meetingId, sourceId, board, backendScope, taskId }) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not confirm the stand-up task.";
     return json({ error: message }, 409);

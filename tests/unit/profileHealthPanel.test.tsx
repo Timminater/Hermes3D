@@ -88,9 +88,10 @@ describe("profile file health", () => {
   it("labels malformed replies inaccessible and waits for a complete scan before baseline approval", async () => {
     const { client, files } = gateway();
     files.set("default/SOUL.md", { file: {} });
+    files.set("default/TOOLS.md", { file: { missing: true, content: "Conflicting file status" } });
     render(<ProfileHealthPanel client={client} status="connected" gatewayUrl={gatewayUrl} gatewayFileReads agents={agents} />);
     fireEvent.click(screen.getByRole("button", { name: "Scan profile" }));
-    expect(await screen.findByText("Inaccessible")).toBeInTheDocument();
+    expect(await screen.findAllByText("Inaccessible")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Review baseline" })).toBeNull();
     expect(localStorage.length).toBe(0);
   });

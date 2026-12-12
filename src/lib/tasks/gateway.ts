@@ -128,10 +128,11 @@ export const isUnsupportedTaskGatewayError = (error: unknown): boolean => {
 
 export const listGatewayTasks = async (
   client: GatewayClient,
-  params: { includeArchived?: boolean } = {}
+  params: { includeArchived?: boolean; refreshBoard?: boolean } = {}
 ): Promise<GatewayTasksListResult> => {
   return client.call<GatewayTasksListResult>("tasks.list", {
     includeArchived: params.includeArchived ?? true,
+    ...(params.refreshBoard ? { refreshBoard: true } : {}),
   });
 };
 

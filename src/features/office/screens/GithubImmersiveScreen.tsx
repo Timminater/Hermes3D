@@ -173,6 +173,7 @@ function GithubReviewDashboard({
           repo: summary.repo,
           number: String(summary.number),
         });
+        if (project) params.set("project", project);
         const response = await fetch(
           `/api/office/github?${params.toString()}`,
           {
@@ -205,7 +206,7 @@ function GithubReviewDashboard({
         }
       }
     },
-    [],
+    [project],
   );
 
   useEffect(() => {
@@ -287,6 +288,7 @@ function GithubReviewDashboard({
           body: JSON.stringify({
             repo: detail.repo,
             number: detail.number,
+            project,
             action,
             body: reviewBody,
           }),
@@ -312,7 +314,7 @@ function GithubReviewDashboard({
         setReviewBusyAction(null);
       }
     },
-    [detail, refreshDashboard, reviewBody],
+    [detail, project, refreshDashboard, reviewBody],
   );
 
   const handleSubmitInlineComment = useCallback(
@@ -331,6 +333,7 @@ function GithubReviewDashboard({
         body: JSON.stringify({
           repo: input.repo,
           number: input.pullNumber,
+          project,
           commitId: input.commitId,
           path: input.path,
           line: input.line,
@@ -345,7 +348,7 @@ function GithubReviewDashboard({
         throw new Error(message);
       }
     },
-    [],
+    [project],
   );
 
   const shouldBlockForSkillSetup =

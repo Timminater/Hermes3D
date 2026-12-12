@@ -533,4 +533,4 @@ function createGatewayProxy(options) {
   return { wss, handleUpgrade };
 }
 
-module.exports = { createGatewayProxy };
+module.exports = { createGatewayProxy, isUpstreamAllowed };

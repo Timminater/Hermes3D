@@ -117,6 +117,9 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
       .then(async (response) => {
         const data = await response.json() as GitHubDashboardResponse & { error?: string };
         if (!response.ok || !data.ready) throw new Error(data.error || data.message || "GitHub data is unavailable.");
+        if (normalizeGitHubProject(data.currentRepoSlug) !== project) {
+          throw new Error("GitHub did not confirm the active repository.");
+        }
         if (!controller.signal.aborted) setGithub({ data });
       })
       .catch((error: unknown) => {
@@ -143,10 +146,12 @@ function ProjectBriefing({ project, tasks, tasksLoading, tasksError, onOpenTask 
         </button>
       </div>
       <div className="flex flex-wrap gap-3 text-xs">
-        <a href={`https://github.com/${project}/pulls`} target="_blank" rel="noreferrer"
-          className="inline-flex items-center gap-1 text-sky-300 underline underline-offset-2">
-          <Github className="size-3" /> Pull requests <ExternalLink className="size-3" />
-        </a>
+        {github?.data && (
+          <a href={`https://github.com/${project}/pulls`} target="_blank" rel="noreferrer"
+            className="inline-flex items-center gap-1 text-sky-300 underline underline-offset-2">
+            <Github className="size-3" /> Pull requests <ExternalLink className="size-3" />
+          </a>
+        )}
         {github?.error ? <p role="status" className="w-full break-words text-amber-200">GitHub · {github.error}</p> : null}
         {!github ? <p role="status" className="text-white/65">Loading GitHub sources…</p> : null}
         {tasksLoading ? <p role="status" className="text-white/65">Loading task evidence…</p> : null}

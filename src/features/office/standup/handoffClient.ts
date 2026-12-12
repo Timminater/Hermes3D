@@ -17,7 +17,7 @@ export function getStandupHandoffHello(client: GatewayClient) {
 export async function readStandupHandoffTarget(client: GatewayClient): Promise<NativeHandoffTarget> {
   const hello = getStandupHandoffHello(client);
   if (!hello?.nativeOperationScope) throw new Error("Native Hermes Kanban is unavailable on this connection.");
-  const { board, tasks } = await listGatewayTasks(client, { includeArchived: false });
+  const { board, tasks } = await listGatewayTasks(client, { includeArchived: false, refreshBoard: true });
   if (!isNativeBoard(board) || !Array.isArray(tasks) || client.getLastHello() !== hello) {
     throw new Error("Could not verify the current Hermes Kanban board.");
   }
@@ -49,7 +49,7 @@ export async function transferStandupAction({
 
   const [verified, roster] = await Promise.all([
     readStandupHandoffTarget(client),
-    client.call<{ agents: Array<{ id: string }> }>("agents.list", {}),
+    client.call<{ agents: Array<{ id: string }> }>("agents.list", { refresh: true }),
   ]);
   if (verified.board !== target.board || verified.backendScope !== target.backendScope || client.getLastHello() !== hello) {
     throw new Error("The Kanban target changed. Refresh the handoff before transferring this action.");
@@ -65,11 +65,12 @@ export async function transferStandupAction({
     headers,
     body: JSON.stringify({ ...params, gatewayUrl, title }),
   });
-  if (handoff.taskId) return handoff;
   if (client.getLastHello() !== hello || handoff.profileId !== source.profileId ||
-      handoff.board !== target.board || handoff.backendScope !== target.backendScope) {
+      handoff.board !== target.board || handoff.backendScope !== target.backendScope ||
+      handoff.meetingId !== meetingId || handoff.sourceId !== source.id) {
     throw new Error("The Kanban target changed. Refresh the handoff before transferring this action.");
   }
+  if (handoff.taskId) return handoff;
   const task = await createGatewayTask(client, {
     title: handoff.title,
     description: handoff.description,
@@ -85,5 +86,8 @@ export async function transferStandupAction({
     headers,
     body: JSON.stringify({ ...params, taskId: task.id }),
   });
+  if (result.handoff.taskId !== task.id || result.handoff.idempotencyKey !== handoff.idempotencyKey) {
+    throw new Error("Studio could not confirm the saved Kanban task.");
+  }
   return result.handoff;
 }

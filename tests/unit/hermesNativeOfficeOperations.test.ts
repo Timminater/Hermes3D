@@ -32,6 +32,28 @@ const scratch = async () => {
 const task = (extra = {}) => ({ id: "task-1", title: "A card", status: "triage", ...extra });
 
 describe("native board operations", () => {
+  it("checks the current selection on demand without changing other reads or an explicit write board", async () => {
+    let active = "original";
+    const request = vi.fn(async (route: string, options?: { method?: string }) => {
+      if (route === "/boards") return { boards: [{ slug: "original" }, { slug: "different" }], current: active };
+      if (route.startsWith("/board?")) return { columns: [{ tasks: [] }] };
+      if (options?.method === "POST") {
+        expect(route).toBe("/tasks?board=original");
+        return { task: task() };
+      }
+      throw new HermesHttpError(404, "task __hermes3d_detail_probe__ not found");
+    });
+    const board = createNativeTasks(request, "board-refresh-fixture");
+    expect(await board.detect()).toBe(true);
+    active = "different";
+    const [fresh, cached] = await Promise.all([board.list({ refreshBoard: true }), board.list({})]);
+    expect(fresh.board).toBe("different");
+    expect(cached.board).toBe("original");
+    await expect(board.list({})).resolves.toMatchObject({ board: "original" });
+    await expect(board.create({ board: "original", title: "A card", idempotencyKey: "fixture-explicit-board" }))
+      .resolves.toMatchObject({ id: "kanban:original:task-1" });
+  });
+
   it("includes the board on every call and coalesces repeated task creation including unknown acknowledgements", async () => {
     const stored: ReturnType<typeof task>[] = [];
     const request = vi.fn(async (path: string, options?: { method?: string; body?: object }) => {

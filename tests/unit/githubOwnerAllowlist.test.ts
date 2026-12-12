@@ -15,7 +15,7 @@ const pullRequest = (repo: string) => ({
   url: `https://github.com/${repo}/pull/12`,
   repository: { nameWithOwner: repo },
 });
-const detail = (repo: string) => GET(new Request(`${url}?${new URLSearchParams({ repo, number: "12" })}`));
+const detail = (repo: string, project?: string) => GET(new Request(`${url}?${new URLSearchParams({ repo, number: "12", ...(project ? { project } : {}) })}`));
 const submit = (body: object) => POST(new Request(url, { method: "POST", body: JSON.stringify(body) }));
 
 function fakeGh({ remote = denied, canonical = allowed, canonicalStatus = 0, githubStatus = 0, repoRows = [pullRequest(remote)] } = {}) {
@@ -202,5 +202,23 @@ describe("Studio GitHub owner allowlist", () => {
     fakeGh({ canonical: denied });
     expect((await GET(new Request(`${url}?project=${allowed}`))).status).toBe(400);
     expect(ghCalls().every(([noun]) => noun !== "pr" && noun !== "search")).toBe(true);
+  });
+
+  it("keeps detail, review and inline-comment requests within the active repository after an alias changes", async () => {
+    vi.stubEnv("STUDIO_GITHUB_OWNERS", undefined);
+    const review = { number: 12, action: "APPROVE", project: allowed };
+    const comment = { number: 12, path: "test.txt", line: 1, side: "RIGHT", body: "Check this", project: allowed };
+    for (const response of await Promise.all([detail(denied, allowed), submit({ ...review, repo: denied }), submit({ ...comment, repo: denied })])) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "Pull request is outside the active GitHub project." });
+    }
+    expect(spawnSync).not.toHaveBeenCalled();
+
+    fakeGh({ canonical: denied });
+    for (const response of await Promise.all([detail(allowed, allowed), submit({ ...review, repo: allowed }), submit({ ...comment, repo: allowed })])) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringContaining("current name") });
+    }
+    expect(ghCalls().every(([noun, path]) => noun !== "pr" && !path?.endsWith("/comments"))).toBe(true);
   });
 });

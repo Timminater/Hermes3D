@@ -33,6 +33,10 @@ export function useOfficeProject(gatewayUrl: string, settingsCoordinator: Studio
   async function save(project: string | null) {
     if (!key || !ready) return;
     await settingsCoordinator.applyPatchNow({ office: { [key]: { activeProject: project } } });
+    const saved = await settingsCoordinator.loadSettings();
+    if (!saved || resolveOfficePreferencePublic(saved, key).activeProject !== project) {
+      throw new Error("Studio could not confirm the project change. Reload the projects panel and try again.");
+    }
     setPreference((previous) => previous?.key === key ? { ...previous, project } : previous);
   }
 

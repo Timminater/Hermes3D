@@ -1,5 +1,7 @@
 // @vitest-environment node
 import fs from "node:fs";
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,10 +13,10 @@ import { getStandupActionSources } from "@/lib/office/standup/handoff";
 import { getStandupGatewayKey } from "@/lib/office/standup/handoff-store";
 import { saveStandupMeeting } from "@/lib/office/standup/store";
 import type { StandupMeeting } from "@/lib/office/standup/types";
+import { backendIdentity } from "../../server/hermes-agent/replay";
 
 const gatewayUrl = "ws://fixture.invalid";
-const backendScope = "a".repeat(64);
-const target = { board: "product", backendScope };
+let target: { board: string; backendScope: string };
 const meetingId = "fixture-meeting";
 const meeting: StandupMeeting = {
   id: meetingId,
@@ -40,11 +42,36 @@ const [work, blocker] = getStandupActionSources(meeting);
 
 let stateDir: string;
 let failReceipt: boolean;
+let nativeServer: Server;
+const boardTasks = new Map<string, { id: string; idempotency_key: string; title: string; body: string; assignee: string }>();
+const verifiedReads: string[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
   failReceipt = false;
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-standup-handoff-"));
   vi.stubEnv("HERMES_STATE_DIR", stateDir);
+  boardTasks.clear();
+  verifiedReads.length = 0;
+  nativeServer = createServer((request, response) => {
+    verifiedReads.push(request.url ?? "");
+    if (request.method !== "GET" || request.headers["x-hermes-session-token"] !== "fixture-native-key" ||
+        request.url !== "/api/plugins/kanban/board?board=product&include_archived=true") {
+      response.writeHead(401).end();
+      return;
+    }
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ columns: [{ tasks: [...boardTasks.values()] }] }));
+  });
+  nativeServer.listen(0, "127.0.0.1");
+  await once(nativeServer, "listening");
+  const address = nativeServer.address();
+  if (!address || typeof address === "string") throw new Error("Expected a local test TCP server.");
+  const backend = `ws://127.0.0.1:${address.port}`;
+  vi.stubEnv("HERMES3D_GATEWAY_URL", backend);
+  vi.stubEnv("HERMES3D_GATEWAY_ADAPTER_TYPE", "hermes-agent");
+  vi.stubEnv("HERMES3D_GATEWAY_TOKEN", "fixture-native-key");
+  vi.stubEnv("UPSTREAM_ALLOWLIST", "127.0.0.1");
+  target = { board: "product", backendScope: backendIdentity(backend, "") };
   saveStandupMeeting(meeting);
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     const request = new Request(`http://localhost${url}`, init);
@@ -58,7 +85,11 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  const closed = once(nativeServer, "close");
+  nativeServer.close();
+  nativeServer.closeAllConnections();
+  await closed;
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -72,8 +103,14 @@ function fixtureGateway(nativeTasks = new Map<string, string>(), board = target.
     features: { methods: ["tasks.list", "tasks.create", "agents.list"] },
   });
   vi.spyOn(client, "call").mockImplementation(async (method, input) => {
-    if (method === "tasks.list") return { board, tasks: [] };
-    if (method === "agents.list") return { agents: [{ id: profile }] };
+    if (method === "tasks.list") {
+      expect(input).toMatchObject({ refreshBoard: true });
+      return { board, tasks: [] };
+    }
+    if (method === "agents.list") {
+      expect(input).toMatchObject({ refresh: true });
+      return { agents: [{ id: profile }] };
+    }
     if (method !== "tasks.create") throw new Error(`Unexpected method ${method}`);
     const params = input as typeof calls[number] & { assignedAgentId: string; description: string };
     calls.push(params);
@@ -83,6 +120,10 @@ function fixtureGateway(nativeTasks = new Map<string, string>(), board = target.
     expect(pending.some((entry) => entry.idempotencyKey === params.idempotencyKey)).toBe(true);
     const id = nativeTasks.get(params.idempotencyKey) ?? `kanban:${board}:t_${nativeTasks.size + 1}`;
     nativeTasks.set(params.idempotencyKey, id);
+    boardTasks.set(params.idempotencyKey, {
+      id: id.split(":").at(-1)!, idempotency_key: params.idempotencyKey,
+      title: params.title, body: params.description, assignee: params.assignedAgentId,
+    });
     return { id, assignedAgentId: params.assignedAgentId, title: params.title, description: params.description };
   });
   return { client, calls, nativeTasks };
@@ -110,6 +151,7 @@ it("keeps a durable key and task across a lost confirmation, restarted browser a
   const repeated = await transferStandupAction({ ...action, client: restarted.client });
   expect(repeated).toEqual(saved);
   expect(restarted.calls).toHaveLength(1);
+  expect(verifiedReads).toHaveLength(1);
 
   const second = await transferStandupAction({ ...action, client: restarted.client, source: blocker, title: "Fix the failing integration tests" });
   expect(second).toMatchObject({ taskId: "kanban:product:t_2" });
@@ -149,4 +191,26 @@ it("rejects unfinished and wrong-gateway meetings before a task write", async ()
   saveStandupMeeting({ ...meeting, phase: "in_progress", completedAt: null });
   await expect(transferStandupAction(action)).rejects.toThrow("completed stand-up");
   expect(calls).toEqual([]);
+});
+
+it("keeps a transfer pending until the configured backend verifies the exact native task", async () => {
+  const gateway = fixtureGateway();
+  failReceipt = true;
+  await expect(transferStandupAction({
+    client: gateway.client, gatewayUrl, meetingId, title: "Verify the release", source: work, target,
+  })).rejects.toThrow("Confirmation response lost");
+  const confirm = (taskId: string) => PATCH(new Request("http://localhost/api/office/standup/handoff", {
+    method: "PATCH", body: JSON.stringify({ meetingId, sourceId: work.id, ...target, taskId }),
+  }));
+  const wrongTask = await confirm("kanban:product:unrelated");
+  expect(wrongTask.status).toBe(409);
+  expect(await wrongTask.json()).toMatchObject({ error: expect.stringContaining("did not confirm") });
+  vi.stubEnv("UPSTREAM_ALLOWLIST", "elsewhere.invalid");
+  const blocked = await confirm("kanban:product:t_1");
+  expect(blocked.status).toBe(409);
+  expect(verifiedReads).toHaveLength(1);
+  expect(await readStandupHandoffs(gatewayUrl, meetingId)).toMatchObject([{ taskId: null }]);
+  vi.stubEnv("UPSTREAM_ALLOWLIST", "127.0.0.1");
+  expect((await confirm("kanban:product:t_1")).status).toBe(200);
+  expect(verifiedReads).toHaveLength(2);
 });

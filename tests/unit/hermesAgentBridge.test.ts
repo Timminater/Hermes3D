@@ -333,6 +333,21 @@ describe("profiles as agents", () => {
     expect((at(res, "payload.snapshot.health.agents") as unknown[]).length).toBe(1);
     expect(at(res, "payload.snapshot.health.defaultAgentId")).toBe("hermes");
   });
+
+  it("reads the current native roster on request without replacing the connection snapshot", async () => {
+    let profiles = backendProfiles;
+    const agent = await startFakeHermesAgent({ "profiles.list": () => ({ profiles }) });
+    const bridge = await openBridge(agent.url);
+    expect(await bridge.call("hello", "connect")).toMatchObject({ ok: true });
+    profiles = backendProfiles.filter((profile) => profile.name !== "allan");
+    const [fresh, cached] = await Promise.all([
+      bridge.call("fresh", "agents.list", { refresh: true }),
+      bridge.call("cached", "agents.list"),
+    ]);
+    expect(at(fresh, "payload.agents")).toMatchObject([{ id: "default" }, { id: "andrew" }]);
+    expect(at(cached, "payload.agents")).toMatchObject([{ id: "default" }, { id: "allan" }, { id: "andrew" }]);
+    expect(at(await bridge.call("still-cached", "agents.list"), "payload.agents")).toEqual(at(cached, "payload.agents"));
+  });
 });
 
 describe("toHermes3dCronJobs", () => {

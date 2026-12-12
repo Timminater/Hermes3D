@@ -477,8 +477,8 @@ const loadPullRequestFiles = (repo: string, number: number): GitHubFileEntry[] =
   }
 };
 
-const loadPullRequestDetail = (repo: string, number: number, owners: ReadonlySet<string> | null): GitHubPullRequestDetail => {
-  if (owners) assertCurrentGitHubRepo(repo);
+const loadPullRequestDetail = (repo: string, number: number, owners: ReadonlySet<string> | null, project: string | null): GitHubPullRequestDetail => {
+  if (owners || project) assertCurrentGitHubRepo(repo);
   const payload = runJsonCommand<Record<string, unknown>>(
     "gh",
     [
@@ -495,6 +495,9 @@ const loadPullRequestDetail = (repo: string, number: number, owners: ReadonlySet
   const summary = normalizeSummary(payload, repo);
   if (!isSummaryAllowed(summary, owners)) {
     throw new Error("Repository is outside the allowed GitHub owners (STUDIO_GITHUB_OWNERS).");
+  }
+  if (project && (summary.number !== number || !isSummaryInProject(summary, project))) {
+    throw new Error("GitHub did not confirm the requested pull request in the active project.");
   }
   const diff = loadPullRequestDiff(repo, number);
   const files = loadPullRequestFiles(repo, number);
@@ -580,14 +583,25 @@ export const loadGitHubDashboard = (requestedProject: string | null = null): Git
   };
 };
 
+function resolvePullRequestProject(project: unknown, repo: string): string | null {
+  if (project === undefined || project === null) return null;
+  const active = normalizeGitHubProject(project);
+  if (!active || normalizeGitHubProject(repo) !== active) {
+    throw new Error("Pull request is outside the active GitHub project.");
+  }
+  return active;
+}
+
 export const loadGitHubPullRequestDetail = (params: {
   repo: string;
   number: number;
+  project?: string | null;
 }): GitHubDetailResponse => {
   const owners = readGitHubOwnerAllowlist();
   assertGitHubRepoAllowed(params.repo, owners);
+  const project = resolvePullRequestProject(params.project, params.repo);
   const auth = getGitHubAuthState();
-  const currentRepoSlug = resolveAllowedCurrentRepoSlug(owners);
+  const currentRepoSlug = project ?? resolveAllowedCurrentRepoSlug(owners);
   if (auth.authState !== "ready") {
     return {
       ready: false,
@@ -603,7 +617,7 @@ export const loadGitHubPullRequestDetail = (params: {
     authState: auth.authState,
     viewerLogin: auth.viewerLogin,
     currentRepoSlug,
-    pullRequest: loadPullRequestDetail(params.repo, params.number, owners),
+    pullRequest: loadPullRequestDetail(params.repo, params.number, owners, project),
     message: null,
   };
 };
@@ -613,14 +627,16 @@ export const submitGitHubPullRequestReview = (params: {
   number: number;
   action: GitHubReviewAction;
   body?: string | null;
+  project?: string | null;
 }) => {
   const owners = readGitHubOwnerAllowlist();
   assertGitHubRepoAllowed(params.repo, owners);
+  const project = resolvePullRequestProject(params.project, params.repo);
   const auth = getGitHubAuthState();
   if (auth.authState !== "ready") {
     throw new Error(auth.message ?? "GitHub CLI is not ready.");
   }
-  if (owners) assertCurrentGitHubRepo(params.repo);
+  if (owners || project) assertCurrentGitHubRepo(params.repo);
 
   const args = ["pr", "review", String(params.number), "--repo", params.repo];
   if (params.action === "APPROVE") {
@@ -694,9 +710,11 @@ export const submitGitHubInlineComment = (params: {
   side: GitHubInlineCommentSide;
   body: string;
   commitId?: string | null;
+  project?: string | null;
 }) => {
   const owners = readGitHubOwnerAllowlist();
   assertGitHubRepoAllowed(params.repo, owners);
+  const project = resolvePullRequestProject(params.project, params.repo);
   const auth = getGitHubAuthState();
   if (auth.authState !== "ready") {
     throw new Error(auth.message ?? "GitHub CLI is not ready.");
@@ -707,7 +725,7 @@ export const submitGitHubInlineComment = (params: {
     throw new Error("Comment body is required.");
   }
 
-  if (owners) assertCurrentGitHubRepo(params.repo);
+  if (owners || project) assertCurrentGitHubRepo(params.repo);
   const commitId = params.commitId?.trim() || resolvePullRequestHeadOid(params.repo, params.number);
   const result = runCommand(
     "gh",

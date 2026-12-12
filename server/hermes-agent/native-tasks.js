@@ -34,15 +34,18 @@ const createNativeTasks = (request, backend) => {
         error.detail === `task ${DETAILS_PROBE_ID} not found`;
     }
   };
+  const readSelectedBoard = async (options) => {
+    const available = await request("/boards", options);
+    if (!Array.isArray(available?.boards) || !isSlug(available.current) ||
+        !available.boards.some((entry) => entry?.slug === available.current)) {
+      throw new Error("Invalid Hermes Kanban board selection.");
+    }
+    return available.current;
+  };
   const detect = async (options = undefined) => {
     detailSupported = false;
     try {
-      const available = await request("/boards", options);
-      if (!Array.isArray(available?.boards) || !isSlug(available.current) ||
-          !available.boards.some((entry) => entry?.slug === available.current)) {
-        throw new Error("Invalid Hermes Kanban board selection.");
-      }
-      const selected = available.current;
+      const selected = await readSelectedBoard(options);
       const [, supported] = await Promise.all([readBoard(selected, false, options), detectDetail(selected, options)]);
       board = selected;
       detailSupported = supported;
@@ -73,10 +76,11 @@ const createNativeTasks = (request, backend) => {
   return {
     detect,
     supportsDetail: () => detailSupported,
-    async list({ includeArchived = true } = {}) {
+    async list({ includeArchived = true, refreshBoard = false } = {}) {
       if (!board && !await detect()) throw new HermesHttpError(404, "Kanban is unavailable");
-      const result = await readBoard(board, includeArchived !== false);
-      return { tasks: toHermes3dKanbanTasks(result, board), board };
+      const selected = refreshBoard === true ? await readSelectedBoard() : board;
+      const result = await readBoard(selected, includeArchived !== false);
+      return { tasks: toHermes3dKanbanTasks(result, selected), board: selected };
     },
     async detail(id) {
       const target = taskTarget(id);

@@ -1000,11 +1000,21 @@ function createHermesAgentUpstream(options) {
     const p = params || {};
 
     switch (method) {
-      case "agents.list":
+      case "agents.list": {
+        // A stand-up handoff must validate the target against today's roster.
+        // A one-off read must not replace the connection's session routing table.
+        let roster = agentRoster;
+        if (p.refresh === true) {
+          let profiles;
+          try { profiles = profileRows(await client.request("profiles.list", {}, 2_500)); }
+          catch { profiles = await profileApi.listProfiles(); }
+          roster = toHermes3dAgents(profiles);
+          if (!roster.length) throw new Error("Hermes returned no profiles.");
+        }
         return resOk(id, {
-          defaultId: defaultAgentId,
+          defaultId: resolveDefaultAgentId(roster),
           mainKey: MAIN_KEY,
-          agents: agentRoster.map(({ id: agentId, name, workspace, identity, role, model, provider }) => ({
+          agents: roster.map(({ id: agentId, name, workspace, identity, role, model, provider }) => ({
             id: agentId,
             name,
             workspace,
@@ -1012,6 +1022,7 @@ function createHermesAgentUpstream(options) {
             role, model, modelProvider: provider,
           })),
         });
+      }
 
       case "agents.create": {
         const agentId = await profileApi.createProfile(p.name);

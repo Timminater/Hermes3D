@@ -32,7 +32,8 @@ export const readGatewayAgentFile = async (params: {
     throw new Error("Hermes returned an invalid profile file.");
   }
   if (params.requireConfirmedFile) {
-    const confirmedMissing = fileRecord?.missing === true;
+    const confirmedMissing = fileRecord?.missing === true &&
+      (fileRecord.content === undefined || fileRecord.content === "");
     const confirmedPresent = (fileRecord?.missing === false || fileRecord?.missing === undefined) &&
       typeof fileRecord?.content === "string";
     if ((!confirmedMissing && !confirmedPresent) ||
