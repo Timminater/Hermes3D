@@ -19,6 +19,8 @@ import type { AgentAvatarProfile } from "@/lib/avatars/profile";
 import { rewriteMediaLinesToMarkdown } from "@/lib/text/media-markdown";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
 import { isNearBottom } from "@/lib/dom";
+import { useMobileChatMode } from "@/hooks/useMobileChatViewport";
+import { shouldSendOnComposerEnter } from "@/lib/isTypingTarget";
 import { useVoiceRecorder, type VoiceRecorderState, type VoiceSendPayload } from "@/hooks/useVoiceRecorder";
 import { AgentAvatar } from "./AgentAvatar";
 import { ExecApprovalCard } from "@/features/agents/approvals/ExecApprovalCard";
@@ -830,6 +832,7 @@ const InlineHoverTooltip = ({
 
 const AgentChatComposer = memo(function AgentChatComposer({
   value,
+  mobile,
   onChange,
   onKeyDown,
   onSend,
@@ -865,6 +868,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   onThinkingTracesToggle,
 }: {
   value: string;
+  mobile: boolean;
   onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onSend: () => void;
@@ -949,7 +953,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
   const thinkingSelectWidthCh = Math.max(9, Math.min(22, thinkingSelectedLabel.length + 6));
   return (
     <>
-      <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+      <div className="mobile-chat-secondary mb-1.5 flex items-center justify-between gap-2 px-1">
         <div className="flex min-w-0 items-center gap-2">
           <InlineHoverTooltip text="Choose model">
             <select
@@ -1137,7 +1141,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             {voiceError ?? voiceStatusText ?? attachmentStatus}
           </div>
         ) : null}
-        <div className="flex items-end gap-2">
+        <div className={`flex items-end gap-2 ${mobile ? "flex-wrap [&>button:last-child]:ml-auto [&>button:last-child]:min-h-11" : ""}`}>
           <input
             ref={attachmentInputRef}
             type="file"
@@ -1150,9 +1154,12 @@ const AgentChatComposer = memo(function AgentChatComposer({
             ref={inputRef}
             rows={1}
             value={value}
-            className="chat-composer-input min-h-[64px] flex-1 resize-none border-0 bg-transparent px-0 py-1 text-[15px] leading-6 text-foreground outline-none shadow-none transition placeholder:text-muted-foreground/65 focus:outline-none focus-visible:outline-none focus-visible:ring-0"
+            className={`chat-composer-input min-w-0 resize-none border-0 bg-transparent px-0 py-1 leading-6 text-foreground outline-none shadow-none transition placeholder:text-muted-foreground/65 focus:outline-none focus-visible:outline-none focus-visible:ring-0 ${
+              mobile ? "min-h-9 max-h-24 w-full flex-none text-base" : "min-h-[64px] flex-1 text-[15px]"
+            }`}
             onChange={onChange}
             onKeyDown={onKeyDown}
+            enterKeyHint={mobile ? "enter" : undefined}
             placeholder="type a message"
           />
           <button
@@ -1165,7 +1172,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
           >
             <span className="inline-flex items-center gap-1.5">
               <Paperclip className="h-3.5 w-3.5" />
-              <span>Attach</span>
+              <span className={mobile ? "sr-only" : undefined}>Attach</span>
             </span>
           </button>
           {voiceEnabled ? (
@@ -1184,7 +1191,7 @@ const AgentChatComposer = memo(function AgentChatComposer({
             >
               <span className="inline-flex items-center gap-1.5">
                 {voiceRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                <span>{voiceLabel}</span>
+                <span className={mobile ? "sr-only" : undefined}>{voiceLabel}</span>
               </span>
             </button>
           ) : null}
@@ -1242,6 +1249,7 @@ export const AgentChatPanel = ({
   onResolveExecApproval,
   onVoiceSend,
 }: AgentChatPanelProps) => {
+  const mobile = useMobileChatMode();
   const [draftValue, setDraftValue] = useState(agent.draft);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const [renameEditing, setRenameEditing] = useState(false);
@@ -1256,9 +1264,10 @@ export const AgentChatPanel = ({
   const renameEditorRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomNextOutputRef = useRef(false);
   const plainDraftRef = useRef(agent.draft);
-  const draftIdentityRef = useRef<{ agentId: string; sessionKey: string }>({
+  const draftIdentityRef = useRef<{ agentId: string; sessionKey: string; sessionEpoch?: number }>({
     agentId: agent.agentId,
     sessionKey: agent.sessionKey,
+    sessionEpoch: agent.sessionEpoch,
   });
   const pendingResizeFrameRef = useRef<number | null>(null);
   const {
@@ -1287,11 +1296,13 @@ export const AgentChatPanel = ({
     const previousIdentity = draftIdentityRef.current;
     const identityChanged =
       previousIdentity.agentId !== agent.agentId ||
-      previousIdentity.sessionKey !== agent.sessionKey;
+      previousIdentity.sessionKey !== agent.sessionKey ||
+      previousIdentity.sessionEpoch !== agent.sessionEpoch;
     if (identityChanged) {
       draftIdentityRef.current = {
         agentId: agent.agentId,
         sessionKey: agent.sessionKey,
+        sessionEpoch: agent.sessionEpoch,
       };
       plainDraftRef.current = agent.draft;
       setDraftValue(agent.draft);
@@ -1303,7 +1314,7 @@ export const AgentChatPanel = ({
     if (agent.draft.length !== 0) return;
     plainDraftRef.current = "";
     setDraftValue("");
-  }, [agent.agentId, agent.draft, agent.sessionKey]);
+  }, [agent.agentId, agent.draft, agent.sessionKey, agent.sessionEpoch]);
 
   useEffect(() => {
     setRenameEditing(false);
@@ -1422,13 +1433,11 @@ export const AgentChatPanel = ({
 
   const handleComposerKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-      if (event.key !== "Enter" || event.shiftKey) return;
-      if (event.defaultPrevented) return;
+      if (!shouldSendOnComposerEnter(event.nativeEvent, mobile)) return;
       event.preventDefault();
       handleSend(draftValue);
     },
-    [draftValue, handleSend]
+    [draftValue, handleSend, mobile]
   );
 
   const handleComposerSend = useCallback(() => {
@@ -1587,7 +1596,7 @@ export const AgentChatPanel = ({
 
   return (
     <div data-agent-panel className="group fade-up relative flex h-full w-full flex-col">
-      <div className="px-3 pt-2 sm:px-4 sm:pt-3">
+      <div className="mobile-chat-secondary px-3 pt-2 sm:px-4 sm:pt-3">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="group/avatar relative">
@@ -1746,6 +1755,7 @@ export const AgentChatPanel = ({
         <div className="mt-3">
           <AgentChatComposer
             value={draftValue}
+            mobile={mobile}
             inputRef={handleDraftRef}
             onChange={handleComposerChange}
             onKeyDown={handleComposerKeyDown}

@@ -3,6 +3,10 @@ export function isCompositionKey(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === 229;
 }
 
+export function shouldSendOnComposerEnter(event: KeyboardEvent, mobile: boolean): boolean {
+  return !mobile && event.key === "Enter" && !event.shiftKey && !event.defaultPrevented && !isCompositionKey(event);
+}
+
 export function shouldIgnoreOfficeShortcut(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || isCompositionKey(event)) return true;
   const targets = event.composedPath().filter((target): target is HTMLElement => target instanceof HTMLElement);

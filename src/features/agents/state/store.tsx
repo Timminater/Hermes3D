@@ -64,6 +64,7 @@ export type AgentState = AgentStoreSeed & {
   latestPreview: string | null;
   lastUserMessage: string | null;
   draft: string;
+  draftScope?: string;
   queuedMessages?: string[];
   uncertainSend?: { runId: string; sessionKey: string; message: string; retryable: boolean } | null;
   sessionSettingsSynced: boolean;
@@ -235,6 +236,7 @@ const createRuntimeAgentState = (
     latestPreview: sameSessionKey ? (existing?.latestPreview ?? null) : null,
     lastUserMessage: sameSessionKey ? (existing?.lastUserMessage ?? null) : null,
     draft: sameSessionKey ? (existing?.draft ?? "") : "",
+    draftScope: sameSessionKey ? existing?.draftScope : undefined,
     queuedMessages,
     uncertainSend: sameSessionKey ? (existing?.uncertainSend ?? null) : null,
     sessionSettingsSynced: sameSessionKey ? (existing?.sessionSettingsSynced ?? false) : false,

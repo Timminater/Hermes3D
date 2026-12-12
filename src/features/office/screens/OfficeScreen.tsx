@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
@@ -72,6 +73,7 @@ import {
 } from "@/lib/text/message-extract";
 import { resolveOfficeIntentSnapshot } from "@/lib/office/deskDirectives";
 import { AgentChatPanel } from "@/features/agents/components/AgentChatPanel";
+import { useMobileChatMode, useMobileChatViewport } from "@/hooks/useMobileChatViewport";
 import {
   RemoteAgentChatPanel,
   type RemoteAgentChatMessage,
@@ -971,6 +973,9 @@ export function OfficeScreen({
   const historyInFlightRef = useRef<Set<string>>(new Set());
   const lastTransportHistoryRefreshKeyRef = useRef<Record<string, string>>({});
   const [chatOpen, setChatOpen] = useState(false);
+  const mobileChat = useMobileChatMode();
+  const mobileChatOpen = mobileChat && chatOpen && !debugEnabled;
+  const chatViewportRef = useMobileChatViewport(mobileChatOpen);
   const [chatRosterCollapsed, setChatRosterCollapsed] = useState(false);
   const [selectedChatAgentId, setSelectedChatAgentId] = useState<string | null>(
     null,
@@ -2852,6 +2857,8 @@ export function OfficeScreen({
 
   const chatController = useChatInteractionController({
     client: provider,
+    draftScope: gatewayUrl,
+    draftDebounceMs: mobileChat ? 0 : undefined,
     skipSessionSettingsSync: activeAdapterType === "hermes-agent",
     status,
     agents: state.agents,
@@ -2865,6 +2872,7 @@ export function OfficeScreen({
     setInspectSidebarNull: () => {},
     setMobilePaneChat: () => {},
   });
+  const { flushPendingDraft: flushChatDraft } = chatController;
 
   const focusedChatAgent = selectedChatAgentId
     ? (state.agents.find((agent) => agent.agentId === selectedChatAgentId) ??
@@ -3465,24 +3473,35 @@ export function OfficeScreen({
 
   const handleOpenAgentChat = useCallback(
     (agentId: string) => {
+      flushChatDraft(selectedLocalChatAgentId);
+      if (mobileChat) setSidebarOpen(false);
       focusChatTarget(agentId);
     },
-    [focusChatTarget],
+    [flushChatDraft, focusChatTarget, mobileChat, selectedLocalChatAgentId],
+  );
+  const closeChat = () => {
+    flushChatDraft(selectedLocalChatAgentId);
+    setChatOpen(false);
+  };
+  const remoteChatSessionKey = useCallback(
+    (agentId: string) => JSON.stringify([remoteOfficeSourceKind, remoteOfficeGatewayUrl.trim(), agentId]),
+    [remoteOfficeGatewayUrl, remoteOfficeSourceKind],
   );
   const updateRemoteChatSession = useCallback(
     (
       agentId: string,
       updater: (session: RemoteChatSessionState) => RemoteChatSessionState,
     ) => {
+      const key = remoteChatSessionKey(agentId);
       setRemoteChatByAgentId((previous) => {
-        const current = previous[agentId] ?? EMPTY_REMOTE_CHAT_SESSION;
+        const current = previous[key] ?? EMPTY_REMOTE_CHAT_SESSION;
         return {
           ...previous,
-          [agentId]: updater(current),
+          [key]: updater(current),
         };
       });
     },
-    [],
+    [remoteChatSessionKey],
   );
   const handleRemoteAgentChatSend = useCallback(
     async (agentId: string, message: string) => {
@@ -3518,7 +3537,7 @@ export function OfficeScreen({
       }));
       try {
         const deliveryMode =
-          (remoteChatByAgentId[agentId]?.mode ?? EMPTY_REMOTE_CHAT_SESSION.mode) === "interval"
+          (remoteChatByAgentId[remoteChatSessionKey(agentId)]?.mode ?? EMPTY_REMOTE_CHAT_SESSION.mode) === "interval"
             ? "interval"
             : "direct";
         const response = await fetch("/api/office/remote-message", {
@@ -3586,7 +3605,7 @@ export function OfficeScreen({
         }));
       }
     },
-    [remoteChatByAgentId, updateRemoteChatSession],
+    [remoteChatByAgentId, remoteChatSessionKey, updateRemoteChatSession],
   );
 
   const handleRemoteAgentHandoff = useCallback(
@@ -3604,7 +3623,7 @@ export function OfficeScreen({
       const remoteAgentId = isRemoteOfficeAgentId(agentId)
         ? agentId.slice("remote:".length)
         : agentId;
-      const sessionSnapshot = remoteChatByAgentId[agentId] ?? EMPTY_REMOTE_CHAT_SESSION;
+      const sessionSnapshot = remoteChatByAgentId[remoteChatSessionKey(agentId)] ?? EMPTY_REMOTE_CHAT_SESSION;
       const sentAt = Date.now();
       updateRemoteChatSession(agentId, (session) => ({
         ...session,
@@ -3690,7 +3709,7 @@ export function OfficeScreen({
         }));
       }
     },
-    [remoteChatByAgentId, updateRemoteChatSession],
+    [remoteChatByAgentId, remoteChatSessionKey, updateRemoteChatSession],
   );
 
   const lastStandupTriggerKeyRef = useRef<string | null>(null);
@@ -4189,7 +4208,7 @@ export function OfficeScreen({
     ? (remoteOfficeAgents.find((agent) => agent.id === selectedChatAgentId) ?? null)
     : null;
   const focusedRemoteChatState = focusedRemoteChatTarget
-    ? (remoteChatByAgentId[focusedRemoteChatTarget.id] ?? EMPTY_REMOTE_CHAT_SESSION)
+    ? (remoteChatByAgentId[remoteChatSessionKey(focusedRemoteChatTarget.id)] ?? EMPTY_REMOTE_CHAT_SESSION)
     : null;
   const allVisibleAgents = useMemo(
     () => filterOfficeSceneAgents(officeAgents, remoteOfficeAgents, hiddenProfileIds),
@@ -4954,7 +4973,7 @@ export function OfficeScreen({
         </div>
       ) : null}
 
-      {!debugEnabled ? (
+      {!debugEnabled && !mobileChatOpen ? (
         <HQSidebar
           open={sidebarOpen}
           activeTab={activeSidebarTab}
@@ -5361,20 +5380,45 @@ export function OfficeScreen({
       ) : null}
 
       <div
-        className={`fixed bottom-3 z-30 flex flex-col items-end gap-2 ${sidebarOpen ? "right-84" : "right-3"} ${
-          debugEnabled ? "hidden" : ""
-        }`}
+        ref={chatViewportRef}
+        data-testid="office-chat-viewport"
+        className={`z-30 flex flex-col ${mobileChatOpen
+          ? "mobile-chat-viewport bg-[#0e0a04]"
+          : "fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] items-end gap-2"
+        } ${debugEnabled ? "hidden" : ""}`}
+        style={mobileChatOpen ? undefined : {
+          right: "var(--office-chat-right)",
+          "--office-chat-right": sidebarOpen && !mobileChat
+            ? activeSidebarTab === "kanban" ? "min(77rem, calc(100vw - 29rem))" : "28rem"
+            : "0.75rem",
+        } as CSSProperties}
       >
         {chatOpen && (
           <div
-            className="flex overflow-hidden rounded border border-white/10 bg-[#0e0a04] shadow-2xl"
-            style={{
-              width: chatRosterCollapsed
-                ? "min(680px, calc(100vw - 1.5rem))"
-                : "min(780px, calc(100vw - 1.5rem))",
+            className={`flex overflow-hidden bg-[#0e0a04] ${mobileChatOpen ? "min-h-0 flex-1 flex-col" : "rounded border border-white/10 shadow-2xl"}`}
+            style={mobileChatOpen ? undefined : {
+              width: `min(${chatRosterCollapsed ? "680px" : "780px"}, calc(100vw - var(--office-chat-right) - 0.75rem))`,
               height: "min(560px, calc(100vh - 5.5rem))",
             }}
           >
+            {mobileChatOpen ? (
+              <div className="flex shrink-0 items-center gap-2 border-b border-white/15 px-3 py-1.5">
+                <select
+                  aria-label="Chat agent"
+                  className="min-h-11 min-w-0 flex-1 rounded border border-white/15 bg-slate-950 px-2 text-base text-white"
+                  value={selectedChatAgentId ?? ""}
+                  onChange={(event) => handleOpenAgentChat(event.target.value)}
+                >
+                  {!selectedChatAgentId && <option value="" disabled>Select an agent</option>}
+                  {chatRosterEntries.map((agent) => (
+                    <option key={agent.id} value={agent.id}>{agent.name}{agent.kind === "remote" ? " · Remote" : ""}</option>
+                  ))}
+                </select>
+                <button type="button" className="min-h-11 shrink-0 rounded border border-white/15 px-3 text-sm text-white" onClick={closeChat}>
+                  Close chat
+                </button>
+              </div>
+            ) : (
             <div
               className={`flex shrink-0 flex-col border-r border-white/10 transition-[width] ${
                 chatRosterCollapsed ? "w-12" : "w-52"
@@ -5475,12 +5519,15 @@ export function OfficeScreen({
                 )}
               </div>
             </div>
+            )}
 
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {focusedChatAgent ? (
                 <AgentChatPanel
-                  agent={focusedChatAgent}
                   liveSubagentCount={liveSubagentCounts.get(focusedChatAgent.sessionKey)}
+                  key={gatewayUrl}
+                  agent={focusedChatAgent.draftScope === undefined || focusedChatAgent.draftScope === gatewayUrl
+                    ? focusedChatAgent : { ...focusedChatAgent, draft: "" }}
                   isSelected={false}
                   canSend={status === "connected"}
                   models={gatewayModels}
@@ -5609,10 +5656,10 @@ export function OfficeScreen({
           </div>
         )}
 
-        <button
+        {(!mobileChat || (!chatOpen && !sidebarOpen)) && <button
           type="button"
-          onClick={() => setChatOpen((prev) => !prev)}
-          className="flex items-center gap-1.5 rounded border border-amber-700/50 bg-[#0e0a04]/90 px-3 py-1.5 font-mono text-[11px] font-medium tracking-wider text-amber-500/80 shadow-lg backdrop-blur transition-colors hover:border-amber-600/70 hover:text-amber-400"
+          onClick={() => chatOpen ? closeChat() : setChatOpen(true)}
+          className={`flex items-center gap-1.5 rounded border border-amber-700/50 bg-[#0e0a04]/90 px-3 py-1.5 font-mono text-[11px] font-medium tracking-wider text-amber-500/80 shadow-lg backdrop-blur transition-colors hover:border-amber-600/70 hover:text-amber-400 ${mobileChat ? "min-h-11" : ""}`}
         >
           {chatOpen ? (
             <>
@@ -5630,7 +5677,7 @@ export function OfficeScreen({
               ) : null}
             </>
           )}
-        </button>
+        </button>}
       </div>
 
       {mainVoiceState !== "idle" || mainVoiceError ? (
