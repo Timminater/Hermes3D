@@ -3,7 +3,10 @@ import type { OfficeOrganization, OrganizationMember } from "@/features/office/o
 import { buildDepartmentWing, DEPARTMENT_WING_ENTRANCE, reconcileDepartmentWalk } from "@/features/retro-office/core/departmentRoomGeometry";
 import { allocateDepartmentRoomDesks, buildDepartmentRoomPlan } from "@/features/retro-office/core/departmentRooms";
 import { materializeDefaults } from "@/features/retro-office/core/furnitureDefaults";
+import { SCALE } from "@/features/retro-office/core/constants";
+import { toWorld } from "@/features/retro-office/core/geometry";
 import { astar, buildNavGrid, getDeskLocations, isNavPointFree } from "@/features/retro-office/core/navigation";
+import { buildOfficeGroundsTrees } from "@/features/retro-office/systems/atmosphere";
 
 const member = (agentId: string, departmentId: string | null, role = ""): OrganizationMember => ({
   agentId, departmentId, role, managerId: null,
@@ -114,5 +117,23 @@ describe("department office plans", () => {
     expect(reconcileDepartmentWalk(inHq, grid)).toEqual({ x: 1650, y: 350, targetX: 1650, targetY: 350, path: [], state: "standing" });
     const still = { ...inHq, targetX: 1650, targetY: 350, path: [], state: "standing" as const };
     expect(reconcileDepartmentWalk(still, grid)).toBe(still);
+  });
+
+  it("keeps park trees, including their canopies, out of the expanded floor", () => {
+    const wing = buildDepartmentWing(buildDepartmentRoomPlan(organization));
+    const [centerX, , centerZ] = toWorld(900, 360);
+    const grounds = { centerX, centerZ, width: 1800 * SCALE, height: 720 * SCALE };
+    const ordinaryTrees = buildOfficeGroundsTrees(grounds);
+    const departmentTrees = buildOfficeGroundsTrees({ ...grounds, occupiedFloor: wing.floor });
+    const [left, , top] = toWorld(wing.floor.x, wing.floor.y);
+    const [right, , bottom] = toWorld(wing.floor.x + wing.floor.w, wing.floor.y + wing.floor.h);
+    expect(ordinaryTrees).toHaveLength(18);
+    expect(departmentTrees.length).toBeLessThan(ordinaryTrees.length);
+    for (const tree of departmentTrees) {
+      const { position: [x, , z], scale } = tree;
+      const canopy = 1.3 * scale;
+      expect(x + canopy < left || x - canopy > right || z + canopy < top || z - canopy > bottom).toBe(true);
+      expect(ordinaryTrees).toContainEqual(tree);
+    }
   });
 });

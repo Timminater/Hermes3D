@@ -40,9 +40,9 @@ export const DepartmentWingScene = memo(function DepartmentWingScene({ wing, for
               <boxGeometry args={[(doorWidth + 6) * SCALE, 0.18, 0.18]} />
               <meshStandardMaterial color={color} roughness={0.68} />
             </mesh>
-            <Html center position={[frameX, 1.95, frameZ]} zIndexRange={[8, 0]} distanceFactor={22} style={{ pointerEvents: "none" }}>
+            <Html center position={[frameX, 1.95, frameZ]} zIndexRange={[8, 0]} distanceFactor={26} style={{ pointerEvents: "none" }}>
               <div
-                className="pointer-events-none max-w-48 rounded border border-white/35 px-2 py-1 text-center text-xs font-semibold leading-tight break-words text-white shadow"
+                className="pointer-events-none w-max max-w-40 truncate rounded border border-white/35 px-1.5 py-0.5 text-center font-sans text-[11px] font-semibold leading-tight text-white shadow"
                 style={{ backgroundColor: color }}
               >
                 {label}

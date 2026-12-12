@@ -279,8 +279,10 @@ import {
 } from "@/features/retro-office/scene/environment";
 import {
   resolveOfficeCameraPreset,
+  type CameraPreset,
   CameraAnimator as CameraPresetAnimator,
   computeOverviewCameraPosition,
+  fitOfficeCameraFrame,
   FollowCamController as FollowCamSystem,
   SCENE_CAMERA_FOV,
 } from "@/features/retro-office/systems/cameraLighting";
@@ -527,8 +529,20 @@ function getFurnitureDisplayName(item: FurnitureItem): string {
 // CAMERA SETUP — sets lookAt after mount
 // ============================================================
 
-function CameraRig({ target }: { target: [number, number, number] }) {
-  const { camera } = useThree();
+function CameraRig({ target, initialFrame }: {
+  target: [number, number, number];
+  initialFrame?: CameraPreset["frame"];
+}) {
+  const { camera, size } = useThree();
+  const initialFrameApplied = useRef(false);
+  useLayoutEffect(() => {
+    if (initialFrameApplied.current || !initialFrame || !size.width || !size.height) return;
+    initialFrameApplied.current = true;
+    const fitted = fitOfficeCameraFrame(initialFrame, size.width / size.height);
+    camera.position.set(...fitted.pos);
+    camera.lookAt(...fitted.target);
+    camera.updateProjectionMatrix();
+  }, [camera, initialFrame, size.height, size.width]);
   useEffect(() => {
     camera.lookAt(...target);
     camera.updateProjectionMatrix();
@@ -3357,11 +3371,7 @@ function RetroOfficeScene({
     };
   }, [streamOutput]);
   // New Idea 2: camera preset target ref (shared into Canvas).
-  const cameraPresetRef = useRef<{
-    pos: [number, number, number];
-    target: [number, number, number];
-    zoom?: number;
-  } | null>(null);
+  const cameraPresetRef = useRef<CameraPreset | null>(null);
   const LOCAL_CAMERA_TARGET = useMemo(
     () =>
       toWorld(LOCAL_OFFICE_CANVAS_WIDTH / 2, LOCAL_OFFICE_CANVAS_HEIGHT / 2),
@@ -3372,21 +3382,26 @@ function RetroOfficeScene({
   const departmentCamera = useMemo(() => {
     if (!departmentWidth) return null;
     const depth = Math.max(departmentDepth, remoteOfficeEnabled ? CANVAS_H : LOCAL_OFFICE_CANVAS_HEIGHT);
+    const min = toWorld(0, 0);
+    const max = toWorld(departmentWidth, depth);
+    max[1] = 2.5;
+    const frame = { min, max };
+    const preset = fitOfficeCameraFrame(frame, 16 / 9);
+    const narrow = fitOfficeCameraFrame(frame, 0.32);
+    const narrowDistance = Math.hypot(...narrow.pos.map((value, dimension) => value - narrow.target[dimension]));
     return {
-      target: toWorld(departmentWidth / 2, depth / 2),
-      zoom: 52 * LOCAL_OFFICE_CANVAS_WIDTH / Math.max(departmentWidth, depth * 1.65),
+      preset,
+      maxDistance: Math.max(65, narrowDistance * 1.3),
+      fogDistance: narrowDistance,
     };
   }, [departmentDepth, departmentWidth, remoteOfficeEnabled]);
-  const cameraTarget = departmentCamera?.target ?? (remoteOfficeEnabled ? DISTRICT_CAMERA_TARGET : LOCAL_CAMERA_TARGET);
-  const cameraZoom = departmentCamera?.zoom ?? (remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : 56);
-  const CAM_POS = useMemo<[number, number, number]>(
-    () => computeOverviewCameraPosition(cameraTarget, cameraZoom),
-    [cameraTarget, cameraZoom],
-  );
-  const overviewPreset = useMemo(
-    () => ({ pos: CAM_POS, target: cameraTarget, zoom: cameraZoom }),
-    [CAM_POS, cameraTarget, cameraZoom]
-  );
+  const overviewPreset = useMemo<CameraPreset>(() => {
+    if (departmentCamera) return departmentCamera.preset;
+    const target = remoteOfficeEnabled ? DISTRICT_CAMERA_TARGET : LOCAL_CAMERA_TARGET;
+    const zoom = remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : 56;
+    return { pos: computeOverviewCameraPosition(target, zoom), target, zoom };
+  }, [departmentCamera, LOCAL_CAMERA_TARGET, remoteOfficeEnabled]);
+  const { pos: CAM_POS, target: cameraTarget } = overviewPreset;
   const canvasResetKey = `${remoteOfficeEnabled ? "remote" : "local"}:${officeCenterSignal}`;
   // New Idea 7: heatmap mode.
   const [heatmapMode, setHeatmapMode] = useState(false);
@@ -6341,7 +6356,7 @@ function RetroOfficeScene({
               position: CAM_POS,
               fov: SCENE_CAMERA_FOV,
               near: 0.3,
-              far: 320,
+              far: departmentCamera ? Math.max(320, departmentCamera.maxDistance * 1.5) : 320,
             }}
             shadows={graphicsQualityConfig.shadows ? { type: THREE.PCFShadowMap } : false}
             gl={{
@@ -6358,7 +6373,7 @@ function RetroOfficeScene({
             }}
           >
             {/* Ensure camera looks at the active office target after mount. */}
-            <CameraRig target={cameraTarget} />
+            <CameraRig target={cameraTarget} initialFrame={overviewPreset.frame} />
             {streamOutput ? (
               <StreamSceneController config={streamOutput} target={cameraTarget} position={CAM_POS} />
             ) : null}
@@ -6377,9 +6392,7 @@ function RetroOfficeScene({
               zoomSpeed={0.8}
               panSpeed={0.6}
               minDistance={4}
-              maxDistance={departmentCamera ? Math.max(65, Math.hypot(
-                CAM_POS[0] - cameraTarget[0], CAM_POS[1] - cameraTarget[1], CAM_POS[2] - cameraTarget[2],
-              ) * 1.8) : 65}
+              maxDistance={departmentCamera?.maxDistance ?? 65}
               maxPolarAngle={Math.PI / 2.2}
               enableRotate={!spaceDown}
               mouseButtons={{
@@ -6435,6 +6448,8 @@ function RetroOfficeScene({
               config={graphicsQualityConfig}
               reducedMotion={reducedMotion}
               remoteOfficeEnabled={remoteOfficeEnabled}
+              occupiedFloor={departmentWing?.floor}
+              overviewDistance={departmentCamera?.fogDistance}
             />
 
             {/* Post-processing: AO, bloom, vignette, filmic tone mapping. */}

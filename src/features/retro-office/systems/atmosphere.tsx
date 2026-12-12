@@ -22,6 +22,7 @@ import type { DepthOfFieldEffect } from "postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { Suspense, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
+import type { DepartmentWing } from "@/features/retro-office/core/departmentRoomGeometry";
 import type { GraphicsQualityConfig } from "@/features/retro-office/core/graphicsQuality";
 import {
   CANVAS_H,
@@ -229,16 +230,44 @@ function DustMotes({
   );
 }
 
+export function buildOfficeGroundsTrees({ centerX, centerZ, width, height, occupiedFloor }: {
+  centerX: number;
+  centerZ: number;
+  width: number;
+  height: number;
+  occupiedFloor?: DepartmentWing["floor"];
+}) {
+  const floorStart = occupiedFloor && toWorld(occupiedFloor.x, occupiedFloor.y);
+  const floorEnd = occupiedFloor && toWorld(occupiedFloor.x + occupiedFloor.w, occupiedFloor.y + occupiedFloor.h);
+  const trees: Array<{ position: [number, number, number]; scale: number; seed: number }> = [];
+  const count = 18;
+  for (let index = 0; index < count; index += 1) {
+    const angle = ((index + 0.5) / count) * Math.PI * 2;
+    const x = centerX + Math.cos(angle) * (width / 2 + 6 + hash1(index * 11) * 10);
+    const z = centerZ + Math.sin(angle) * (height / 2 + 6 + hash1(index * 19) * 10);
+    const scale = 0.85 + hash1(index * 23) * 0.7;
+    const canopy = 1.3 * scale;
+    if (floorStart && floorEnd && x + canopy >= floorStart[0] && x - canopy <= floorEnd[0] &&
+      z + canopy >= floorStart[2] && z - canopy <= floorEnd[2]) continue;
+    trees.push({ position: [x, 0, z], scale, seed: index + 1 });
+  }
+  return trees;
+}
+
 export function SceneAtmosphere({
   config,
   reducedMotion = false,
   remoteOfficeEnabled = true,
   forestLodge = false,
+  occupiedFloor,
+  overviewDistance,
 }: {
   config: GraphicsQualityConfig;
   reducedMotion?: boolean;
   remoteOfficeEnabled?: boolean;
   forestLodge?: boolean;
+  occupiedFloor?: DepartmentWing["floor"];
+  overviewDistance?: number;
 }) {
   const sunRef = useRef<THREE.DirectionalLight | null>(null);
   const apronConcrete = useMemo(
@@ -269,33 +298,17 @@ export function SceneAtmosphere({
     ? CANVAS_H * SCALE
     : LOCAL_OFFICE_CANVAS_HEIGHT * SCALE;
 
-  const trees = useMemo(() => {
-    const halfWidth = groundWidth / 2;
-    const halfHeight = groundHeight / 2;
-    const list: Array<{ position: [number, number, number]; scale: number; seed: number }> = [];
-    const count = 18;
-    for (let index = 0; index < count; index += 1) {
-      const angle = ((index + 0.5) / count) * Math.PI * 2;
-      const ringX = halfWidth + 6 + hash1(index * 11) * 10;
-      const ringZ = halfHeight + 6 + hash1(index * 19) * 10;
-      list.push({
-        position: [
-          groundCenterX + Math.cos(angle) * ringX,
-          0,
-          groundCenterZ + Math.sin(angle) * ringZ,
-        ],
-        scale: 0.85 + hash1(index * 23) * 0.7,
-        seed: index + 1,
-      });
-    }
-    return list;
-  }, [groundCenterX, groundCenterZ, groundWidth, groundHeight]);
+  const trees = useMemo(() => buildOfficeGroundsTrees({
+    centerX: groundCenterX, centerZ: groundCenterZ, width: groundWidth, height: groundHeight, occupiedFloor,
+  }), [groundCenterX, groundCenterZ, groundHeight, groundWidth, occupiedFloor]);
 
   const GroundsTree = forestLodge ? PineTree : ParkTree;
+  const fogNear = Math.max(forestLodge ? 38 : 58, (overviewDistance ?? 0) * 0.95);
+  const fogFar = Math.max(forestLodge ? 118 : 165, (overviewDistance ?? 0) * 1.6);
   return (
     <>
       {/* Depth fog — pushes the far grounds into soft haze for scale. */}
-      <fog attach="fog" args={forestLodge ? ["#adb29a", 38, 118] : ["#c3cedb", 58, 165]} />
+      <fog attach="fog" args={[forestLodge ? "#adb29a" : "#c3cedb", fogNear, fogFar]} />
 
       {/* Sky + image-based lighting from the bundled CC0 HDRI. */}
       <Suspense fallback={null}>

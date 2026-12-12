@@ -65,7 +65,38 @@ export type CameraPreset = {
   pos: [number, number, number];
   target: [number, number, number];
   zoom?: number;
+  frame?: CameraFrame;
 };
+
+type CameraFrame = { min: [number, number, number]; max: [number, number, number] };
+
+export function fitOfficeCameraFrame(frame: CameraFrame, aspect: number, fov = SCENE_CAMERA_FOV): CameraPreset {
+  const widthRatio = Math.max(0.1, aspect);
+  const center = new THREE.Vector3(...frame.min).lerp(new THREE.Vector3(...frame.max), 0.5);
+  // The more end-on portrait angle keeps the long floor plan legible in a narrow viewport.
+  const direction = DEFAULT_VIEW_DIRECTION.clone()
+    .lerp(new THREE.Vector3(0.78, 0.62, 0.2).normalize(), THREE.MathUtils.clamp((1.2 - widthRatio) / 0.6, 0, 1))
+    .normalize();
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize();
+  const up = new THREE.Vector3().crossVectors(direction, right);
+  const vertical = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const horizontal = vertical * widthRatio;
+  const corner = new THREE.Vector3();
+  let distance = 4;
+  for (const x of [frame.min[0], frame.max[0]]) {
+    for (const y of [frame.min[1], frame.max[1]]) {
+      for (const z of [frame.min[2], frame.max[2]]) {
+        corner.set(x, y, z).sub(center);
+        const depth = corner.dot(direction);
+        distance = Math.max(distance,
+          depth + Math.abs(corner.dot(right)) / (horizontal * 0.88),
+          depth + Math.abs(corner.dot(up)) / (vertical * 0.8),
+        );
+      }
+    }
+  }
+  return { target: center.toArray(), pos: center.addScaledVector(direction, distance).toArray(), frame };
+}
 
 export const CAMERA_PRESETS = {
   overview: {
@@ -136,7 +167,11 @@ export function CameraAnimator({
     targetLookAtRef.current.set(...preset.target);
     targetPositionRef.current.set(...preset.pos);
 
-    if (typeof preset.zoom === "number" && preset.zoom > 0) {
+    if (preset.frame) {
+      const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : SCENE_CAMERA_FOV;
+      const fitted = fitOfficeCameraFrame(preset.frame, size.width / Math.max(1, size.height), fov);
+      targetPositionRef.current.set(...fitted.pos);
+    } else if (typeof preset.zoom === "number" && preset.zoom > 0) {
       // Re-project the preset position so the perspective camera frames the
       // same world height the old orthographic zoom described.
       directionRef.current

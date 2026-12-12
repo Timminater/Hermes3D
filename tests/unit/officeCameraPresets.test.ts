@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { PerspectiveCamera, Vector3 } from "three";
 import { CANVAS_H, CANVAS_W, SCALE } from "@/features/retro-office/core/constants";
 import { COURTYARD_ZONES } from "@/features/retro-office/core/courtyardLayout";
 import { toWorld } from "@/features/retro-office/core/geometry";
-import { computeOverviewCameraPosition, resolveOfficeCameraPreset } from "@/features/retro-office/systems/cameraLighting";
+import { buildDepartmentWing } from "@/features/retro-office/core/departmentRoomGeometry";
+import { buildDepartmentRoomPlan } from "@/features/retro-office/core/departmentRooms";
+import { computeOverviewCameraPosition, fitOfficeCameraFrame, resolveOfficeCameraPreset, SCENE_CAMERA_FOV } from "@/features/retro-office/systems/cameraLighting";
 
 describe("office camera presets", () => {
   const overviewTarget = toWorld(900, 360);
@@ -44,5 +47,30 @@ describe("office camera presets", () => {
     expect(resolveOfficeCameraPreset("overview", "courtyard", overview)).toBe(overview);
     const district = { target: toWorld(900, 900), pos: [14, 16, 18] as [number, number, number], zoom: 34 };
     expect(resolveOfficeCameraPreset("overview", "courtyard", district)).toBe(district);
+  });
+
+  it.each([966 / 645, 390 / 844, 320 / 970])("fits both departments and HQ in the overview at aspect %f", (aspect) => {
+    const wing = buildDepartmentWing(buildDepartmentRoomPlan({ revision: 1, members: [], departments: [
+      { id: "support", name: "Support", leadId: null },
+      { id: "engineering", name: "Engineering", leadId: null },
+    ] }));
+    const min = toWorld(0, 0);
+    const max = toWorld(wing.floor.x + wing.floor.w, wing.floor.y + wing.floor.h);
+    max[1] = 2.5;
+    const fitted = fitOfficeCameraFrame({ min, max }, aspect);
+    const camera = new PerspectiveCamera(SCENE_CAMERA_FOV, aspect, 0.3, 500);
+    camera.position.set(...fitted.pos);
+    camera.lookAt(...fitted.target);
+    camera.updateMatrixWorld();
+    for (const x of [min[0], max[0]]) {
+      for (const y of [min[1], max[1]]) {
+        for (const z of [min[2], max[2]]) {
+          const projected = new Vector3(x, y, z).project(camera);
+          expect(Math.abs(projected.x)).toBeLessThan(0.9);
+          expect(Math.abs(projected.y)).toBeLessThan(0.82);
+        }
+      }
+    }
+    expect(resolveOfficeCameraPreset("overview", "departments", fitted)).toBe(fitted);
   });
 });
