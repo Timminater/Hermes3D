@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { pageLanguage } from "@/i18n/request";
+import { translate } from "@/i18n";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Hermes3D",
-  description: "Focused operator studio for the Hermes gateway.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Hermes3D",
+    description: translate(await pageLanguage(), "Focused operator studio for the Hermes gateway."),
+  };
+}
 
 const display = localFont({
   src: "./fonts/bebas-neue.woff2",
@@ -31,13 +35,13 @@ const mono = localFont({
   display: "swap",
 });
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={await pageLanguage()} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

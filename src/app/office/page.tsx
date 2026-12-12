@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { Suspense } from "react";
 import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
 import { AgentStoreProvider } from "@/features/agents/state/store";
@@ -17,14 +18,14 @@ function OfficeLoadingFallback() {
   return (
     <div
       className="flex h-full w-full items-center justify-center bg-background"
-      aria-label="Loading office"
+      aria-label={t("Loading office")}
       role="status"
     >
       <div className="flex flex-col items-center gap-3">
         <RunningAvatarLoader
           size={28}
           trackWidth={76}
-          label="Loading..."
+          label={t("Loading...")}
           labelClassName="text-muted-foreground"
         />
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
@@ -48,7 +49,7 @@ export const ThemeToggle = () => {
     <button
       type="button"
       onClick={toggleTheme}
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={isDark ? t("Switch to light mode") : t("Switch to dark mode")}
       className="ui-btn-icon ui-btn-icon-xs"
     >
       {isDark ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
