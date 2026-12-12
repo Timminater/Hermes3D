@@ -21,6 +21,7 @@
  *   HERMES_ADAPTER_TOKEN  Shared gateway credential   (required for external bind)
  *   HERMES_ADAPTER_TEAM_RUNS  Set to 1 to enable team runs with a gateway token
  *   HERMES_ADAPTER_TEAM_TIMEOUT_MS  Deadline for a team run (default: 300000)
+ *   HERMES_ADAPTER_HR     Set to 1 to enable HR with a gateway token
  *   HERMES_MODEL          Model identifier            (default: hermes)
  *   HERMES_AGENT_NAME     Display name in Hermes3D UI   (default: Hermes)
  */
@@ -37,6 +38,8 @@ const { openAdapterState } = require("./hermes-adapter-state");
 const { readServerEvents } = require("./hermes-adapter-sse");
 const { createApprovalManager } = require("./hermes-adapter-approvals");
 const { createTeamRuns, TEAM_RUN_METHODS, TEAM_TIMEOUT } = require("./hermes-adapter-team-runs");
+const { createHr, isStoredHrManaged } = require("./hr");
+const { buildPrompt } = require("./hr/development");
 
 function loadDotenvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -72,16 +75,20 @@ const HERMES_API_KEY = process.env.HERMES_API_KEY || "";
 const ADAPTER_HOST = process.env.HERMES_ADAPTER_HOST?.trim() || "127.0.0.1";
 const ADAPTER_TOKEN = process.env.HERMES_ADAPTER_TOKEN?.trim() || "";
 const TEAM_RUNS_ENABLED = process.env.HERMES_ADAPTER_TEAM_RUNS === "1" && Boolean(ADAPTER_TOKEN);
+const HR_ENABLED = process.env.HERMES_ADAPTER_HR === "1" && Boolean(ADAPTER_TOKEN);
 const ADAPTER_PORT = parseInt(process.env.HERMES_ADAPTER_PORT || "18789", 10);
 const HERMES_MODEL = process.env.HERMES_MODEL || "hermes";
 const HERMES_AGENT_NAME = process.env.HERMES_AGENT_NAME || "Hermes";
 const HOME = process.env.HOME || "/tmp";
 
 const AGENT_ID = "hermes";
+const HR_MANAGER_ID = "hr-manager";
 const MAIN_KEY = "main";
 const MAIN_SESSION_KEY = `agent:${AGENT_ID}:${MAIN_KEY}`;
 const MAX_TOOL_ROUNDS = 8;
 const MAX_TEAM_RESULT_LENGTH = 32_000;
+const HR_METHODS = ["hr.status", "hr.action"];
+const HR_CHANGED = "hr.changed";
 
 // ---------------------------------------------------------------------------
 // Orchestrator system prompt
@@ -107,6 +114,17 @@ When given a goal:
 
 Each spawned agent will appear as an animated character in the 3D office — walking when active, standing when idle.
 Be concise in your responses to the user; do the heavy lifting via tool calls.`;
+
+const HR_ORCHESTRATOR_SYSTEM_PROMPT = `You are ${HERMES_AGENT_NAME}, the orchestrator of a team of agents in a virtual office.
+Use list_team to find available specialists, read_agent_context to avoid duplicating work, and delegate_task to assign a specific task.
+Use request_hr_staffing to consult the HR manager when the team lacks a specialist for a specific task.
+HR manages whether this request is assigned, queued for approval, or planned. Treat a queued request as pending and report it to the user.
+Synthesize completed work into a concise response for the user.`;
+const HR_MANAGER_SYSTEM_PROMPT = `You are the HR Manager of a team of agents in a virtual office.
+Help the operator turn gaps in roles or skills into a specific staffing request. Use request_hr_staffing to submit a real task for HR assignment and policy review.
+Use hr_staffing_overview to check the available skills, workforce capacity, and current review recommendations.
+You may discuss results and explain a proposed request. Do not claim that a person has been hired or assigned unless the tool confirms it.
+The operator controls policy, approval, training and personnel lifecycle through the HR interface.`;
 
 // ---------------------------------------------------------------------------
 // Team management tools definition (OpenAI tool-calling format)
@@ -231,6 +249,39 @@ const BATCH_DELEGATION_TOOL = {
   },
 };
 
+const HR_STAFFING_TOOL = {
+  type: "function",
+  function: {
+    name: "request_hr_staffing",
+    description: "Consult HR on a specific staffing gap. Submit a task for specialist reuse, staffing approval, or future review under the operator's policy.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["role", "department", "project", "task", "skills", "temporary", "cost"],
+      properties: {
+        role: { type: "string" },
+        department: { type: "string" },
+        project: { type: "string" },
+        task: { type: "string" },
+        skills: { type: "array", items: { type: "string" } },
+        temporary: { type: "boolean" },
+        cost: { type: "integer", minimum: 1, description: "Estimated staffing credits for a new specialist." },
+        dueAt: { type: "integer", description: "Future review date in Unix milliseconds, if needed." },
+      },
+    },
+  },
+};
+const HR_OVERVIEW_TOOL = {
+  type: "function",
+  function: {
+    name: "hr_staffing_overview",
+    description: "Consult the current HR staffing summary, approved skill list, personnel activity, and recommendations. This tool cannot change records.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+};
+const HR_ORCHESTRATOR_TOOLS = TEAM_TOOLS.filter(({ function: { name } }) =>
+  ["delegate_task", "list_team", "read_agent_context"].includes(name));
+
 // ---------------------------------------------------------------------------
 // Standalone adapter state
 // ---------------------------------------------------------------------------
@@ -245,7 +296,9 @@ const defaultAgent = {
 };
 let adapterState;
 let teamRuns;
+let hr;
 const teamRunConnectionScope = randomBytes(16).toString("hex");
+const hrConnectionScope = randomBytes(16).toString("hex");
 const activeRuns = new Map();
 const busyAgents = new Set();
 const activeSendEventFns = new Set();
@@ -256,14 +309,58 @@ function getHistory(sessionKey) {
 }
 
 function buildSystemPrompt(agent) {
-  const { agentFiles } = adapterState.get();
-  const sections = PROMPT_FILE_ORDER.map((name) => agentFiles.get(`${agent.id}/${name}`)?.trim());
-  return [agent.systemPrompt, ...sections].filter(Boolean).join("\n\n");
+  if (agent.id === AGENT_ID && [ORCHESTRATOR_SYSTEM_PROMPT, HR_ORCHESTRATOR_SYSTEM_PROMPT].includes(agent.systemPrompt)) {
+    agent = { ...agent, systemPrompt: hr ? HR_ORCHESTRATOR_SYSTEM_PROMPT : ORCHESTRATOR_SYSTEM_PROMPT };
+  }
+  return buildPrompt(agent, adapterState.get().agentFiles);
+}
+
+function storedEmployee(agentId) {
+  return adapterState.get().hr.get("office")?.employees.find((employee) => employee.agentId === agentId);
+}
+
+function isHrManaged(agentId) {
+  if (agentId === HR_MANAGER_ID) return true;
+  if (agentId === AGENT_ID) return false;
+  if (hr) return hr.isManaged(agentId);
+  return isStoredHrManaged(adapterState.get().hr.get("office"), agentId);
+}
+
+function isAvailable(agentId) {
+  if (hr) return hr.isAvailable(agentId);
+  const status = storedEmployee(agentId)?.status;
+  return agentId !== HR_MANAGER_ID && status !== "archived" && status !== "standby";
+}
+
+function isAgentBusy(agentId) {
+  return busyAgents.has(agentId) || Boolean(hr?.isEvaluating(agentId));
+}
+
+function visibleAgents() {
+  return [...adapterState.get().agentRegistry.values()].filter((agent) => isAvailable(agent.id));
+}
+
+function presenceSnapshot() {
+  const byAgent = visibleAgents().map(({ id: agentId }) => {
+    const key = `agent:${agentId}:${MAIN_KEY}`;
+    const last = getHistory(key).at(-1);
+    return { agentId, recent: last ? [{ key, updatedAt: last.timestamp ?? null }] : [] };
+  });
+  return { sessions: { recent: byAgent.flatMap((agent) => agent.recent), byAgent } };
+}
+
+function broadcastPresence() {
+  broadcastEvent({ type: "event", event: "presence", payload: presenceSnapshot() });
+}
+
+function broadcastHrChange() {
+  broadcastEvent({ type: "event", event: HR_CHANGED, payload: {} });
 }
 
 function lookupSession(key) {
   const sessionKey = key === undefined || key === MAIN_KEY ? MAIN_SESSION_KEY : key;
   const agentId = typeof sessionKey === "string" && /^agent:([^:]+):.+$/.exec(sessionKey)?.[1];
+  if (!hr && agentId === HR_MANAGER_ID) return null;
   const agent = adapterState.get().agentRegistry.get(agentId);
   return agent ? { sessionKey, agent } : null;
 }
@@ -390,6 +487,7 @@ async function confirmHermesModel(model, explicitProvider) {
 async function streamOneTurn(messages, model, tools, run, onTextDelta, onToolProgress) {
   const body = { model, messages, stream: true };
   if (tools.length) { body.tools = tools; body.tool_choice = "auto"; }
+  if (run.allowApprovals === false) body.tool_choice = "none";
   const res = await hermesRequest("/v1/chat/completions", { method: "POST", body, signal: run.signal });
   if (res.statusCode < 200 || res.statusCode >= 300) {
     res.resume();
@@ -440,14 +538,23 @@ async function streamOneTurn(messages, model, tools, run, onTextDelta, onToolPro
       if (event === "error" || payload?.error) {
         throw new Error(extractOpenAiStyleError(payload, "Hermes reported a completion error."));
       }
-      if (event === "approval.request" && payload && typeof payload === "object") approvals.request(run, payload);
-      if (event === "hermes.tool.progress" && typeof payload?.tool === "string") onToolProgress(payload);
+      if (event === "approval.request" || event === "hermes.tool.progress") {
+        if (run.allowApprovals === false) {
+          res.destroy();
+          throw new Error("The completion endpoint attempted to use a tool in a restricted HR turn.");
+        }
+        if (event === "approval.request" && payload && typeof payload === "object") approvals.request(run, payload);
+        if (event === "hermes.tool.progress" && typeof payload?.tool === "string") onToolProgress(payload);
+      }
       if (event === "message") acceptChoice(payload?.choices?.[0]);
     }
   }
   run.signal.throwIfAborted();
   if (!finishReason && !sawDone) throw new Error("Hermes completion stream ended before a final response.");
   if (["error", "cancelled", "canceled"].includes(finishReason)) throw new Error(`Hermes completion finished with status ${finishReason}.`);
+  if (run.allowApprovals === false && (toolCalls.size || ["tool_calls", "length", "content_filter"].includes(finishReason))) {
+    throw new Error("The completion endpoint did not finish the restricted HR turn as text.");
+  }
   return { textContent, toolCalls: [...toolCalls.values()], finishReason };
 }
 
@@ -485,13 +592,17 @@ const approvals = createApprovalManager({
   },
 });
 
-function beginRun({ runId, sessionKey, agentId, parentSignal, teamRunId }) {
+function beginRun({ runId, sessionKey, agentId, parentSignal, teamRunId, hrAssignment = false }) {
   const controller = new AbortController();
   const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal;
-  const run = { runId, sessionKey, agentId, controller, signal, approvalRequests: new Set(), teamRunId };
+  const run = {
+    runId, sessionKey, agentId, controller, signal, approvalRequests: new Set(), teamRunId, hrAssignment,
+    startedAt: Date.now(), allowApprovals: !hrAssignment,
+  };
   signal.addEventListener("abort", () => approvals.abortRun(run), { once: true });
   activeRuns.set(runId, run);
   busyAgents.add(agentId);
+  if (hr) broadcastHrChange();
   return run;
 }
 
@@ -499,9 +610,9 @@ function runFingerprint(sessionKey, message) {
   return createHash("sha256").update(JSON.stringify([sessionKey, message])).digest("hex");
 }
 
-function storeRunStart(runId, fingerprint) {
+function storeRunStart(runId, fingerprint, options = {}) {
   adapterState.change(["runReceipts"], ({ runReceipts }) => {
-    runReceipts.set(runId, { fingerprint, status: "started" });
+    runReceipts.set(runId, { fingerprint, status: "started", ...options });
   });
 }
 
@@ -510,7 +621,7 @@ function storeRunFailure(run, errorMessage) {
     adapterState.change(["runReceipts"], ({ runReceipts }) => {
       const { signal } = run;
       const receipt = { ...runReceipts.get(run.runId), status: signal.aborted ? "aborted" : "failed" };
-      if (run.teamRunId) {
+      if (run.teamRunId || run.hrAssignment) {
         if (signal.reason === TEAM_TIMEOUT) {
           receipt.outcome = "timed_out";
           receipt.error = TEAM_TIMEOUT.message;
@@ -529,6 +640,18 @@ function endRun(run) {
   approvals.closeRun(run);
   activeRuns.delete(run.runId);
   busyAgents.delete(run.agentId);
+}
+
+function recordHrRun(run, error) {
+  if (!hr) return;
+  try {
+    hr.record({
+      agentId: run.agentId, runId: run.runId, ok: error === undefined, error,
+      durationMs: Date.now() - run.startedAt, model: run.model,
+    });
+  } catch (failure) {
+    console.warn("[hermes-adapter] Could not record HR activity:", sanitizeErrorMessage(failure));
+  }
 }
 
 function createRunEvents(run) {
@@ -573,19 +696,7 @@ async function execSpawnAgent(args) {
 
   console.log(`[hermes-adapter] Spawned agent: ${name} (${newId})`);
 
-  // Broadcast presence so the 3D office loads the new agent immediately
-  broadcastEvent({
-    type: "event", event: "presence",
-    payload: {
-      sessions: {
-        recent: [],
-        byAgent: [...adapterState.get().agentRegistry.keys()].map((aid) => ({
-          agentId: aid,
-          recent: [],
-        })),
-      },
-    },
-  });
+  broadcastPresence();
 
   return JSON.stringify({ ok: true, agent_id: newId, name, role });
 }
@@ -595,7 +706,10 @@ async function execDelegateTask(args, parent) {
   const message = typeof args.message === "string" ? args.message.trim() : "";
   const agent = adapterState.get().agentRegistry.get(targetId);
   if (!agent || !message) return JSON.stringify({ ok: false, error: "A known agent_id and message are required." });
-  if (busyAgents.has(targetId)) return JSON.stringify({ ok: false, error: "The target agent is already working." });
+  if (targetId === HR_MANAGER_ID || !isAvailable(targetId)) {
+    return JSON.stringify({ ok: false, error: "The target agent is unavailable for delegation." });
+  }
+  if (isAgentBusy(targetId)) return JSON.stringify({ ok: false, error: "The target agent is already working." });
   parent.signal.throwIfAborted();
   let runId;
   do runId = randomId();
@@ -612,6 +726,7 @@ async function runDelegatedTurn(run, agent, message) {
   const events = createRunEvents(run);
   events.lifecycle("start");
   let phase = "end";
+  let failure;
   try {
     const response = await runAgenticLoop(run, agent, message, [], events);
     commitResponse(run, agent, message, response);
@@ -619,6 +734,7 @@ async function runDelegatedTurn(run, agent, message) {
     return { ok: true, agent_id: agent.id, response };
   } catch (error) {
     const message = sanitizeErrorMessage(error);
+    failure = message;
     storeRunFailure(run, message);
     if (run.signal.aborted) events.chat("aborted", {});
     else {
@@ -628,12 +744,46 @@ async function runDelegatedTurn(run, agent, message) {
     return { ok: false, error: message };
   } finally {
     endRun(run);
+    recordHrRun(run, failure);
     events.lifecycle(phase);
   }
 }
 
+async function dispatchHrAssignment({ agentId, task, runId, signal }) {
+  const agent = adapterState.get().agentRegistry.get(agentId);
+  if (!agent || !isAvailable(agentId)) return { ok: false, error: "The assigned specialist is unavailable." };
+  const sessionKey = `agent:${agentId}:${MAIN_KEY}`;
+  const fingerprint = runFingerprint(sessionKey, task);
+  const receipt = adapterState.get().runReceipts.get(runId);
+  if (receipt) {
+    if (!receipt.hrAssignment || receipt.fingerprint !== fingerprint) {
+      return { ok: false, error: "The assignment receipt conflicts with an existing run." };
+    }
+    return receipt.status === "completed" ? { ok: true, response: receipt.response }
+      : { ok: false, error: receipt.error || "The previous assignment did not finish." };
+  }
+  if (isAgentBusy(agentId)) return { ok: false, error: "The assigned specialist is already working." };
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(300_000);
+  const parentSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  storeRunStart(runId, fingerprint, { hrAssignment: true });
+  const run = beginRun({ runId, sessionKey, agentId, parentSignal, hrAssignment: true });
+  return runDelegatedTurn(run, agent, task);
+}
+
+async function completeHrCoaching({ model, systemPrompt, task, signal }) {
+  const timeout = AbortSignal.timeout(120_000);
+  const run = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, allowApprovals: false };
+  const messages = [{ role: "system", content: systemPrompt }, { role: "user", content: task }];
+  const result = await streamOneTurn(messages, model || HERMES_MODEL, [], run, () => {}, () => {});
+  if (!result.textContent.trim()) {
+    throw new Error("Hermes did not return an isolated text response for training.");
+  }
+  return result.textContent;
+}
+
 function execListTeam() {
-  const members = [...adapterState.get().agentRegistry.values()].map((a) => ({
+  const members = visibleAgents().map((a) => ({
     id: a.id, name: a.name, role: a.role || "",
     settings: a.settings,
   }));
@@ -644,6 +794,9 @@ function execConfigureAgent(args) {
   const targetId = typeof args.agent_id === "string" ? args.agent_id.trim() : "";
   const agent = adapterState.get().agentRegistry.get(targetId);
   if (!agent) return JSON.stringify({ ok: false, error: `Agent ${targetId} not found` });
+  if (!isAvailable(targetId) || isHrManaged(targetId)) {
+    return JSON.stringify({ ok: false, error: "The agent's profile is managed by HR." });
+  }
   const updated = { ...agent, settings: { ...agent.settings } };
   if (typeof args.name === "string" && args.name.trim()) updated.name = args.name.trim();
   if (typeof args.role === "string") updated.role = args.role.trim();
@@ -658,18 +811,7 @@ function execConfigureAgent(args) {
   if (typeof args.model === "string" && args.model.trim()) updated.settings.model = args.model.trim();
   adapterState.change(["agentRegistry"], (state) => state.agentRegistry.set(targetId, updated));
   console.log(`[hermes-adapter] Configured agent: ${agent.name} (${targetId})`);
-  broadcastEvent({
-    type: "event", event: "presence",
-    payload: {
-      sessions: {
-        recent: [],
-        byAgent: [...adapterState.get().agentRegistry.keys()].map((aid) => ({
-          agentId: aid,
-          recent: [],
-        })),
-      },
-    },
-  });
+  broadcastPresence();
   return JSON.stringify({ ok: true, agent_id: targetId, name: updated.name, role: updated.role, settings: updated.settings });
 }
 
@@ -678,9 +820,13 @@ function execDismissAgent(args) {
   if (!targetId || targetId === AGENT_ID) return JSON.stringify({ ok: false, error: "Cannot dismiss the main orchestrator." });
   const agent = adapterState.get().agentRegistry.get(targetId);
   if (!agent) return JSON.stringify({ ok: false, error: `Agent ${targetId} not found` });
+  if (!isAvailable(targetId) || isHrManaged(targetId)) {
+    return JSON.stringify({ ok: false, error: "The agent's lifecycle is managed by HR." });
+  }
   if (busyAgents.has(targetId)) return JSON.stringify({ ok: false, error: "The agent is already working." });
   deleteAgent(targetId);
   console.log(`[hermes-adapter] Dismissed agent: ${agent.name} (${targetId})`);
+  broadcastPresence();
   return JSON.stringify({ ok: true, dismissed: targetId });
 }
 
@@ -688,6 +834,7 @@ function execReadAgentContext(args) {
   const targetId = typeof args.agent_id === "string" ? args.agent_id.trim() : "";
   const agent = adapterState.get().agentRegistry.get(targetId);
   if (!agent) return JSON.stringify({ ok: false, error: `Agent ${targetId} not found` });
+  if (!isAvailable(targetId)) return JSON.stringify({ ok: false, error: "The target agent is unavailable." });
   const lastN = Math.min(40, Math.max(1, typeof args.last_n === "number" ? Math.floor(args.last_n) : 10));
   const sessionKey = `agent:${targetId}:${MAIN_KEY}`;
   const history = getHistory(sessionKey);
@@ -730,6 +877,31 @@ async function executeToolCall(name, args, run) {
     case "configure_agent":    return execConfigureAgent(args);
     case "dismiss_agent":      return execDismissAgent(args);
     case "read_agent_context": return execReadAgentContext(args);
+    case "request_hr_staffing": {
+      if (!hr || ![AGENT_ID, HR_MANAGER_ID].includes(run.agentId)) {
+        return JSON.stringify({ ok: false, error: "HR staffing is unavailable to this agent." });
+      }
+      const { role, department, project, task, skills, temporary, cost, dueAt } = args;
+      const result = await hr.request({ role, department, project, task, skills, temporary, cost, dueAt }, run.signal, run.runId);
+      return JSON.stringify(result);
+    }
+    case "hr_staffing_overview": {
+      if (!hr || run.agentId !== HR_MANAGER_ID) {
+        return JSON.stringify({ ok: false, error: "The HR staffing overview is unavailable to this agent." });
+      }
+      const { employees, skills, policy } = await hr.handle("hr.status", {});
+      return JSON.stringify({
+        skills,
+        departments: policy.departments,
+        idleDays: policy.idleDays,
+        headcount: employees.length,
+        employees: employees.slice(0, 100).map(({
+          agentId, name, role, department, status, busy, lastActiveAt, completed, failed, recommendations,
+        }) => ({
+          agentId, name, role, department, status, busy, lastActiveAt, completed, failed, recommendations,
+        })),
+      });
+    }
     default:                   return JSON.stringify({ ok: false, error: "Unknown tool." });
   }
 }
@@ -742,7 +914,10 @@ async function runAgenticLoop(run, agent, userMessage, tools, events) {
   const messages = prompt ? [{ role: "system", content: prompt }] : [];
   if (!agent.settings.wipe) messages.push(...getHistory(run.sessionKey));
   messages.push({ role: "user", content: userMessage });
-  const model = adapterState.get().sessionSettings.get(run.sessionKey)?.model || agent.settings.model || HERMES_MODEL;
+  const sessionModel = !run.hrAssignment
+    ? adapterState.get().sessionSettings.get(run.sessionKey)?.model : undefined;
+  const model = sessionModel || agent.settings.model || HERMES_MODEL;
+  run.model = model;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     run.signal.throwIfAborted();
@@ -750,7 +925,10 @@ async function runAgenticLoop(run, agent, userMessage, tools, events) {
       messages, model, tools, run,
       (content) => events.chat("delta", { message: { role: "assistant", content } }), events.tool,
     );
-    if (finishReason !== "tool_calls") return textContent;
+    if (finishReason !== "tool_calls") {
+      if (run.hrAssignment && !textContent.trim()) throw new Error("Hermes did not return a response for the HR assignment.");
+      return textContent;
+    }
     if (!tools.length || !toolCalls.length || toolCalls.some((call) => !call.id || !call.name)) {
       throw new Error("Hermes returned an invalid tool call.");
     }
@@ -766,6 +944,7 @@ async function runAgenticLoop(run, agent, userMessage, tools, events) {
       try {
         const args = JSON.parse(call.args || "{}");
         if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid tool arguments.");
+        if (!tools.some((tool) => tool.function.name === call.name)) throw new Error("This tool is unavailable to this agent.");
         content = await executeToolCall(call.name, args, run);
       } catch (error) {
         content = JSON.stringify({ ok: false, error: sanitizeErrorMessage(error) });
@@ -788,7 +967,7 @@ function commitResponse(run, agent, userMessage, assistantMessage) {
       ]);
     }
     const receipt = { ...state.runReceipts.get(run.runId), status: "completed" };
-    if (run.teamRunId) {
+    if (run.teamRunId || run.hrAssignment) {
       const response = redactSecrets(assistantMessage);
       receipt.response = response.slice(0, MAX_TEAM_RESULT_LENGTH);
       if (response.length > MAX_TEAM_RESULT_LENGTH) receipt.responseTruncated = true;
@@ -809,19 +988,30 @@ function resErr(id, code, message) { return { type: "res", id, ok: false, error:
 // ---------------------------------------------------------------------------
 
 const ADAPTER_METHODS = [
-  "agents.list", "agents.create", "agents.delete", "agents.update", "agents.files.get", "agents.files.set",
+  "agents.list", ...(!HR_ENABLED ? ["agents.create", "agents.delete"] : []),
+  "agents.update", "agents.files.get", "agents.files.set",
   "sessions.list", "sessions.preview", "sessions.patch", "sessions.reset", "chat.send", "chat.abort", "chat.history",
   "agent.wait", "exec.approval.resolve", "status", "config.get", "models.list",
   ...(TEAM_RUNS_ENABLED ? TEAM_RUN_METHODS : []),
+  ...(HR_ENABLED ? HR_METHODS : []),
 ];
+
+function toolsForAgent(agentId) {
+  if (hr && agentId === HR_MANAGER_ID) return [HR_OVERVIEW_TOOL, HR_STAFFING_TOOL];
+  if (agentId !== AGENT_ID) return [];
+  return [
+    ...(hr ? [...HR_ORCHESTRATOR_TOOLS, HR_STAFFING_TOOL] : TEAM_TOOLS),
+    ...(teamRuns ? [BATCH_DELEGATION_TOOL] : []),
+  ];
+}
 
 async function runChat(run, agent, message) {
   const events = createRunEvents(run);
   events.lifecycle("start");
   let phase = "end";
+  let failure;
   try {
-    const tools = agent.id === AGENT_ID ? [...TEAM_TOOLS, ...(teamRuns ? [BATCH_DELEGATION_TOOL] : [])] : [];
-    const text = await runAgenticLoop(run, agent, message, tools, events);
+    const text = await runAgenticLoop(run, agent, message, toolsForAgent(agent.id), events);
     commitResponse(run, agent, message, text);
     events.chat("final", { stopReason: "end_turn", message: { role: "assistant", content: text } });
     const recent = [{ key: run.sessionKey, updatedAt: Date.now() }];
@@ -829,14 +1019,16 @@ async function runChat(run, agent, message) {
       recent, byAgent: [{ agentId: agent.id, recent }],
     } } });
   } catch (error) {
-    storeRunFailure(run);
+    failure = sanitizeErrorMessage(error);
+    storeRunFailure(run, failure);
     if (run.signal.aborted) events.chat("aborted", {});
     else {
       phase = "error";
-      events.chat("error", { errorMessage: sanitizeErrorMessage(error) });
+      events.chat("error", { errorMessage: failure });
     }
   } finally {
     endRun(run);
+    recordHrRun(run, failure);
     events.lifecycle(phase);
   }
 }
@@ -847,6 +1039,18 @@ async function handleMethod(method, params, id) {
   const notFound = () => resErr(id, "NOT_FOUND", "Agent or session does not exist.");
   const busy = () => resErr(id, "BUSY", "The agent is already working.");
   const invalid = (message) => resErr(id, "INVALID_REQUEST", message);
+  const inactive = () => resErr(id, "AGENT_UNAVAILABLE", "The agent is unavailable. Restore the agent through HR to assign work.");
+
+  if (HR_METHODS.includes(method)) {
+    if (!hr) return resErr(id, "UNSUPPORTED", "HR is disabled on this adapter.");
+    if (!p || typeof p !== "object" || Array.isArray(p)) return invalid("Provide HR parameters in an object.");
+    const { connectionScope, ...payload } = p;
+    if (method === "hr.action" && connectionScope !== hrConnectionScope) {
+      return resErr(id, "CONFLICT", "The HR office connection has changed. Reload HR before continuing.");
+    }
+    try { return resOk(id, await hr.handle(method, payload)); }
+    catch (error) { return invalid(sanitizeErrorMessage(error)); }
+  }
 
   if (TEAM_RUN_METHODS.includes(method)) {
     if (!teamRuns) return resErr(id, "UNSUPPORTED", "Team runs are disabled on this adapter.");
@@ -856,13 +1060,14 @@ async function handleMethod(method, params, id) {
 
   switch (method) {
     case "agents.list": {
-      const agents = [...agentRegistry.values()].map(({ id, name, workspace, role }) => ({
+      const agents = visibleAgents().map(({ id, name, workspace, role }) => ({
         id, name, workspace, role, identity: { name, emoji: "🤖" },
       }));
       return resOk(id, { defaultId: AGENT_ID, mainKey: MAIN_KEY, agents });
     }
 
     case "agents.create": {
+      if (hr) return resErr(id, "UNSUPPORTED", "Submit a staffing request through HR to create an agent.");
       const agentName = typeof p.name === "string" && p.name.trim();
       if (!agentName) return invalid("Agent name is required.");
       const slug = agentName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
@@ -880,6 +1085,7 @@ async function handleMethod(method, params, id) {
     case "agents.delete": {
       if (p.agentId === AGENT_ID) return invalid("The primary agent cannot be deleted.");
       if (!agentRegistry.has(p.agentId)) return notFound();
+      if (hr || isHrManaged(p.agentId)) return resErr(id, "UNSUPPORTED", "Use HR to remove this agent.");
       if (busyAgents.has(p.agentId)) return busy();
       deleteAgent(p.agentId);
       return resOk(id, { ok: true, removedBindings: 0 });
@@ -888,6 +1094,11 @@ async function handleMethod(method, params, id) {
     case "agents.update": {
       const agent = agentRegistry.get(p.agentId);
       if (!agent) return notFound();
+      if (!isAvailable(agent.id)) return inactive();
+      if (hr?.isEvaluating(agent.id)) return busy();
+      if (agent.id === HR_MANAGER_ID || (isHrManaged(agent.id) && typeof p.role === "string")) {
+        return resErr(id, "UNSUPPORTED", "Use HR to update this agent's role.");
+      }
       if (![p.name, p.workspace, p.role].some((value) => typeof value === "string")) {
         return invalid("Provide a name, workspace label, or role to update.");
       }
@@ -896,18 +1107,22 @@ async function handleMethod(method, params, id) {
       if (typeof p.workspace === "string" && p.workspace.trim()) updated.workspace = p.workspace.trim();
       if (typeof p.role === "string") updated.role = p.role.trim();
       adapterState.change(["agentRegistry"], (next) => next.agentRegistry.set(agent.id, updated));
+      hr?.syncRoster();
       return resOk(id, { ok: true });
     }
 
     case "agents.files.get":
     case "agents.files.set": {
       const agentId = p.agentId ?? AGENT_ID;
-      if (!agentRegistry.has(agentId)) return notFound();
+      if (!agentRegistry.has(agentId) || (!hr && agentId === HR_MANAGER_ID)) return notFound();
       if (!PROMPT_FILE_ORDER.includes(p.name)) return invalid("This role file is not supported.");
       const key = `${agentId}/${p.name}`;
       if (method === "agents.files.get") {
         return resOk(id, { file: agentFiles.has(key) ? { content: agentFiles.get(key) } : { missing: true } });
       }
+      if (!isAvailable(agentId)) return inactive();
+      if (hr?.isEvaluating(agentId)) return busy();
+      if (isHrManaged(agentId)) return resErr(id, "UNSUPPORTED", "Use HR training to update this agent's role files.");
       if (typeof p.content !== "string") return invalid("Role file content must be a string.");
       if (Buffer.byteLength(p.content) > 256_000) return invalid("Role file exceeds 256 KB.");
       adapterState.change(["agentFiles"], (next) => next.agentFiles.set(key, p.content));
@@ -918,7 +1133,7 @@ async function handleMethod(method, params, id) {
       return resOk(id, { config: {}, exists: false });
 
     case "sessions.list": {
-      const sessions = [...agentRegistry.values()].map((agent) => {
+      const sessions = visibleAgents().map((agent) => {
         const key = `agent:${agent.id}:${MAIN_KEY}`;
         const history = getHistory(key);
         const settings = sessionSettings.get(key) || {};
@@ -948,6 +1163,8 @@ async function handleMethod(method, params, id) {
     case "sessions.patch": {
       const session = lookupSession(p.key);
       if (!session) return notFound();
+      if (!isAvailable(session.agent.id)) return inactive();
+      if (p.model !== undefined && hr?.isEvaluating(session.agent.id)) return busy();
       if ([p.execHost, p.execSecurity, p.execAsk].some((value) => value != null)) {
         return resErr(id, "UNSUPPORTED", "The upstream endpoint owns command execution policy.");
       }
@@ -955,6 +1172,9 @@ async function handleMethod(method, params, id) {
       if (p.modelProvider !== undefined && p.modelProvider !== "hermes") return invalid("Invalid model provider.");
       const patch = {};
       if (p.model !== undefined) {
+        if (p.model !== null && isHrManaged(session.agent.id)) {
+          return resErr(id, "UNSUPPORTED", "Use HR training to set this agent's model.");
+        }
         if (p.model !== null && (typeof p.model !== "string" || !p.model.trim())) return invalid("Invalid model.");
         if (p.model !== null) {
           try { patch.model = await confirmHermesModel(p.model.trim(), p.modelProvider); }
@@ -965,6 +1185,11 @@ async function handleMethod(method, params, id) {
       // Model discovery yields. Read the current snapshot before merging the confirmed fields.
       const latest = lookupSession(sessionKey);
       if (!latest) return notFound();
+      if (!isAvailable(latest.agent.id)) return inactive();
+      if (p.model !== undefined && hr?.isEvaluating(latest.agent.id)) return busy();
+      if (patch.model && isHrManaged(latest.agent.id)) {
+        return resErr(id, "UNSUPPORTED", "Use HR training to set this agent's model.");
+      }
       let settings = adapterState.get().sessionSettings.get(sessionKey) || {};
       if (Object.entries(patch).some(([field, value]) => settings[field] !== value)) {
         settings = { ...settings, ...patch };
@@ -977,7 +1202,8 @@ async function handleMethod(method, params, id) {
     case "sessions.reset": {
       const session = lookupSession(p.key);
       if (!session) return notFound();
-      if (busyAgents.has(session.agent.id)) return busy();
+      if (!isAvailable(session.agent.id)) return inactive();
+      if (isAgentBusy(session.agent.id)) return busy();
       adapterState.change(["conversationHistory"], (next) => next.conversationHistory.delete(session.sessionKey));
       return resOk(id, { ok: true });
     }
@@ -989,8 +1215,10 @@ async function handleMethod(method, params, id) {
       if (!message) return invalid("A message is required.");
       if (p.attachments?.length) return resErr(id, "UNSUPPORTED", "This adapter accepts text messages.");
       const { agent, sessionKey } = session;
+      if (!isAvailable(agent.id)) return inactive();
       const runId = p.idempotencyKey ?? randomId();
       if (typeof runId !== "string" || !runId.length || runId.length > 256) return invalid("Invalid idempotency key.");
+      if (runId.startsWith("hr-dispatch:")) return invalid("This run ID is reserved for HR assignments.");
       const fingerprint = runFingerprint(sessionKey, message);
       const previous = runReceipts.get(runId);
       if (previous) {
@@ -999,7 +1227,7 @@ async function handleMethod(method, params, id) {
         if (previous.status === "started") return resErr(id, "RUN_INTERRUPTED", "The prior run has an uncertain outcome. Reload history before sending a new message.");
         return resOk(id, { status: previous.status, runId });
       }
-      if (busyAgents.has(agent.id)) return busy();
+      if (isAgentBusy(agent.id)) return busy();
       storeRunStart(runId, fingerprint);
       const run = beginRun({ runId, sessionKey, agentId: agent.id });
       setImmediate(() => void runChat(run, agent, message));
@@ -1048,12 +1276,7 @@ async function handleMethod(method, params, id) {
     }
 
     case "status": {
-      const byAgent = [...agentRegistry.keys()].map((agentId) => {
-        const key = `agent:${agentId}:${MAIN_KEY}`;
-        const last = getHistory(key).at(-1);
-        return { agentId, recent: last ? [{ key, updatedAt: last.timestamp ?? null }] : [] };
-      });
-      return resOk(id, { sessions: { recent: byAgent.flatMap((agent) => agent.recent), byAgent } });
+      return resOk(id, presenceSnapshot());
     }
 
     case "models.list": {
@@ -1085,6 +1308,37 @@ async function startAdapter() {
     defaultAgent,
     warn: (message) => console.warn(`[hermes-adapter] ${message}`),
   });
+  if (HR_ENABLED) {
+    if (!adapterState.get().agentRegistry.has(HR_MANAGER_ID)) {
+      adapterState.change(["agentRegistry"], ({ agentRegistry }) => agentRegistry.set(HR_MANAGER_ID, {
+        id: HR_MANAGER_ID,
+        name: "HR Manager",
+        workspace: path.join(HOME, ".hermes", "workspace-hr-manager"),
+        role: "HR Manager",
+        systemPrompt: HR_MANAGER_SYSTEM_PROMPT,
+        settings: { wipe: false, continuity: true, model: HERMES_MODEL },
+      }));
+    }
+    hr = createHr({
+      state: adapterState,
+      home: HOME,
+      defaultModel: HERMES_MODEL,
+      isBusy: (agentId) => busyAgents.has(agentId),
+      redact: redactSecrets,
+      notify() {
+        broadcastPresence();
+        broadcastHrChange();
+      },
+      dispatch: dispatchHrAssignment,
+      complete: completeHrCoaching,
+    });
+    hr.tick();
+    const timer = setInterval(() => {
+      try { hr.tick(); }
+      catch (error) { console.warn("[hermes-adapter] HR scheduled review failed:", sanitizeErrorMessage(error)); }
+    }, 3_600_000);
+    timer.unref();
+  }
   if (TEAM_RUNS_ENABLED) {
     const configuredTimeout = Number(process.env.HERMES_ADAPTER_TEAM_TIMEOUT_MS);
     const timeoutMs = Number.isSafeInteger(configuredTimeout) && configuredTimeout >= 100 && configuredTimeout <= 1_200_000
@@ -1094,7 +1348,8 @@ async function startAdapter() {
       defaultAgentId: AGENT_ID,
       timeoutMs,
       sessionKeyFor: (agentId) => `agent:${agentId}:${MAIN_KEY}`,
-      isBusy: (agentId) => busyAgents.has(agentId),
+      isBusy: isAgentBusy,
+      isAvailable: (agentId) => agentId !== HR_MANAGER_ID && isAvailable(agentId),
       newRunId: randomId,
       runFingerprint,
       async startMember({ runId, sessionKey, agentId, agent, message }, teamRunId, parentSignal) {
@@ -1150,15 +1405,17 @@ async function startAdapter() {
         }
         connected = true;
         activeSendEventFns.add(sendEventFn);
-        const allAgents = [...adapterState.get().agentRegistry.values()].map((a) => ({ agentId: a.id, name: a.name, isDefault: a.id === AGENT_ID }));
+        const allAgents = visibleAgents().map((a) => ({ agentId: a.id, name: a.name, isDefault: a.id === AGENT_ID }));
         send({
           type: "res", id, ok: true,
           payload: {
             type: "hello-ok", protocol: 3,
             adapterType: "hermes",
             ...(teamRuns ? { teamRunConnectionScope } : {}),
+            ...(hr ? { hrConnectionScope } : {}),
             features: { methods: ADAPTER_METHODS, events: [
               "chat", "agent", "presence", "exec.approval.requested", "exec.approval.resolved",
+              ...(hr ? [HR_CHANGED] : []),
             ] },
             snapshot: { health: { agents: allAgents, defaultAgentId: AGENT_ID },
               sessionDefaults: { mainKey: MAIN_KEY } },

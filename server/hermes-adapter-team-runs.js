@@ -23,7 +23,7 @@ function validateStoredTeamRun(run, key) {
       .every((field) => typeof member[field] === "string"));
 }
 
-function createTeamRuns({ state, defaultAgentId, sessionKeyFor, isBusy, newRunId, runFingerprint, startMember, redact, warn, timeoutMs }) {
+function createTeamRuns({ state, defaultAgentId, sessionKeyFor, isBusy, isAvailable = () => true, newRunId, runFingerprint, startMember, redact, warn, timeoutMs }) {
   const active = new Map();
   const invalid = (message) => ({ code: "INVALID_REQUEST", message });
   const notFound = () => ({ code: "NOT_FOUND", message: "Team run does not exist." });
@@ -79,7 +79,7 @@ function createTeamRuns({ state, defaultAgentId, sessionKeyFor, isBusy, newRunId
     }
     if (active.size >= MAX_ACTIVE_TEAMS) return { code: "BUSY", message: "Two team runs are already active." };
     const agents = tasks.map(({ agentId }) => agentRegistry.get(agentId));
-    if (agents.some((agent) => !agent)) return invalid("An assigned agent is unavailable.");
+    if (agents.some((agent) => !agent || !isAvailable(agent.id))) return invalid("An assigned agent is unavailable.");
     if (tasks.some(({ agentId }) => isBusy(agentId))) return { code: "BUSY", message: "An assigned agent is already working." };
 
     const reserved = new Set();

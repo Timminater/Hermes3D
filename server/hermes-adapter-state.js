@@ -5,6 +5,7 @@ const net = require("net");
 const path = require("path");
 const { createHash, randomUUID } = require("crypto");
 const { validateStoredTeamRun } = require("./hermes-adapter-team-runs");
+const { validateStoredHr } = require("./hr");
 
 const STATE_VERSION = 2;
 const STATE_NAME = "hermes3d-adapter-state.json";
@@ -25,6 +26,7 @@ const stateFields = {
   runReceipts: (value) => isRecord(value) && typeof value.fingerprint === "string"
     && ["started", "completed", "aborted", "failed"].includes(value.status),
   teamRuns: validateStoredTeamRun,
+  hr: validateStoredHr,
 };
 
 function parseEntries(entries, field) {
@@ -123,7 +125,7 @@ function restoreState(data, defaults) {
     throw error;
   }
   const restored = Object.fromEntries(Object.keys(stateFields).map((field) => {
-    if (field === "teamRuns" && data.teamRuns === undefined) return [field, defaults[field]];
+    if (["teamRuns", "hr"].includes(field) && data[field] === undefined) return [field, defaults[field]];
     if (data.version === 1 && ["conversationHistory", "runReceipts"].includes(field)) return [field, defaults[field]];
     return [field, parseEntries(data[field], field)];
   }));
