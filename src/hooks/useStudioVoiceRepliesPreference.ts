@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { StudioSettingsCoordinator } from "@/lib/studio/coordinator";
 import {
   defaultStudioVoiceRepliesPreference,
@@ -34,6 +34,7 @@ type UseStudioVoiceRepliesPreferenceParams = {
 
 type VoiceSettingsSnapshot = {
   store: ReturnType<typeof createSpeechConsentStore>;
+  coordinator: StudioSettingsCoordinator;
   preference: StudioVoiceRepliesPreference;
   accepted: AcceptedSpeechRevisions;
   error: string | null;
@@ -44,20 +45,21 @@ export const useStudioVoiceRepliesPreference = ({
   settingsCoordinator,
 }: UseStudioVoiceRepliesPreferenceParams) => {
   const gatewayKey = normalizeGatewayKey(gatewayUrl) ?? "";
-  const store = useMemo(() => createSpeechConsentStore(gatewayKey), [gatewayKey, settingsCoordinator]);
+  const store = useMemo(() => createSpeechConsentStore(gatewayKey), [gatewayKey]);
   useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot);
   const [snapshot, setSnapshot] = useState<VoiceSettingsSnapshot>();
-  const current = snapshot?.store === store ? snapshot : undefined;
+  const current = snapshot?.store === store && snapshot.coordinator === settingsCoordinator ? snapshot : undefined;
   const loaded = !gatewayKey || Boolean(current);
   const raw = current?.preference ?? defaultPreference;
   const accepted = current?.accepted;
-  const pendingConsent = useMemo(() => new Map<SpeechConsentScope, symbol>(), [store]);
+  const pendingConsent = useRef(new Map<SpeechConsentScope, symbol>());
   const permits = useCallback((scope: SpeechConsentScope) =>
     gatewayKey ? Boolean(accepted && store.permits(accepted, scope)) : scope !== "cloud", [accepted, gatewayKey, store]);
 
   useEffect(() => {
     if (!gatewayKey) return;
     let cancelled = false;
+    const grants = pendingConsent.current;
     const accepted = store.acceptedOnLoad();
     const loadPreference = async () => {
       let preference = defaultPreference;
@@ -68,14 +70,14 @@ export const useStudioVoiceRepliesPreference = ({
       } catch {
         error = "Could not load speech settings.";
       }
-      if (!cancelled) setSnapshot({ store, preference, accepted, error });
+      if (!cancelled) setSnapshot({ store, coordinator: settingsCoordinator, preference, accepted, error });
     };
     void loadPreference();
     return () => {
       cancelled = true;
-      pendingConsent.clear();
+      grants.clear();
     };
-  }, [gatewayKey, pendingConsent, settingsCoordinator, store]);
+  }, [gatewayKey, settingsCoordinator, store]);
 
   const preference = {
     ...raw,
@@ -98,6 +100,7 @@ export const useStudioVoiceRepliesPreference = ({
     if (!gatewayKey && isCloudVoiceProvider(patch.provider)) {
       setSnapshot((previous) => ({
         store,
+        coordinator: settingsCoordinator,
         preference: previous?.preference ?? defaultPreference,
         accepted: {},
         error: "Choose a gateway before enabling cloud speech.",
@@ -112,10 +115,8 @@ export const useStudioVoiceRepliesPreference = ({
       const field = CONSENT_FIELDS[scope];
       const next = patch[field];
       if (next === undefined) continue;
-      pendingConsent.set(scope, operation);
-      if (gatewayKey && (next === false || next === "local" || (
-        scope === "cloud" && isCloudVoiceProvider(raw.provider) && next !== raw.provider
-      ))) {
+      pendingConsent.current.set(scope, operation);
+      if (gatewayKey && (next === false || next === "local" || next !== raw[field])) {
         if (!store.revoke(scope)) localSaveError = true;
       }
       if (gatewayKey && (next === true || isCloudVoiceProvider(next))) {
@@ -126,6 +127,7 @@ export const useStudioVoiceRepliesPreference = ({
     const localError = localSaveError ? "Could not store the speech revocation in this browser." : null;
     setSnapshot((previous) => ({
       store,
+      coordinator: settingsCoordinator,
       preference: { ...(previous?.store === store ? previous.preference : defaultPreference), ...immediate },
       accepted: previous?.store === store ? previous.accepted : {},
       error: localError,
@@ -137,7 +139,7 @@ export const useStudioVoiceRepliesPreference = ({
       const applied: StudioVoiceRepliesPreferencePatch = {};
       let approvalError = false;
       for (const { scope, revision } of grants) {
-        if (pendingConsent.get(scope) !== operation || store.currentRevision(scope) !== revision) continue;
+        if (pendingConsent.current.get(scope) !== operation || store.currentRevision(scope) !== revision) continue;
         if (!store.approve(scope, revision)) {
           approvalError = true;
           continue;
@@ -148,19 +150,21 @@ export const useStudioVoiceRepliesPreference = ({
         if (scope === "booth") applied.boothSpeechEnabled = true;
       }
       if (!grants.length) return;
-      setSnapshot((previous) => previous?.store === store ? {
+      setSnapshot((previous) => previous?.store === store && previous.coordinator === settingsCoordinator ? {
         ...previous,
         preference: { ...previous.preference, ...applied },
         accepted: { ...previous.accepted, ...approved },
         error: approvalError ? "Could not store speech consent in this browser." : previous.error,
       } : previous);
     }).catch(() => {
-      setSnapshot((previous) => previous?.store === store ? {
+      setSnapshot((previous) => previous?.store === store && previous.coordinator === settingsCoordinator ? {
         ...previous,
-        error: "Could not save speech settings. Revoked speech stays off in this browser.",
+        error: localSaveError
+          ? "Could not save speech settings on the server or in this browser. Revoked speech stays off in this tab."
+          : "Could not save speech settings. Revoked speech stays off in this browser.",
       } : previous);
     });
-  }, [gatewayKey, loaded, pendingConsent, raw.provider, settingsCoordinator, store]);
+  }, [gatewayKey, loaded, raw, settingsCoordinator, store]);
 
   const setVoiceId = useCallback((voiceId: string | null) => {
     patchPreference({ [VOICE_ID_FIELDS[preference.provider]]: voiceId });
