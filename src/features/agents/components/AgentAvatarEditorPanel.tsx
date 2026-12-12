@@ -5,14 +5,17 @@ import { RefreshCcw, Shuffle } from "lucide-react";
 import {
   AGENT_AVATAR_BOTTOM_STYLE_OPTIONS,
   AGENT_AVATAR_CLOTHING_COLOR_OPTIONS,
+  AGENT_AVATAR_FEMALE_PRESETS,
   AGENT_AVATAR_HAIR_COLOR_OPTIONS,
   AGENT_AVATAR_HAIR_STYLE_OPTIONS,
   AGENT_AVATAR_HAT_STYLE_OPTIONS,
+  AGENT_AVATAR_MODELS,
   AGENT_AVATAR_SHOE_COLOR_OPTIONS,
   AGENT_AVATAR_SKIN_TONE_OPTIONS,
   AGENT_AVATAR_TOP_STYLE_OPTIONS,
   type AgentAvatarProfile,
   createDefaultAgentAvatarProfile,
+  setAgentAvatarModel,
 } from "@/lib/avatars/profile";
 import { AgentAvatarPreview3D } from "@/features/agents/components/AgentAvatarPreview3D";
 import { randomUUID } from "@/lib/uuid";
@@ -151,10 +154,45 @@ export const AgentAvatarEditorPanel = forwardRef<
             </button>
           </div>
         ) : null}
+        <label className="mb-6 flex max-w-xs flex-col gap-2 text-sm font-medium">
+          3D avatar model
+          <select
+            className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+            value={draft.model ?? ""}
+            onChange={(event) => {
+              const model = event.currentTarget.value;
+              setDraft((current) => setAgentAvatarModel(current, model));
+            }}
+          >
+            <option value="">Classic</option>
+            {Object.entries(AGENT_AVATAR_MODELS).map(([id, model]) => (
+              <option key={id} value={id}>{model.label}</option>
+            ))}
+          </select>
+        </label>
+        {!draft.model ? (
+          <section className="mb-6 space-y-3">
+            <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
+              Female presets
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {AGENT_AVATAR_FEMALE_PRESETS.map(({ label, hair, clothing }) => (
+                <button
+                  key={label}
+                  type="button"
+                  className={`${pillClassName} border-border/50 bg-muted/30 text-foreground hover:border-primary`}
+                  onClick={() => setDraft((current) => ({ ...current, hair, clothing }))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         <div className="grid gap-6 xl:grid-cols-2">
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Skin tone
+              {draft.model ? "Faceplate color" : "Skin tone"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_SKIN_TONE_OPTIONS.map((option) => {
@@ -178,7 +216,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
               Hair style
             </h3>
@@ -210,7 +248,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Hair color
+              {draft.model ? "Trim color" : "Hair color"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_HAIR_COLOR_OPTIONS.map((option) => {
@@ -234,7 +272,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
               Top style
             </h3>
@@ -266,7 +304,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Top color
+              {draft.model ? "Shell color" : "Top color"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_CLOTHING_COLOR_OPTIONS.map((option) => {
@@ -290,7 +328,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
               Bottom style
             </h3>
@@ -322,7 +360,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Bottom color
+              {draft.model ? "Leg color" : "Bottom color"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_CLOTHING_COLOR_OPTIONS.map((option) => {
@@ -348,7 +386,7 @@ export const AgentAvatarEditorPanel = forwardRef<
 
           <section className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
-              Shoe color
+              {draft.model ? "Boot color" : "Shoe color"}
             </h3>
             <div className="flex flex-wrap gap-2">
               {AGENT_AVATAR_SHOE_COLOR_OPTIONS.map((option) => {
@@ -372,7 +410,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section hidden={Boolean(draft.model)} className="space-y-3">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
               Hat
             </h3>
@@ -402,7 +440,7 @@ export const AgentAvatarEditorPanel = forwardRef<
             </div>
           </section>
 
-          <section className="space-y-3 xl:col-span-2">
+          <section hidden={Boolean(draft.model)} className="space-y-3 xl:col-span-2">
             <h3 className="font-mono text-[11px] font-semibold tracking-[0.06em] text-muted-foreground">
               Accessories
             </h3>

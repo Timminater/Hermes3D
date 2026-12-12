@@ -46,7 +46,8 @@ const blendHex = (source: string, target: string, weight: number): string => {
 };
 
 const buildHairSvg = (profile: AgentAvatarProfile, hairColor: string) => {
-  if (profile.accessories.hatStyle !== "none") return "";
+  const hasVisibleSideHair = profile.hair.style === "bob" || profile.hair.style === "long";
+  if (profile.accessories.hatStyle !== "none" && !hasVisibleSideHair) return "";
   switch (profile.hair.style) {
     case "short":
       return `<rect x="22" y="19" width="36" height="12" rx="4" fill="${hairColor}"/>`;
@@ -67,6 +68,10 @@ const buildHairSvg = (profile: AgentAvatarProfile, hairColor: string) => {
         `<rect x="22" y="20" width="36" height="10" rx="4" fill="${hairColor}"/>`,
         `<circle cx="40" cy="15" r="6" fill="${hairColor}"/>`,
       ].join("");
+    case "bob":
+      return `<path d="M21 32C21 14 59 14 59 32L58 43H51L51 29H29L29 43H22Z" fill="${hairColor}"/>`;
+    case "long":
+      return `<path d="M19 32C19 14 61 14 61 32V59H52L51 28H29L28 59H19Z" fill="${hairColor}"/>`;
     default:
       return "";
   }

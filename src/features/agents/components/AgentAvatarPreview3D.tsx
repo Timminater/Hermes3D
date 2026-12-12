@@ -2,12 +2,14 @@
 
 import { Environment, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   type AgentAvatarProfile,
   createDefaultAgentAvatarProfile,
 } from "@/lib/avatars/profile";
+import { AgentAvatarGlbModel, AvatarAssetBoundary } from "./AgentAvatarGlbModel";
+import { AgentAvatarLongHair, AgentAvatarSkirt } from "./AgentAvatarWardrobe";
 import { RunningAvatarLoader } from "@/features/agents/components/RunningAvatarLoader";
 
 const PreviewFigure = ({
@@ -18,6 +20,7 @@ const PreviewFigure = ({
   onFirstFrame: () => void;
 }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const [modelLoaded, setModelLoaded] = useState(false);
   const reportedReadyRef = useRef(false);
 
   useEffect(() => {
@@ -33,15 +36,6 @@ const PreviewFigure = ({
     groupRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.45) * 0.35 + 0.25;
   });
 
-  const skin = profile.body.skinTone;
-  const topColor = profile.clothing.topColor;
-  const bottomColor = profile.clothing.bottomColor;
-  const shoeColor = profile.clothing.shoesColor;
-  const hairColor = profile.hair.color;
-  const accessoryColor = topColor;
-  const sleeveColor = profile.clothing.topStyle === "jacket" ? "#dbe4ff" : topColor;
-  const cuffColor = profile.clothing.topStyle === "hoodie" ? "#d1d5db" : sleeveColor;
-
   return (
     <group ref={groupRef} position={[0, -0.72, 0]} scale={[1.45, 1.45, 1.45]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
@@ -49,6 +43,26 @@ const PreviewFigure = ({
         <meshBasicMaterial color="#000000" transparent opacity={0.16} />
       </mesh>
 
+      <AgentAvatarGlbModel profile={profile} onLoaded={setModelLoaded} />
+      {modelLoaded ? null : <ClassicPreviewFigure profile={profile} />}
+    </group>
+  );
+};
+
+const ClassicPreviewFigure = ({ profile }: { profile: AgentAvatarProfile }) => {
+  const skin = profile.body.skinTone;
+  const topColor = profile.clothing.topColor;
+  const bottomColor = profile.clothing.bottomColor;
+  const shoeColor = profile.clothing.shoesColor;
+  const hasShortLegs = profile.clothing.bottomStyle === "shorts" || profile.clothing.bottomStyle === "skirt";
+  const legUpperColor = profile.clothing.bottomStyle === "skirt" ? skin : bottomColor;
+  const hairColor = profile.hair.color;
+  const accessoryColor = topColor;
+  const sleeveColor = profile.clothing.topStyle === "jacket" ? "#dbe4ff" : topColor;
+  const cuffColor = profile.clothing.topStyle === "hoodie" ? "#d1d5db" : sleeveColor;
+
+  return (
+    <>
       {profile.accessories.backpack ? (
         <group position={[0, 0.31, -0.08]}>
           <mesh>
@@ -59,11 +73,11 @@ const PreviewFigure = ({
       ) : null}
 
       <group position={[-0.05, 0.12, 0]}>
-        {profile.clothing.bottomStyle === "shorts" ? (
+        {hasShortLegs ? (
           <>
             <mesh position={[0, 0.03, 0]}>
               <boxGeometry args={[0.07, 0.08, 0.08]} />
-              <meshLambertMaterial color={bottomColor} />
+              <meshLambertMaterial color={legUpperColor} />
             </mesh>
             <mesh position={[0, -0.045, 0]}>
               <boxGeometry args={[0.05, 0.06, 0.05]} />
@@ -82,11 +96,11 @@ const PreviewFigure = ({
         </mesh>
       </group>
       <group position={[0.05, 0.12, 0]}>
-        {profile.clothing.bottomStyle === "shorts" ? (
+        {hasShortLegs ? (
           <>
             <mesh position={[0, 0.03, 0]}>
               <boxGeometry args={[0.07, 0.08, 0.08]} />
-              <meshLambertMaterial color={bottomColor} />
+              <meshLambertMaterial color={legUpperColor} />
             </mesh>
             <mesh position={[0, -0.045, 0]}>
               <boxGeometry args={[0.05, 0.06, 0.05]} />
@@ -105,6 +119,9 @@ const PreviewFigure = ({
         </mesh>
       </group>
 
+      <group position={[0, 0.02, 0]}>
+        <AgentAvatarSkirt clothing={profile.clothing} />
+      </group>
       <mesh position={[0, 0.3, 0]}>
         <boxGeometry args={[0.2, 0.22, 0.1]} />
         <meshLambertMaterial color={topColor} />
@@ -227,6 +244,9 @@ const PreviewFigure = ({
         </>
       ) : null}
 
+      <group position={[0, 0.03, 0]}>
+        <AgentAvatarLongHair hair={profile.hair} />
+      </group>
       {profile.accessories.hatStyle === "cap" ? (
         <>
           <mesh position={[0, 0.63, 0]}>
@@ -291,7 +311,7 @@ const PreviewFigure = ({
         <boxGeometry args={[0.05, 0.014, 0.01]} />
         <meshBasicMaterial color="#9c4a4a" />
       </mesh>
-    </group>
+    </>
   );
 };
 
@@ -317,7 +337,7 @@ export const AgentAvatarPreview3D = ({
           <RunningAvatarLoader size={26} trackWidth={72} label="Loading avatar..." />
         </div>
       ) : null}
-      <Canvas key={profileKey} camera={{ position: [0, 0.7, 2.5], fov: 34 }}>
+      <Canvas camera={{ position: [0, 0.7, 2.5], fov: 34 }}>
         <color attach="background" args={["#070b16"]} />
         <ambientLight intensity={1.4} />
         <directionalLight position={[3, 4, 5]} intensity={2.4} />
@@ -328,7 +348,11 @@ export const AgentAvatarPreview3D = ({
             setReadyProfileKey(profileKey);
           }}
         />
-        <Environment preset="city" />
+        <AvatarAssetBoundary>
+          <Suspense fallback={null}>
+            <Environment preset="city" />
+          </Suspense>
+        </AvatarAssetBoundary>
         <OrbitControls enablePan={false} enableZoom={false} maxPolarAngle={1.8} minPolarAngle={1.1} />
       </Canvas>
     </div>
