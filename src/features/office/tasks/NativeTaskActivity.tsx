@@ -19,7 +19,7 @@ const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   worker_bound: "Worker attached to the run", heartbeat: "Heartbeat", completed: "Completed",
   timed_out: "Timed out", crashed: "Worker crashed", failed: "Failed", success: "Succeeded",
   cancelled: "Cancelled", aborted: "Aborted", created: "Created", updated: "Updated",
-  comment_added: "Comment added", unblocked: "Unblocked", retried: "Retried",
+  comment_added: "Comment added", review_requested: "Review requested", unblocked: "Unblocked", retried: "Retried",
 };
 
 const label = (value: string) => getLocale() === "nl" && Object.hasOwn(ACTIVITY_LABELS, value)

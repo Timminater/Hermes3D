@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TaskBoardView } from "@/features/office/tasks/TaskBoardView";
+import { formatPlaybookCardDescription } from "@/features/office/tasks/taskPresentation";
 import type { TaskBoardCard, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import type { AgentState } from "@/features/agents/state/store";
 import type { CronJobSummary } from "@/lib/cron/types";
@@ -207,6 +208,55 @@ describe("TaskBoardView", () => {
     expect(screen.getByLabelText("Description")).toHaveValue(" Draft content\n ");
     expect(loadNativeTaskDetail.mock.calls).toEqual([[detail.id]]);
     expect(props.onUpdateCard).not.toHaveBeenCalled();
+  });
+
+  it("localizes Dutch native activity and statuses without changing user text or task IDs", async () => {
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = "nl";
+    try {
+      const detail = activity("active", {
+        summary: "Review requested",
+        events: { total: 1, items: [{ id: "10", kind: "review_requested", occurredAt: null, runId: null }] },
+      });
+      const loadNativeTaskDetail = vi.fn().mockResolvedValue(detail);
+      const props = boardProps(createCard({ id: detail.id, title: "Scheduled" }));
+      render(createElement(TaskBoardView, { ...props, loadNativeTaskDetail, writeCapabilities: {
+        create: true, updateNative: true, deleteNative: true,
+      } }));
+
+      expect(screen.getByLabelText("Titel")).toHaveValue("Scheduled");
+      expect(screen.getByRole("option", { name: "Gepland" })).toHaveValue("scheduled");
+      fireEvent.change(screen.getByLabelText("Status"), { target: { value: "scheduled" } });
+      expect(props.onMoveCard).toHaveBeenCalledWith(detail.id, "scheduled");
+      fireEvent.click(screen.getByRole("button", { name: "Taakactiviteit uit Hermes tonen" }));
+      expect(await screen.findByText("Beoordeling aangevraagd")).toBeInTheDocument();
+      expect(screen.getByText("Review requested")).toBeInTheDocument();
+      expect(loadNativeTaskDetail).toHaveBeenCalledWith(detail.id);
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
+  });
+
+  it("keeps the canonical playbook description editable in Dutch and localizes the generated card preview", () => {
+    const previousLanguage = document.documentElement.lang;
+    document.documentElement.lang = "nl";
+    try {
+      const job = createCronJob();
+      const description = formatPlaybookCardDescription(job, "en");
+      const localized = formatPlaybookCardDescription(job, "nl");
+      expect(description).toEqual("Every 1m\nReview new tasks.");
+      expect(localized).not.toEqual(description);
+      const card = createCard({ description, source: "playbook", isInferred: true, playbookJobId: job.id });
+      const props = boardProps(card);
+      render(createElement(TaskBoardView, { ...props, cronJobs: [job] }));
+
+      const preview = screen.getByRole("button", { name: /New task — Postvak in/ });
+      expect(preview).toHaveTextContent(localized.replace("\n", " "));
+      expect(screen.getByLabelText("Beschrijving")).toHaveValue(description);
+      expect(props.onUpdateCard).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.lang = previousLanguage;
+    }
   });
 
   it("ignores a late reply from another board and can retry a failed or empty fetch", async () => {

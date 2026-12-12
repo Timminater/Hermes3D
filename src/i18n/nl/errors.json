@@ -200,6 +200,7 @@
   "Hermes did not confirm the approval for this request.": "Hermes heeft de goedkeuring voor deze aanvraag niet bevestigd.",
   "Hermes did not confirm the cron job deletion.": "Hermes heeft het verwijderen van de geplande taak niet bevestigd.",
   "Hermes did not confirm the profile file extension and workspace.": "Hermes heeft de extensie voor profielbestanden en de werkruimte niet bevestigd.",
+  "Hermes did not confirm the requested Kanban run.": "Hermes heeft de gevraagde Kanban-uitvoering niet bevestigd.",
   "Hermes did not confirm the requested model.": "Hermes heeft het gevraagde model niet bevestigd.",
   "Hermes did not confirm the requested stand-up task on the saved board.": "Hermes heeft de gevraagde dagstarttaak niet bevestigd op het opgeslagen bord.",
   "Hermes did not confirm the requested task.": "Hermes heeft de gevraagde taak niet bevestigd.",
