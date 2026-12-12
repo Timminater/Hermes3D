@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -145,6 +146,11 @@ import {
   type HQSidebarTab,
 } from "@/features/office/components/HQSidebar";
 import { TeamRunPanel } from "@/features/office/components/TeamRunPanel";
+import { HrOffice } from "@/features/office/hr/HrOffice";
+import { HrPanel } from "@/features/office/hr/HrPanel";
+import { HR_MANAGER_ID } from "@/features/office/hr/hrOrganization";
+import { useHr } from "@/features/office/hr/useHr";
+import { useHrOrganization } from "@/features/office/hr/useHrOrganization";
 import { OrganizationPanel } from "@/features/office/organization/OrganizationPanel";
 import { getDepartmentAgentIds } from "@/features/office/organization/organizationState";
 import { useOfficeOrganization } from "@/features/office/organization/useOfficeOrganization";
@@ -898,6 +904,18 @@ export function OfficeScreen({
   const runtimeSupportsSkills = supportsCapability("skills");
   const runtimeSupportsApprovals = supportsCapability("approvals");
   const { hiddenProfileIds, setProfileVisible } = useOfficeProfileVisibility(gatewayUrl);
+  const hr = useHr({ client, status, gatewayUrl });
+  const hrEmployees = hr.snapshot?.employees ?? null;
+  const dismissedHrAgentIds = hr.snapshot?.dismissedAgentIds;
+  const unavailableHrAgentIds = useMemo(() => new Set([
+    ...(hrEmployees?.filter((employee) => employee.status !== "active").map(({ agentId }) => agentId) ?? []),
+    ...(dismissedHrAgentIds ?? []),
+  ]), [dismissedHrAgentIds, hrEmployees]);
+  const hrRosterSignature = useMemo(() => hrEmployees ? JSON.stringify(hrEmployees.map(({ agentId, status }) =>
+    [agentId, status]).sort(([a], [b]) => a.localeCompare(b))) : null, [hrEmployees]);
+  const hiddenSceneProfileIds = useMemo(() => unavailableHrAgentIds.size > 0
+    ? new Set([...hiddenProfileIds, ...unavailableHrAgentIds]) : hiddenProfileIds,
+  [hiddenProfileIds, unavailableHrAgentIds]);
   const officeOrganization = useOfficeOrganization(gatewayUrl, status === "connected", settingsCoordinator);
   const [teamDepartment, setTeamDepartment] = useState<{ key: string; id: string } | null>(null);
   const [standardDeskInventory, setStandardDeskInventory] = useState<readonly OfficeDesk[] | null>(null);
@@ -918,6 +936,9 @@ export function OfficeScreen({
   }, [client, monitorHello]);
   const { state, dispatch, hydrateAgents, setError, setLoading } =
     useAgentStore();
+  const officeRoster = useMemo(() => unavailableHrAgentIds.size > 0
+    ? state.agents.filter(({ agentId }) => !unavailableHrAgentIds.has(agentId)) : state.agents,
+  [state.agents, unavailableHrAgentIds]);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [connectionPanelOpen, setConnectionPanelOpen] = useState(false);
   const [clockTick, setClockTick] = useState(0);
@@ -1038,7 +1059,7 @@ export function OfficeScreen({
   >({});
   const [deskAssignmentsLoadedKey, setDeskAssignmentsLoadedKey] = useState<string | null>(null);
   const activeOrganizationKey = useRef<string | null>(null);
-  useEffect(() => { activeOrganizationKey.current = officeOrganization.key; }, [officeOrganization.key]);
+  useLayoutEffect(() => { activeOrganizationKey.current = officeOrganization.key; }, [officeOrganization.key]);
   // The office has a single floor — Hermes.
   const activeFloorId = DEFAULT_ACTIVE_FLOOR_ID;
   const [gatewayModelCatalog, setGatewayModelCatalog] = useState<{
@@ -1131,35 +1152,53 @@ export function OfficeScreen({
   }, [saveWorkspacePreferences]);
   const [forceShowOnboarding, setForceShowOnboarding] = useState(false);
   const activeFloor = getOfficeFloor();
-  const visibleLocalDeskAgentIds = useMemo(() => new Set(state.agents.flatMap((agent) =>
-    hiddenProfileIds.has(agent.agentId) ? [] : [agent.agentId])), [hiddenProfileIds, state.agents]);
-  const availableDeskInventory = officeRenderMode === "3d" && deskAssignmentsLoadedKey === officeOrganization.key
+  const visibleLocalDeskAgentIds = useMemo(() => new Set(officeRoster.flatMap((agent) =>
+    hiddenProfileIds.has(agent.agentId) ? [] : [agent.agentId])), [hiddenProfileIds, officeRoster]);
+  const loadedDeskAssignments = deskAssignmentsLoadedKey && deskAssignmentsLoadedKey === officeOrganization.key
+    ? deskAssignmentByDeskUid : null;
+  const availableDeskInventory = officeRenderMode === "3d" && loadedDeskAssignments
     ? standardDeskInventory : null;
-  const saveDeskAllocation = useCallback(async (placements: DeskPlacement[], organizationRevision: number) => {
+  const saveDeskAllocation = useCallback(async (placements: DeskPlacement[], organizationRevision: number, releases: Record<string, string> = {}) => {
     const key = officeOrganization.key;
-    if (!key || !availableDeskInventory || organizationRevision !== officeOrganization.organization.revision ||
+    if (!key || activeOrganizationKey.current !== key || !loadedDeskAssignments || organizationRevision !== officeOrganization.organization.revision ||
       placements.some(({ deskUid, agentId }) => !visibleLocalDeskAgentIds.has(agentId) ||
-        !availableDeskInventory.some((desk) => desk._uid === deskUid))) {
+        !availableDeskInventory?.some((desk) => desk._uid === deskUid))) {
       throw new Error("The office changed. Preview the assignments again.");
     }
     const assignments = Object.fromEntries(placements.map(({ deskUid, agentId }) => [deskUid, agentId]));
-    await settingsCoordinator.applyPatchNow({ deskAllocations: { [key]: { organizationRevision, assignments } } });
+    await settingsCoordinator.applyPatchNow({ deskAllocations: { [key]: { organizationRevision, assignments, releases } } });
     const settings = await settingsCoordinator.loadSettings();
     if (!settings) throw new Error("Studio could not confirm the desk assignments.");
     const saved = resolveDeskAssignments(settings, key);
-    const confirmed = Object.entries(assignments).every(([deskUid, agentId]) => saved[deskUid] === agentId);
+    const confirmed = Object.entries(assignments).every(([deskUid, agentId]) => saved[deskUid] === agentId) &&
+      Object.entries(releases).every(([deskUid, agentId]) => saved[deskUid] !== agentId);
     if (activeOrganizationKey.current !== key) return;
     setDeskAssignmentByDeskUid((previous) => {
       if (previous === deskAssignmentByDeskUid) return saved;
       if (!confirmed) return previous;
-      const occupied = new Set(Object.values(previous));
+      const current = Object.fromEntries(Object.entries(previous).filter(([deskUid, agentId]) => releases[deskUid] !== agentId));
+      const occupied = new Set(Object.values(current));
       const additions = Object.entries(assignments).filter(([deskUid, agentId]) =>
-        !Object.hasOwn(previous, deskUid) && !occupied.has(agentId));
-      return { ...previous, ...Object.fromEntries(additions) };
+        !Object.hasOwn(current, deskUid) && !occupied.has(agentId));
+      return { ...current, ...Object.fromEntries(additions) };
     });
     if (!confirmed) throw new Error("The organization or an assignment changed. Preview the desks again.");
-  }, [availableDeskInventory, deskAssignmentByDeskUid, officeOrganization.key, officeOrganization.organization.revision,
+  }, [availableDeskInventory, deskAssignmentByDeskUid, loadedDeskAssignments, officeOrganization.key, officeOrganization.organization.revision,
     settingsCoordinator, visibleLocalDeskAgentIds]);
+  const organizationReady = Boolean(officeOrganization.key && !officeOrganization.loading && !officeOrganization.error);
+  const hrOrganization = useHrOrganization({
+    scope: organizationReady && !hr.error ? hr.scope : null,
+    isCurrent: hr.isCurrent,
+    employees: hrEmployees,
+    dismissedAgentIds: dismissedHrAgentIds,
+    organization: officeOrganization.organization,
+    reloadOrganization: officeOrganization.reload,
+    saveOrganization: officeOrganization.save,
+    desks: availableDeskInventory,
+    deskAgentIds: visibleLocalDeskAgentIds,
+    assignments: loadedDeskAssignments,
+    saveDesks: saveDeskAllocation,
+  });
 
   useEffect(() => {
     initJukeboxStore();
@@ -1545,6 +1584,10 @@ export function OfficeScreen({
     }
     lastLoadAgentsStartedAtRef.current = now;
     const connectionEpochAtStart = connectionEpochRef.current;
+    const connectedUrl = client.getConnectedGatewayUrl?.();
+    const hello = connectedUrl ? client.getLastHello() : null;
+    const isCurrentConnection = () => connectionEpochAtStart === connectionEpochRef.current &&
+      (!connectedUrl || (client.getConnectedGatewayUrl() === connectedUrl && client.getLastHello() === hello));
     const task = (async () => {
       if (!options?.silent) {
         setLoading(true);
@@ -1564,7 +1607,7 @@ export function OfficeScreen({
           hasCurrentSelection: false,
           logError: console.error,
         });
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         executeStudioBootstrapLoadCommands({
@@ -1578,7 +1621,7 @@ export function OfficeScreen({
           },
           setError,
         });
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         const refreshedAgents = stateRef.current.agents;
@@ -1586,7 +1629,7 @@ export function OfficeScreen({
         const inferredByAgentId = new Map<string, boolean>();
         await Promise.all(
           refreshedAgents.map(async (agent) => {
-          if (connectionEpochAtStart !== connectionEpochRef.current) {
+          if (!isCurrentConnection()) {
             return;
           }
           try {
@@ -1594,7 +1637,7 @@ export function OfficeScreen({
               client: provider,
               agentId: agent.agentId,
             });
-            if (connectionEpochAtStart !== connectionEpochRef.current) {
+            if (!isCurrentConnection()) {
               return;
             }
             const inferredRunning = inference.inferredRunning;
@@ -1639,7 +1682,7 @@ export function OfficeScreen({
           }
           }),
         );
-        if (connectionEpochAtStart !== connectionEpochRef.current) {
+        if (!isCurrentConnection()) {
           return;
         }
         if (debugEnabled) {
@@ -1649,13 +1692,16 @@ export function OfficeScreen({
         lastGatewayActivityAtRef.current = Date.now();
         setAgentsLoaded(true);
       } finally {
-        if (!options?.silent) {
+        if (!options?.silent && isCurrentConnection()) {
           setLoading(false);
         }
-        loadAgentsInFlightRef.current = null;
       }
     })();
     loadAgentsInFlightRef.current = task;
+    const clearTask = () => {
+      if (loadAgentsInFlightRef.current === task) loadAgentsInFlightRef.current = null;
+    };
+    void task.then(clearTask, clearTask);
     return task;
   }, [
     client,
@@ -1664,10 +1710,29 @@ export function OfficeScreen({
     gatewayUrl,
     hydrateAgents,
     loadStudioSettings,
+    provider,
     setError,
     setLoading,
     status,
   ]);
+
+  const lastHrRosterRequest = useRef<{ scope: object; signature: string } | null>(null);
+  const { scope: hrScope, isCurrent: isHrCurrent } = hr;
+  useEffect(() => {
+    if (!hrScope || !hrRosterSignature || (lastHrRosterRequest.current?.scope === hrScope &&
+      lastHrRosterRequest.current.signature === hrRosterSignature)) return;
+    let active = true;
+    const refresh = async () => {
+      await loadAgentsInFlightRef.current;
+      if (!active || !isHrCurrent()) return;
+      lastHrRosterRequest.current = { scope: hrScope, signature: hrRosterSignature };
+      await loadAgents({ silent: true });
+    };
+    void refresh().catch((error: unknown) => {
+      if (active && isHrCurrent() && !isGatewayDisconnectLikeError(error)) console.warn("Could not refresh the HR roster.", error);
+    });
+    return () => { active = false; };
+  }, [hrRosterSignature, hrScope, isHrCurrent, loadAgents]);
 
   const handleCloseCreateAgentWizard = useCallback(
     (createdAgentId: string | null) => {
@@ -4234,7 +4299,7 @@ export function OfficeScreen({
   const liveSubagentCounts = useLiveSubagentCounts(client, activeAdapterType === "hermes-agent");
   const chatRosterEntries = useMemo<ChatRosterEntry[]>(
     () => [
-      ...state.agents.map((agent) => ({
+      ...officeRoster.map((agent) => ({
         id: agent.agentId,
         name: agent.name || agent.agentId,
         kind: "local" as const,
@@ -4248,7 +4313,7 @@ export function OfficeScreen({
         isRunning: agent.status === "working",
       })),
     ],
-    [liveSubagentCounts, remoteOfficeAgents, state.agents],
+    [liveSubagentCounts, officeRoster, remoteOfficeAgents],
   );
   const focusedRemoteChatTarget = selectedChatAgentId
     ? (remoteOfficeAgents.find((agent) => agent.id === selectedChatAgentId) ?? null)
@@ -4257,8 +4322,8 @@ export function OfficeScreen({
     ? (remoteChatByAgentId[remoteChatSessionKey(focusedRemoteChatTarget.id)] ?? EMPTY_REMOTE_CHAT_SESSION)
     : null;
   const allVisibleAgents = useMemo(
-    () => filterOfficeSceneAgents(officeAgents, remoteOfficeAgents, hiddenProfileIds),
-    [hiddenProfileIds, officeAgents, remoteOfficeAgents],
+    () => filterOfficeSceneAgents(officeAgents, remoteOfficeAgents, hiddenSceneProfileIds),
+    [hiddenSceneProfileIds, officeAgents, remoteOfficeAgents],
   );
   const remoteOfficeVisible =
     remoteOfficeEnabled &&
@@ -4560,6 +4625,9 @@ export function OfficeScreen({
   ).length;
   const showEmptyFleetBanner =
     status === "connected" && agentsLoaded && state.agents.length === 0;
+  const hrManager = hrEmployees?.find(({ agentId }) => agentId === HR_MANAGER_ID);
+  const hrManagerPresent = Boolean(hrManager?.status === "active" && officeRoster.some(({ agentId }) => agentId === HR_MANAGER_ID));
+  const hrManagerDeskIndex = availableDeskInventory?.findIndex(({ _uid }) => loadedDeskAssignments?.[_uid] === HR_MANAGER_ID) ?? -1;
   const emptyFleetMessage =
     state.error?.trim() ||
     "Connected to the gateway, but no agents were loaded into the office.";
@@ -5041,11 +5109,11 @@ export function OfficeScreen({
             },
             organization: {
               label: "Organization",
-              content: officeOrganization.key && !officeOrganization.loading && !officeOrganization.error ? (
+              content: organizationReady ? (
                 <OrganizationPanel
-                  key={officeOrganization.key}
+                  key={officeOrganization.key ?? undefined}
                   organization={officeOrganization.organization}
-                  agents={state.agents}
+                  agents={officeRoster}
                   deskAgentIds={visibleLocalDeskAgentIds}
                   desks={availableDeskInventory}
                   deskAssignments={deskAssignmentByDeskUid}
@@ -5060,6 +5128,17 @@ export function OfficeScreen({
                 </div>
               ),
             },
+            ...(hr.enabled ? { hr: {
+              label: "HR Office",
+              content: (
+                <HrOffice manager={hrManager} managerDesk={hrManagerDeskIndex < 0 ? undefined : hrManagerDeskIndex + 1}
+                  onOpenManager={hrManagerPresent ? () => handleOpenAgentChat(HR_MANAGER_ID) : undefined}
+                  onOpenOrganization={() => setActiveSidebarTab("organization")}
+                  organization={hrOrganization}>
+                  <HrPanel hr={hr} organization={organizationReady ? officeOrganization.organization : undefined} />
+                </HrOffice>
+              ),
+            } } : {}),
             team: {
               label: "Team runs",
               content: (
@@ -5078,7 +5157,7 @@ export function OfficeScreen({
                       </select>
                     </label>
                   )}
-                  <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={state.agents} eligibleAgentIds={departmentTeamIds} />
+                  <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={officeRoster} eligibleAgentIds={departmentTeamIds} />
                 </>
               ),
             },
@@ -5476,7 +5555,8 @@ export function OfficeScreen({
         style={mobileChatOpen ? undefined : {
           right: "var(--office-chat-right)",
           "--office-chat-right": sidebarOpen && !mobileChat
-            ? activeSidebarTab === "kanban" ? "min(77rem, calc(100vw - 29rem))" : "28rem"
+            ? activeSidebarTab === "kanban" ? "min(77rem, calc(100vw - 29rem))"
+              : activeSidebarTab === "hr" && hr.enabled ? "min(45rem, calc(100vw - 29rem))" : "28rem"
             : "0.75rem",
         } as CSSProperties}
       >

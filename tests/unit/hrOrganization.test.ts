@@ -23,10 +23,10 @@ const organization: OfficeOrganization = {
   ],
 };
 
-const desks = [{ _uid: "lead", x: 2, y: 1 }, { _uid: "near", x: 2, y: 2 }, { _uid: "far", x: 10, y: 10 }];
+const desks = [{ _uid: "lead", x: 10, y: 10 }, { _uid: "near", x: 10, y: 11 }, { _uid: "far", x: 1, y: 1 }];
 
 function plan(organization: OfficeOrganization, employees: HrOrganizationEmployee[], assignments: Record<string, string>) {
-  return planHrDesks({ desks, agents: new Set(employees.map(({ agentId }) => agentId)), assignments,
+  return planHrDesks({ desks, agents: new Set(["lead", ...employees.filter(({ status }) => status === "active").map(({ agentId }) => agentId)]), assignments,
     organization, employees, blockedAgentIds: new Set() });
 }
 

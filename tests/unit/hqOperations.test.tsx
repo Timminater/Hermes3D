@@ -5,7 +5,7 @@ import { HQSidebar, type HQSidebarTab } from "@/features/office/components/HQSid
 
 afterEach(cleanup);
 
-function Office({ pending = 0, connected = true }) {
+function Office({ pending = 0, connected = true, hr = false }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<HQSidebarTab>("inbox");
   return (
@@ -23,6 +23,7 @@ function Office({ pending = 0, connected = true }) {
       analyticsPanel="Usage"
       operationsPanels={{
         decisions: { label: "Decisions", count: pending, content: "Waiting for review" },
+        hr: hr ? { label: "HR Office", content: "Human Resources" } : undefined,
         team: connected ? { label: "Team runs", content: "Assignments" } : undefined,
       }}
     />
@@ -41,6 +42,16 @@ it("opens the pending queue directly, tracks its count, and removes unavailable 
   rerender(<Office connected={false} />);
   expect(screen.queryByRole("tab", {name: "Team runs"})).toBeNull();
   expect(screen.getByRole("tabpanel").textContent).toBe("Messages");
+});
+
+it("opens the HR workspace only while the connected gateway offers it", () => {
+  const { rerender } = render(<Office hr />);
+  fireEvent.click(screen.getByRole("button", { name: "Open headquarters sidebar" }));
+  fireEvent.click(screen.getByRole("tab", { name: "HR Office" }));
+  expect(screen.getByRole("tabpanel", { name: "HR Office" }).textContent).toBe("Human Resources");
+  rerender(<Office />);
+  expect(screen.queryByRole("tab", { name: "HR Office" })).toBeNull();
+  expect(screen.getByRole("tabpanel", { name: "Inbox" }).textContent).toBe("Messages");
 });
 
 it("preserves board navigation and the analytics rail", () => {

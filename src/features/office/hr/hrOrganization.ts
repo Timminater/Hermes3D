@@ -125,8 +125,12 @@ export function planHrDesks({ desks, agents, assignments, organization, employee
   employees: readonly HrOrganizationEmployee[];
   blockedAgentIds: ReadonlySet<string>;
 }) {
+  const eligible = managedEmployees(employees).filter(({ agentId }) => agents.has(agentId) && !blockedAgentIds.has(agentId));
+  const eligibleIds = new Set(eligible.map(({ agentId }) => agentId));
+  const anchors = [...new Set(Object.values(assignments))].filter((agentId) => agents.has(agentId) && !eligibleIds.has(agentId))
+    .map((agentId) => ({ agentId, name: agentId }));
   return planDeskAllocation({
     desks, organization, assignments,
-    agents: managedEmployees(employees).filter(({ agentId }) => agents.has(agentId) && !blockedAgentIds.has(agentId)),
+    agents: [...eligible, ...anchors],
   });
 }

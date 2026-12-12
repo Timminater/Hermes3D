@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-const OPERATIONS = ["decisions", "health", "projects", "organization", "team", "stations"] as const;
+const OPERATIONS = ["decisions", "health", "projects", "organization", "hr", "team", "stations"] as const;
 type Operation = typeof OPERATIONS[number];
 type OperationPanel = { label: string; count?: number; content: ReactNode };
 type StandardTab =
@@ -70,7 +70,8 @@ export function HQSidebar({
   const railOnly = analyticsOnly;
   const tabs = [...PRIMARY_TABS, ...OPERATIONS.filter((key) => operationsPanels[key])];
   const waiting = operationsPanels.decisions?.count ?? 0;
-  const boardLikeWidth = currentTab === "kanban";
+  const panelWidth = currentTab === "kanban" ? "w-[min(calc(100vw-2.25rem),1180px)]"
+    : currentTab === "hr" ? "w-[min(calc(100vw-2.25rem),680px)]" : "w-[min(calc(100vw-2.25rem),400px)]";
 
   return (
     <aside className="dark [color-scheme:dark] pointer-events-none fixed inset-y-0 right-0 z-20 flex justify-end">
@@ -138,9 +139,7 @@ export function HQSidebar({
 
       {open ? (
         <div
-          className={`pointer-events-auto flex h-full flex-col border-l border-cyan-500/20 bg-black/85 shadow-2xl backdrop-blur ${
-            boardLikeWidth ? "w-[min(calc(100vw-2.25rem),1180px)]" : "w-[min(calc(100vw-2.25rem),400px)]"
-          }`}
+          className={`pointer-events-auto flex h-full flex-col border-l border-cyan-500/20 bg-black/85 shadow-2xl backdrop-blur ${panelWidth}`}
         >
           <div className="flex flex-wrap items-center gap-x-2 border-b border-cyan-500/15 px-4 py-2 [@media(max-height:520px)]:py-1">
             <div className="font-mono text-[10px] font-semibold tracking-[0.32em] text-cyan-300/80">
