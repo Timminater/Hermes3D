@@ -81,7 +81,10 @@ test("keeps the mobile office, settings and Kanban reachable while connecting an
     await page.getByRole("button", { name: "Open headquarters sidebar" }).tap();
     await page.getByRole("button", { name: "Collapse headquarters sidebar" }).tap();
     await page.getByRole("button", { name: "Studio settings" }).tap();
-    await page.getByRole("button", { name: "Close studio settings" }).tap();
+    const closeSettings = page.getByRole("button", { name: "Close studio settings" });
+    await expect(closeSettings).toBeVisible();
+    await closeSettings.tap();
+    await expect(closeSettings).toBeHidden();
 
     gateway.accept();
     await expect(page.getByTitle("Runtime: hermes-agent (connected)")).toBeVisible();

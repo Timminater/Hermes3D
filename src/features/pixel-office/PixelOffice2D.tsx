@@ -291,7 +291,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
           onClick={() => setSettingsOpen(true)}
           title={t("Studio settings")}
           aria-label={t("Studio settings")}
-          className={`flex h-7 w-7 items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
+          className={`flex h-7 w-7 touch-manipulation items-center justify-center rounded-md border transition-all backdrop-blur-sm ${
             settingsOpen
               ? "border-amber-500/50 bg-amber-500/30 text-amber-300"
               : "border-white/15 bg-[#11131c]/85 text-white/60 hover:text-amber-300"
@@ -378,7 +378,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
 
       {/* Studio settings modal (same panel the 3D office uses). */}
       {settingsOpen ? (
-        <div className="absolute inset-0 z-30 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
+        <div className="absolute inset-0 z-40 flex items-start justify-end overflow-y-auto bg-black/35 p-4 backdrop-blur-[1px]">
           <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-cyan-500/20 bg-[#05090d]/95 shadow-2xl">
             <div className="flex items-start justify-between border-b border-cyan-500/10 px-4 py-3">
               <div>
@@ -392,7 +392,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-cyan-500/10 bg-black/20 text-cyan-100/70 transition-colors hover:border-cyan-400/30 hover:text-cyan-100"
+                className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-md border border-cyan-500/10 bg-black/20 text-cyan-100/70 transition-colors hover:border-cyan-400/30 hover:text-cyan-100"
                 aria-label={t("Close studio settings")}
               >
                 <X size={12} />
