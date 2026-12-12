@@ -43,6 +43,9 @@ type GithubImmersiveScreenProps = {
   onOpenSetup?: () => void;
 };
 
+const isSamePullRequest = (left: GitHubPullRequestSummary, right: GitHubPullRequestSummary) =>
+  left.number === right.number && left.repo.toLowerCase() === right.repo.toLowerCase();
+
 export function GithubImmersiveScreen({
   agentName,
   githubSkill = null,
@@ -51,7 +54,7 @@ export function GithubImmersiveScreen({
   const [dashboard, setDashboard] = useState<GitHubDashboardResponse | null>(
     null,
   );
-  const [detail, setDetail] = useState<GitHubPullRequestDetail | null>(null);
+  const [loadedDetail, setDetail] = useState<GitHubPullRequestDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +72,9 @@ export function GithubImmersiveScreen({
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const detailRequestIdRef = useRef(0);
+  const detail = !loading && selectedPr && loadedDetail && isSamePullRequest(selectedPr, loadedDetail)
+    ? loadedDetail
+    : null;
 
   const skillReadiness = useMemo<SkillReadinessState | null>(
     () => (githubSkill ? deriveSkillReadinessState(githubSkill) : null),
@@ -86,7 +92,13 @@ export function GithubImmersiveScreen({
   const refreshDashboard = useCallback(async () => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    detailRequestIdRef.current += 1;
     setLoading(true);
+    setDetailLoading(false);
+    setDetail(null);
+    setSelectedFilePath(null);
+    setReviewBody("");
+    setReviewMessage(null);
     setError(null);
     try {
       const response = await fetch("/api/office/github", { cache: "no-store" });
@@ -100,29 +112,19 @@ export function GithubImmersiveScreen({
       }
       if (requestIdRef.current !== requestId) return;
       setDashboard(payload);
+      const entries = [
+        ...payload.reviewRequests,
+        ...payload.currentRepoPullRequests,
+        ...payload.authoredPullRequests,
+      ];
       setSelectedPr((current) => {
-        if (!current) {
-          return (
-            payload.reviewRequests[0] ??
-            payload.currentRepoPullRequests[0] ??
-            payload.authoredPullRequests[0] ??
-            null
-          );
-        }
-        return (
-          [
-            ...payload.reviewRequests,
-            ...payload.currentRepoPullRequests,
-            ...payload.authoredPullRequests,
-          ].find(
-            (entry) =>
-              entry.repo === current.repo && entry.number === current.number,
-          ) ?? current
-        );
+        const match = current && entries.find((entry) => isSamePullRequest(entry, current));
+        return match || entries[0] || null;
       });
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
       setDashboard(null);
+      setSelectedPr(null);
       setError(
         error instanceof Error
           ? error.message
@@ -143,6 +145,7 @@ export function GithubImmersiveScreen({
     async (summary: GitHubPullRequestSummary | null) => {
       if (!summary) {
         detailRequestIdRef.current += 1;
+        setDetailLoading(false);
         setDetail(null);
         setSelectedFilePath(null);
         return;
@@ -191,8 +194,8 @@ export function GithubImmersiveScreen({
   );
 
   useEffect(() => {
-    void loadDetail(selectedPr);
-  }, [loadDetail, selectedPr]);
+    if (!loading) void loadDetail(selectedPr);
+  }, [loadDetail, loading, selectedPr]);
 
   const browserPreview = useBrowserPreview(
     detail?.url ?? null,
@@ -281,9 +284,8 @@ export function GithubImmersiveScreen({
             payload.error?.trim() || "Unable to submit GitHub review.",
           );
         }
+        await refreshDashboard();
         setReviewMessage(payload.message?.trim() || "Review submitted.");
-        setReviewBody("");
-        await Promise.all([refreshDashboard(), loadDetail(selectedPr)]);
       } catch (error) {
         setError(
           error instanceof Error
@@ -294,7 +296,7 @@ export function GithubImmersiveScreen({
         setReviewBusyAction(null);
       }
     },
-    [detail, loadDetail, refreshDashboard, reviewBody, selectedPr],
+    [detail, refreshDashboard, reviewBody],
   );
 
   const handleSubmitInlineComment = useCallback(
@@ -427,10 +429,7 @@ export function GithubImmersiveScreen({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                void refreshDashboard();
-                void loadDetail(selectedPr);
-              }}
+              onClick={() => void refreshDashboard()}
               className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] text-white/72 transition-colors hover:border-white/20 hover:text-white"
             >
               {loading || detailLoading ? (
