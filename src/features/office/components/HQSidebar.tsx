@@ -74,7 +74,7 @@ export function HQSidebar({
 
   return (
     <aside className="dark [color-scheme:dark] pointer-events-none fixed inset-y-0 right-0 z-20 flex justify-end">
-      <div className="pointer-events-auto mt-28 flex w-9 shrink-0 sm:mt-14 flex-col items-end gap-1.5 overflow-y-auto [scrollbar-width:none] [@media(max-height:520px)]:mt-2">
+      <div className="pointer-events-auto mb-14 mt-36 flex w-9 shrink-0 flex-col items-end gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:none] min-[420px]:mt-28 sm:mt-14 [&>button]:shrink-0">
         <button
           type="button"
           onClick={onToggle}
