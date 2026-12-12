@@ -72,6 +72,7 @@ export type ChatEventPayload = {
   source?: string;
   message?: unknown;
   errorMessage?: string;
+  outputTokens?: number;
 };
 
 export type AgentEventPayload = {

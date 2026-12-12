@@ -408,6 +408,7 @@ const reducer = (state: AgentStoreState, action: Action): AgentStoreState => {
             kind: action.transcript?.kind,
             entryId: action.transcript?.entryId,
             confirmed: action.transcript?.confirmed,
+            outputTokens: action.transcript?.outputTokens,
             sequenceKey: nextSequence,
           });
           if (!nextEntry) {

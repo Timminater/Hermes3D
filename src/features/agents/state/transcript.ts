@@ -51,6 +51,7 @@ export type TranscriptEntry = {
   sequenceKey: number;
   confirmed: boolean;
   fingerprint: string;
+  outputTokens?: number;
 };
 
 export type TranscriptAppendMeta = {
@@ -62,6 +63,7 @@ export type TranscriptAppendMeta = {
   kind?: TranscriptEntryKind;
   entryId?: string;
   confirmed?: boolean;
+  outputTokens?: number;
 };
 
 export type BuildTranscriptEntriesFromLinesParams = {
@@ -229,6 +231,7 @@ export const areTranscriptEntriesEqual = (
     if (a.text !== b.text) return false;
     if (a.timestampMs !== b.timestampMs) return false;
     if (a.confirmed !== b.confirmed) return false;
+    if (a.outputTokens !== b.outputTokens) return false;
   }
   return true;
 };
@@ -245,6 +248,7 @@ export const createTranscriptEntryFromLine = (params: {
   kind?: TranscriptEntryKind;
   entryId?: string;
   confirmed?: boolean;
+  outputTokens?: number;
 }): TranscriptEntry | null => {
   const text = params.line;
   if (!text) return null;
@@ -283,6 +287,8 @@ export const createTranscriptEntryFromLine = (params: {
     sequenceKey: params.sequenceKey,
     confirmed: params.confirmed ?? params.source === "history",
     fingerprint,
+    ...(typeof params.outputTokens === "number" && Number.isSafeInteger(params.outputTokens) && params.outputTokens > 0
+      ? { outputTokens: params.outputTokens } : {}),
   };
 };
 

@@ -335,6 +335,7 @@ export const planRuntimeChatEvent = (
           kind: "assistant",
           entryId: terminalAssistantFinalEntryId(payload.runId ?? null),
           confirmed: true,
+          outputTokens: payload.source === "hermes-agent" ? payload.outputTokens : undefined,
         },
       });
     }

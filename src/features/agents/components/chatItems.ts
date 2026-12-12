@@ -8,6 +8,7 @@ import {
   stripTraceMarkdown,
 } from "@/lib/text/message-extract";
 import { normalizeAssistantDisplayText } from "@/lib/text/assistantText";
+import type { TranscriptEntry } from "@/features/agents/state/transcript";
 
 type ItemMeta = {
   role: "user" | "assistant";
@@ -17,7 +18,7 @@ type ItemMeta = {
 
 export type AgentChatItem =
   | { kind: "user"; text: string; timestampMs?: number }
-  | { kind: "assistant"; text: string; live?: boolean; timestampMs?: number; thinkingDurationMs?: number }
+  | { kind: "assistant"; text: string; live?: boolean; timestampMs?: number; thinkingDurationMs?: number; outputTokens?: number; runId?: string }
   | { kind: "tool"; text: string; timestampMs?: number }
   | { kind: "thinking"; text: string; live?: boolean; timestampMs?: number; thinkingDurationMs?: number };
 
@@ -32,6 +33,8 @@ export type AgentChatRenderBlock =
       text: string | null;
       timestampMs?: number;
       thinkingDurationMs?: number;
+      outputTokens?: number;
+      runId?: string;
       traceEvents: AssistantTraceEvent[];
     };
 
@@ -57,10 +60,11 @@ export const buildFinalAgentChatItems = ({
   outputLines,
   showThinkingTraces,
   toolCallingEnabled,
+  transcriptEntries,
 }: Pick<
   BuildAgentChatItemsInput,
   "outputLines" | "showThinkingTraces" | "toolCallingEnabled"
->): AgentChatItem[] => {
+> & { transcriptEntries?: TranscriptEntry[] }): AgentChatItem[] => {
   const items: AgentChatItem[] = [];
   let currentMeta: ItemMeta | null = null;
   const appendThinking = (text: string) => {
@@ -88,7 +92,7 @@ export const buildFinalAgentChatItems = ({
     previous.text = `${previous.text}\n\n${normalized}`;
   };
 
-  for (const line of outputLines) {
+  for (const [index, line] of outputLines.entries()) {
     if (!line) continue;
     if (isMetaMarkdown(line)) {
       const parsed = parseMetaMarkdown(line);
@@ -161,9 +165,13 @@ export const buildFinalAgentChatItems = ({
     }
     const normalizedAssistant = normalizeAssistantDisplayText(line);
     if (!normalizedAssistant) continue;
+    const entry = transcriptEntries?.length === outputLines.length ? transcriptEntries[index] : undefined;
+    const reply = entry?.kind === "assistant" && entry.text === line ? entry : undefined;
     items.push({
       kind: "assistant",
       text: normalizedAssistant,
+      ...(reply?.outputTokens !== undefined ? { outputTokens: reply.outputTokens } : {}),
+      ...(reply?.runId ? { runId: reply.runId } : {}),
       ...(currentMeta ? { timestampMs: currentMeta.timestampMs, thinkingDurationMs: currentMeta.thinkingDurationMs } : {}),
     });
   }
@@ -326,34 +334,14 @@ export const buildAgentChatRenderBlocks = (
   const ensureAssistant = (meta?: {
     timestampMs?: number;
     thinkingDurationMs?: number;
+    runId?: string;
   }) => {
+    if (currentAssistant?.text && (
+      hasMismatchedTimestamps(currentAssistant.timestampMs, meta?.timestampMs) ||
+      (currentAssistant.runId && meta?.runId && currentAssistant.runId !== meta.runId)
+    )) flushAssistant();
     if (!currentAssistant) {
-      currentAssistant = {
-        kind: "assistant",
-        text: null,
-        traceEvents: [],
-        ...(typeof meta?.timestampMs === "number" ? { timestampMs: meta.timestampMs } : {}),
-        ...(typeof meta?.thinkingDurationMs === "number"
-          ? { thinkingDurationMs: meta.thinkingDurationMs }
-          : {}),
-      };
-      return currentAssistant;
-    }
-    if (
-      currentAssistant.text &&
-      hasMismatchedTimestamps(currentAssistant.timestampMs, meta?.timestampMs)
-    ) {
-      flushAssistant();
-      currentAssistant = {
-        kind: "assistant",
-        text: null,
-        traceEvents: [],
-        ...(typeof meta?.timestampMs === "number" ? { timestampMs: meta.timestampMs } : {}),
-        ...(typeof meta?.thinkingDurationMs === "number"
-          ? { thinkingDurationMs: meta.thinkingDurationMs }
-          : {}),
-      };
-      return currentAssistant;
+      currentAssistant = { kind: "assistant", text: null, traceEvents: [] };
     }
     if (
       typeof currentAssistant.timestampMs !== "number" &&
@@ -392,7 +380,10 @@ export const buildAgentChatRenderBlocks = (
     const assistant = ensureAssistant({
       timestampMs: item.timestampMs,
       thinkingDurationMs: item.thinkingDurationMs,
+      runId: item.runId,
     });
+    if (item.runId) assistant.runId = item.runId;
+    if (typeof item.outputTokens === "number") assistant.outputTokens = item.outputTokens;
     const normalized = item.text.trim();
     if (!normalized) continue;
     assistant.text =

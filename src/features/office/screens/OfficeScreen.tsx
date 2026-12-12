@@ -179,6 +179,7 @@ import { useRemoteOfficePresence } from "@/features/office/hooks/useRemoteOffice
 import { useRemoteOfficeLayout } from "@/features/office/hooks/useRemoteOfficeLayout";
 import { useOfficeSkillsMarketplace } from "@/features/office/hooks/useOfficeSkillsMarketplace";
 import { useOfficeStandupController } from "@/features/office/hooks/useOfficeStandupController";
+import { useLiveSubagentCounts } from "@/features/office/hooks/useLiveSubagentCounts";
 import { useRunLog } from "@/features/office/hooks/useRunLog";
 import { useTaskBoardController } from "@/features/office/tasks/useTaskBoardController";
 import {
@@ -612,6 +613,7 @@ type ChatRosterEntry = {
   name: string;
   kind: "local" | "remote";
   isRunning: boolean;
+  liveSubagentCount?: number;
 };
 
 const EMPTY_REMOTE_CHAT_SESSION: RemoteChatSessionState = {
@@ -4125,6 +4127,7 @@ export function OfficeScreen({
       ),
     [remoteOfficeSnapshot]
   );
+  const liveSubagentCounts = useLiveSubagentCounts(client, activeAdapterType === "hermes-agent");
   const chatRosterEntries = useMemo<ChatRosterEntry[]>(
     () => [
       ...state.agents.map((agent) => ({
@@ -4132,6 +4135,7 @@ export function OfficeScreen({
         name: agent.name || agent.agentId,
         kind: "local" as const,
         isRunning: agent.status === "running",
+        liveSubagentCount: liveSubagentCounts.get(agent.sessionKey),
       })),
       ...remoteOfficeAgents.map((agent) => ({
         id: agent.id,
@@ -4140,7 +4144,7 @@ export function OfficeScreen({
         isRunning: agent.status === "working",
       })),
     ],
-    [remoteOfficeAgents, state.agents],
+    [liveSubagentCounts, remoteOfficeAgents, state.agents],
   );
   const focusedRemoteChatTarget = selectedChatAgentId
     ? (remoteOfficeAgents.find((agent) => agent.id === selectedChatAgentId) ?? null)
@@ -5374,6 +5378,11 @@ export function OfficeScreen({
                         <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
                           {agent.name}
                         </span>
+                        {agent.liveSubagentCount ? (
+                          <span className="shrink-0 font-mono text-[9px] text-emerald-300">
+                            {agent.liveSubagentCount} {agent.liveSubagentCount === 1 ? "subagent" : "subagents"}
+                          </span>
+                        ) : null}
                         {agent.kind === "remote" ? (
                           <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300/60">
                             Remote
@@ -5393,6 +5402,7 @@ export function OfficeScreen({
               {focusedChatAgent ? (
                 <AgentChatPanel
                   agent={focusedChatAgent}
+                  liveSubagentCount={liveSubagentCounts.get(focusedChatAgent.sessionKey)}
                   isSelected={false}
                   canSend={status === "connected"}
                   models={gatewayModels}

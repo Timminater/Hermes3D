@@ -135,6 +135,7 @@ type AgentChatPanelProps = {
   models: GatewayModelChoice[];
   stopBusy: boolean;
   stopDisabledReason?: string | null;
+  liveSubagentCount?: number;
   onLoadMoreHistory: () => void;
   onOpenSettings?: () => void;
   onRename?: (name: string) => Promise<boolean>;
@@ -316,6 +317,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
   thinkingToolLines,
   thinkingDurationMs,
   contentText,
+  outputTokens,
   streaming,
 }: {
   avatarSeed: string;
@@ -328,6 +330,7 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
   thinkingToolLines?: string[];
   thinkingDurationMs?: number;
   contentText?: string | null;
+  outputTokens?: number;
   streaming?: boolean;
 }) {
   const resolvedTimestamp = typeof timestampMs === "number" ? timestampMs : null;
@@ -445,6 +448,11 @@ const AssistantMessageCard = memo(function AssistantMessageCard({
                 )}
               </div>
             ) : null}
+            {hasContent && typeof outputTokens === "number" ? (
+              <div className="type-meta text-muted-foreground">
+                {outputTokens.toLocaleString()} {outputTokens === 1 ? "output token" : "output tokens"}
+              </div>
+            ) : null}
           </div>
         )}
       </div>
@@ -538,6 +546,7 @@ const AgentChatFinalItems = memo(function AgentChatFinalItems({
             thinkingEvents={block.traceEvents}
             thinkingDurationMs={block.thinkingDurationMs}
             contentText={block.text}
+            outputTokens={block.outputTokens}
             streaming={streaming}
           />
         );
@@ -1213,6 +1222,7 @@ export const AgentChatPanel = ({
   models,
   stopBusy,
   stopDisabledReason = null,
+  liveSubagentCount = 0,
   onLoadMoreHistory,
   onOpenSettings,
   onRename,
@@ -1350,10 +1360,11 @@ export const AgentChatPanel = ({
     () =>
       buildFinalAgentChatItems({
         outputLines: agent.outputLines,
+        transcriptEntries: agent.transcriptEntries,
         showThinkingTraces: agent.showThinkingTraces,
         toolCallingEnabled: agent.toolCallingEnabled,
       }),
-    [agent.outputLines, agent.showThinkingTraces, agent.toolCallingEnabled]
+    [agent.outputLines, agent.showThinkingTraces, agent.toolCallingEnabled, agent.transcriptEntries]
   );
   const running = agent.status === "running";
   const renderBlocks = useMemo(() => buildAgentChatRenderBlocks(chatItems), [chatItems]);
@@ -1665,6 +1676,11 @@ export const AgentChatPanel = ({
                   )}
                 </div>
               </div>
+              {liveSubagentCount > 0 ? (
+                <div className="type-meta text-muted-foreground" role="status">
+                  {liveSubagentCount} active {liveSubagentCount === 1 ? "subagent" : "subagents"}
+                </div>
+              ) : null}
               {renameError ? (
                 <div className="ui-text-danger mt-1 text-[11px]">{renameError}</div>
               ) : null}

@@ -916,3 +916,93 @@ it("binds a queued prompt to its admitted turn after an older session info gener
   expect(at(final, "payload.runId")).toBe("app-run");
   expect(at(final, "payload.message.content")).toBe("App received the native reply");
 });
+
+describe("native reply telemetry", () => {
+  it("counts real children for the correct profile and run and attaches only final per-turn output tokens", async () => {
+    const agent = await startFakeHermesAgent({
+      "profiles.list": () => ({ profiles: nativeProfiles }),
+      "session.resume": (params) => nativeSnapshot(params.profile),
+    }, true);
+    const bridge = await openBridge(agent.url);
+    await bridge.call("hello", "connect");
+    await bridge.call("first", "chat.history", { sessionKey: "agent:default:main" });
+    await bridge.call("second", "chat.history", { sessionKey: "agent:second:main" });
+    const push = (profile: string, generation: number, seq: number, type: string, payload: Frame = {}) => {
+      agent.push(nativeEvent(`${profile}-runtime`, type, payload, {
+        profile, replay_epoch: "native-epoch", seq,
+        ...(generation ? { execution_generation: generation, admission_id: `${profile}-${generation}` } : {}),
+      }));
+    };
+    const usage = { total: 901, output: 112, calls: 9, active_subagents: 20 };
+    push("default", 5, 1, "message.start");
+    push("second", 5, 1, "message.start");
+    push("default", 5, 2, "tool.start", { name: "delegate_task" });
+    push("default", 5, 3, "subagent.start", { subagent_id: "a" });
+    push("default", 5, 3, "subagent.start", { subagent_id: "replayed" });
+    push("default", 5, 4, "subagent.start", { subagent_id: "a" });
+    push("default", 5, 5, "subagent.start", { subagent_id: "b" });
+    push("second", 5, 2, "subagent.start", { subagent_id: "a" });
+    push("default", 5, 6, "session.usage", { last_turn_tokens: 7, usage });
+    push("default", 4, 7, "session.usage", { last_turn_tokens: 80, usage });
+    push("default", 5, 8, "subagent.complete", { subagent_id: "a" });
+    push("default", 5, 9, "subagent.start", { subagent_id: "a" });
+    push("default", 5, 10, "message.complete", { text: "First reply", usage });
+    const final = await bridge.waitFor((frame) => at(frame, "payload.state") === "final", "first reply");
+    expect(at(final, "payload.outputTokens")).toBe(7);
+    push("default", 6, 11, "message.start");
+    push("default", 6, 12, "subagent.start", { subagent_id: "new" });
+    push("default", 0, 13, "subagent.complete", { subagent_id: "b" });
+    push("default", 6, 14, "session.usage", { last_turn_tokens: 12, usage });
+    push("default", 6, 15, "message.complete", { text: "Second reply", usage: { ...usage, calls: 10 } });
+    push("second", 5, 3, "message.complete", { status: "error", error: "Failed", usage });
+    push("default", 0, 16, "subagent.complete", { subagent_id: "new" });
+    await bridge.call("flush", "status");
+    expect(bridge.frames.filter((frame) => frame.event === "office.subagents").map((frame) => frame.payload)).toEqual([
+      { sessionKey: "agent:default:main", count: 1 },
+      { sessionKey: "agent:default:main", count: 2 },
+      { sessionKey: "agent:second:main", count: 1 },
+      { sessionKey: "agent:default:main", count: 1 },
+      { sessionKey: "agent:default:main", count: 2 },
+      { sessionKey: "agent:default:main", count: 1 },
+      { sessionKey: "agent:second:main", count: 0 },
+      { sessionKey: "agent:default:main", count: 0 },
+    ]);
+    expect(bridge.frames.filter((frame) => at(frame, "payload.state") === "final")
+      .map((frame) => [at(frame, "payload.message.content"), at(frame, "payload.outputTokens")]))
+      .toEqual([["First reply", 7], ["Second reply", undefined]]);
+  });
+
+  it("clears live counts and does not reuse usage across a replay gap or an interruption", async () => {
+    const agent = await startFakeHermesAgent({
+      "session.resume": () => nativeSnapshot("hermes"),
+      "session.events.since": () => ({ snapshot_required: true }),
+      "session.interrupt": () => ({ interrupted: true }),
+    }, true);
+    const bridge = await openBridge(agent.url);
+    const sessionKey = "agent:hermes:main";
+    await bridge.call("attach", "chat.history", { sessionKey });
+    const push = (generation: number, seq: number, type: string, payload: Frame = {}) => {
+      agent.push(nativeEvent("hermes-runtime", type, payload, {
+        execution_generation: generation, admission_id: `reply-${generation}`, seq, replay_epoch: "native-epoch",
+      }));
+    };
+    const usage = { total: 80, output: 14, calls: 2 };
+    push(5, 1, "message.start");
+    push(5, 2, "subagent.start", { subagent_id: "before-gap" });
+    push(5, 3, "session.usage", { last_turn_tokens: 12, usage });
+    push(5, 4, "session.replay_gap");
+    await bridge.waitFor((frame) => frame.event === "office.subagents" && at(frame, "payload.count") === 0, "gap clear");
+    push(5, 5, "message.complete", { text: "Recovered", usage });
+    push(6, 6, "message.start");
+    push(6, 7, "subagent.start", { subagent_id: "before-stop" });
+    push(6, 8, "session.usage", { last_turn_tokens: 12, usage });
+    await bridge.waitFor((frame) => at(frame, "payload.runId") === `hermes:${sessionKey}:reply-6`, "second run");
+    expect(at(await bridge.call("stop", "chat.abort", { sessionKey, runId: `hermes:${sessionKey}:reply-6` }), "payload.aborted")).toBe(1);
+    push(6, 9, "subagent.start", { subagent_id: "late" });
+    push(6, 10, "message.complete", { text: "Interrupted", usage });
+    await bridge.waitFor((frame) => at(frame, "payload.state") === "aborted", "abort");
+    expect(bridge.frames.filter((frame) => frame.event === "office.subagents").map((frame) => at(frame, "payload.count")))
+      .toEqual([1, 0, 1, 0]);
+    expect(bridge.frames.some((frame) => at(frame, "payload.outputTokens") !== undefined)).toBe(false);
+  });
+});

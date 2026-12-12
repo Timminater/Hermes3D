@@ -44,7 +44,8 @@ const MAIN_SESSION_KEY = `agent:${AGENT_ID}:${MAIN_KEY}`;
 const SESSION_RPC_TIMEOUT_MS = 60_000;
 const NATIVE_RUN_EVENTS = new Set([
   "message.start", "message.delta", "message.complete", "tool.start", "tool.complete",
-  "reasoning.delta", "thinking.delta", "status.update", "error",
+  "reasoning.delta", "thinking.delta", "status.update", "error", "session.usage",
+  "subagent.start", "subagent.complete",
 ]);
 
 /**
@@ -63,6 +64,17 @@ const resErr = (id, code, message) => ({ type: "res", id, ok: false, error: { co
 
 const asString = (value, fallback = "") =>
   typeof value === "string" && value.trim() ? value.trim() : fallback;
+
+// The canonical gateway reports output tokens for the current turn alongside its
+// cumulative counters. Keep the candidate only when the terminal frame agrees
+// with that same usage snapshot.
+const readReplyUsage = (payload) => {
+  const { last_turn_tokens: tokens, usage } = payload ?? {};
+  if (!Number.isSafeInteger(tokens) || tokens <= 0 || !Number.isSafeInteger(usage?.output) ||
+    tokens > usage.output || !Number.isSafeInteger(usage.total) || usage.total < usage.output ||
+    !Number.isSafeInteger(usage.calls) || usage.calls <= 0) return null;
+  return { tokens, output: usage.output, total: usage.total, calls: usage.calls };
+};
 
 const errorMessage = (err) => {
   if (!err) return "hermes-agent request failed";
@@ -305,6 +317,8 @@ function createHermesAgentUpstream(options) {
   const activeRuns = new Map();
   /** sessionKey -> runId, so session-scoped events find their run. */
   const runBySessionKey = new Map();
+  /** sessionKey -> subagent id -> parent runId */
+  const subagentsBySession = new Map();
 
   let seq = 0;
   let closed = false;
@@ -320,6 +334,22 @@ function createHermesAgentUpstream(options) {
 
   const emitChat = (runId, sessionKey, state, extra) => {
     emitEvent("chat", { runId, sessionKey, state, source: "hermes-agent", ...extra });
+  };
+
+  const emitSubagentCount = (sessionKey, children) => {
+    const count = children?.size ?? 0;
+    if (!count) subagentsBySession.delete(sessionKey);
+    emitEvent("office.subagents", { sessionKey, count });
+  };
+
+  const clearSubagents = (sessionKey, runId) => {
+    const children = subagentsBySession.get(sessionKey);
+    if (!children) return;
+    const previousCount = children.size;
+    for (const [childId, ownerRunId] of children) {
+      if (!runId || ownerRunId === runId) children.delete(childId);
+    }
+    if (children.size !== previousCount) emitSubagentCount(sessionKey, children);
   };
 
   const approvals = createApprovalRouter({ client, emitEvent });
@@ -342,7 +372,10 @@ function createHermesAgentUpstream(options) {
     const prior = sessions.get(sessionKey);
     if (prior?.replayEpoch === entry.replayEpoch) entry.lastSeq = prior?.lastSeq;
     if (entry.lastSeq === undefined && Number.isInteger(result?.last_sequence)) entry.lastSeq = result.last_sequence;
-    if (prior?.runtimeId && prior.runtimeId !== runtimeId) sessionKeyByRuntimeId.delete(prior.runtimeId);
+    if (prior && (prior.runtimeId !== runtimeId || prior.storedId !== entry.storedId)) {
+      sessionKeyByRuntimeId.delete(prior.runtimeId);
+      clearSubagents(sessionKey);
+    }
     sessions.set(sessionKey, entry);
     const existingKey = sessionKeyByRuntimeId.get(runtimeId);
     if (!existingKey || parseSessionKey(sessionKey).tail === MAIN_KEY) {
@@ -510,7 +543,8 @@ function createHermesAgentUpstream(options) {
     if (key) openApproval(key, sessions.get(key), params, id);
   });
 
-  const retireRun = (runId, run) => {
+  const retireRun = (runId, run, keepSubagents = false) => {
+    if (!keepSubagents) clearSubagents(run.sessionKey, runId);
     for (const nativeId of run.nativeIds) completedNativeRuns.add(`${run.sessionKey}:${nativeId}`);
     while (completedNativeRuns.size > 1024) completedNativeRuns.delete(completedNativeRuns.values().next().value);
     activeRuns.delete(runId);
@@ -521,6 +555,9 @@ function createHermesAgentUpstream(options) {
     if (!entry.subscriptionId || recoveringSessions.has(sessionKey)) return;
     const queued = [];
     recoveringSessions.set(sessionKey, queued);
+    clearSubagents(sessionKey);
+    const interruptedRun = activeRuns.get(runBySessionKey.get(sessionKey));
+    if (interruptedRun) interruptedRun.replyUsage = null;
     const scope = scopeForAgent(parseSessionKey(sessionKey).agentId);
     try {
       // Hermes retires the subscriber if its live fan-out overflows. Re-attach
@@ -601,9 +638,16 @@ function createHermesAgentUpstream(options) {
     // session.info metadata can carry the last execution generation while a
     // new admission is queued. It must not fence that admission's live turn.
     if (!NATIVE_RUN_EVENTS.has(type)) return;
-    if (run?.status === "queued" && run.admissionId && admissionId !== run.admissionId) return;
     const generation = frame?.execution_generation ?? payload?.execution_generation;
     const nativeIds = [admissionId, asString(payload?.turn_id), Number.isInteger(generation) ? `generation-${generation}` : ""].filter(Boolean);
+    if (type === "subagent.complete" && entry.subscriptionId && !nativeIds.length) {
+      // A detached child can finish after its parent reply, even during a new
+      // turn. Only remove a previously observed child from this session.
+      const children = subagentsBySession.get(sessionKey);
+      if (children?.delete(asString(payload?.subagent_id))) emitSubagentCount(sessionKey, children);
+      return;
+    }
+    if (run?.status === "queued" && run.admissionId && admissionId !== run.admissionId) return;
     if (nativeIds.some((nativeId) => completedNativeRuns.has(`${sessionKey}:${nativeId}`))) return;
     if (run && ((admissionId && run.admissionId && admissionId !== run.admissionId) ||
       (Number.isInteger(generation) && Number.isInteger(run.generation) && generation !== run.generation))) return;
@@ -630,6 +674,31 @@ function createHermesAgentUpstream(options) {
         if (run && !run.buffer) emitChat(runId, sessionKey, "delta", { message: { role: "assistant", content: "" } });
         return;
 
+      case "session.usage":
+        if (run && !run.aborted && entry.subscriptionId && nativeIds.length) {
+          run.replyUsage = readReplyUsage(payload);
+        }
+        return;
+
+      case "subagent.start":
+      case "subagent.complete": {
+        const childId = asString(payload?.subagent_id);
+        if (!run || run.aborted || !childId || (entry.subscriptionId && !nativeIds.length)) return;
+        let children = subagentsBySession.get(sessionKey);
+        if (type === "subagent.complete") {
+          (run.settledSubagents ??= new Set()).add(childId);
+          if (children?.get(childId) === runId && children.delete(childId)) emitSubagentCount(sessionKey, children);
+        } else if (!children?.has(childId) && !run.settledSubagents?.has(childId)) {
+          if (!children) {
+            children = new Map();
+            subagentsBySession.set(sessionKey, children);
+          }
+          children.set(childId, runId);
+          emitSubagentCount(sessionKey, children);
+        }
+        return;
+      }
+
       case "message.delta": {
         if (!run || run.aborted) return;
         const text = typeof payload?.text === "string" ? payload.text : "";
@@ -655,16 +724,23 @@ function createHermesAgentUpstream(options) {
         if (!run) return;
         const finalText =
           typeof payload?.text === "string" && payload.text ? payload.text : run.buffer;
-        if (run.aborted || ["cancelled", "aborted", "interrupted"].includes(payload?.status)) {
+        const aborted = run.aborted || ["cancelled", "aborted", "interrupted"].includes(payload?.status);
+        const failed = ["error", "failed"].includes(payload?.status) || Boolean(payload?.error);
+        if (aborted) {
           emitChat(runId, sessionKey, "aborted", {});
-        } else if (["error", "failed"].includes(payload?.status) || payload?.error) {
+        } else if (failed) {
           emitChat(runId, sessionKey, "error", {
             errorMessage: asString(payload?.error, "hermes-agent reported an error"),
           });
         } else {
+          const { replyUsage } = run;
+          const finalUsage = payload?.usage;
+          const outputTokens = replyUsage && nativeIds.length && replyUsage.total === finalUsage?.total &&
+            replyUsage.output === finalUsage?.output && replyUsage.calls === finalUsage?.calls ? replyUsage.tokens : null;
           emitChat(runId, sessionKey, "final", {
             stopReason: "end_turn",
             message: { role: "assistant", content: finalText },
+            ...(outputTokens !== null ? { outputTokens } : {}),
           });
           emitEvent("presence", {
             sessions: {
@@ -678,7 +754,7 @@ function createHermesAgentUpstream(options) {
             },
           });
         }
-        retireRun(runId, run);
+        retireRun(runId, run, !aborted && !failed);
         return;
       }
 
@@ -1218,6 +1294,8 @@ function createHermesAgentUpstream(options) {
           });
           if (result?.interrupted === false) return resErr(id, "hermes_agent.interrupt_failed", "Hermes did not interrupt this run.");
           run.aborted = true;
+          run.replyUsage = null;
+          clearSubagents(run.sessionKey, runId);
           return resOk(id, { ok: true, aborted: 1 });
         } catch (error) {
           return resErr(id, "hermes_agent.interrupt_failed", errorMessage(error));
