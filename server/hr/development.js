@@ -267,5 +267,5 @@ function shouldRollback(employee) {
 }
 
 module.exports = {
-  apply, buildPrompt, record, review, rollback, shouldRollback, skills, train, validateTraining,
+  SKILL_PROMPTS, apply, buildPrompt, record, review, rollback, shouldRollback, skills, train, validateTraining,
 };
