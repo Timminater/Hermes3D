@@ -4,6 +4,8 @@ The integration starts at `beb76292747b816ef317aa6f9a3992e0014f81d9`. The [packa
 
 The [three follow-up phases](phases/README.md) extend this integration with 18 modules. Their [separate register](phases/status.json) preserves the scope and numbering of the original 32 packages.
 
+The [additional fork selection](phases/departments-and-knowledge.md) covers department lead staffing, shared 2D and 3D room assignments, a Studio knowledge library and mobile rendering. The guide includes the six source revisions, limits and recovery instructions.
+
 ## Runtime ownership
 
 | Runtime | System of record | Studio’s role |

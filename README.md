@@ -120,6 +120,8 @@ Studio recognizes English and Dutch from the browser, including `nl-NL` and `nl-
 
 Kies **Studio-instellingen → Taal → Nederlands**. Je keuze geldt voor deze browser. Lees de [Nederlandse taalhandleiding](docs/phases/i18n.md) voor de instellingen, vertaalregels en controles.
 
+Lees ook hoe je [een afdelingshoofd aanvraagrecht geeft, afdelingskantoren opent, kennis deelt en de mobiele beeldkwaliteit instelt](docs/phases/departments-and-knowledge.md).
+
 ### Runtime profiles
 
 If you are integrating an orchestrator-backed runtime through the direct

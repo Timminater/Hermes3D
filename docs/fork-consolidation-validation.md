@@ -80,7 +80,7 @@ For the native rerun, use the [disposable integration setup](#disposable-native-
 
 ### Review outcome
 
-The pre-merge review reproduced two blockers on `39d3ad3`. `c48ca40` keeps a cron reservation if a successful write is followed by a failed readback. A completed one-shot job can be replayed after its native record disappears. `71391e5` resolves the Studio main session within its profile and preserves explicit access to other saved conversations. It prevents the most recent unrelated transcript from becoming the default. Both corrections include regressions. The existing main-branch publish workflow would publish an image on merge. The change remains a draft pending an explicit decision about publication.
+The pre-merge review reproduced two blockers on `39d3ad3`. `c48ca40` keeps a cron reservation if a successful write is followed by a failed readback. A completed one-shot job can be replayed after its native record disappears. `71391e5` resolves the Studio main session within its profile and preserves explicit access to other saved conversations. It prevents the most recent unrelated transcript from becoming the default. Both corrections include regressions. At that checkpoint the main-branch workflow would have published an image on merge. The subsequent [publication control](fork-consolidation.md) permits a reviewed merge without an image push.
 
 ## December 11 integration checkpoint
 
