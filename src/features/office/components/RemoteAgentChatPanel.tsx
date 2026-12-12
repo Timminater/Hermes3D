@@ -164,46 +164,48 @@ export const RemoteAgentChatPanel = memo(function RemoteAgentChatPanel({
         )}
       </div>
 
-      <div className="border-t border-white/10 px-4 py-3">
-        {error ? (
-          <div className="mb-3 rounded border border-red-500/35 bg-red-500/10 px-3 py-2 font-mono text-[11px] text-red-100">
-            {error}
+      <div className={`border-t border-white/10 px-4 py-3 ${mobile ? "flex min-h-0 flex-col" : ""}`}>
+        <div className={mobile ? "min-h-0 overflow-y-auto" : undefined}>
+          {error ? (
+            <div className="mb-3 rounded border border-red-500/35 bg-red-500/10 px-3 py-2 font-mono text-[11px] text-red-100">
+              {error}
+            </div>
+          ) : null}
+          <div className="mobile-chat-secondary mb-3 flex items-center gap-2">
+            {(["direct", "interval"] as const).map((entry) => {
+              const selected = mode === entry;
+              return (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => onModeChange(entry)}
+                  className={`rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition ${
+                    selected
+                      ? "border-cyan-400/40 bg-cyan-500/12 text-cyan-100"
+                      : "border-white/10 bg-black/10 text-white/55 hover:border-cyan-400/25 hover:text-cyan-50"
+                  }`}
+                >
+                  {entry}
+                </button>
+              );
+            })}
           </div>
-        ) : null}
-        <div className="mb-3 flex items-center gap-2">
-          {(["direct", "interval"] as const).map((entry) => {
-            const selected = mode === entry;
-            return (
-              <button
-                key={entry}
-                type="button"
-                onClick={() => onModeChange(entry)}
-                className={`rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition ${
-                  selected
-                    ? "border-cyan-400/40 bg-cyan-500/12 text-cyan-100"
-                    : "border-white/10 bg-black/10 text-white/55 hover:border-cyan-400/25 hover:text-cyan-50"
-                }`}
-              >
-                {entry}
-              </button>
-            );
-          })}
+          <textarea
+            value={draftValue}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            enterKeyHint={mobile ? "enter" : undefined}
+            placeholder="Message the remote agent."
+            className={`w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-white outline-none transition focus:border-cyan-400/50 ${mobile ? "h-16 text-base" : "min-h-[92px] text-sm"}`}
+          />
+          {mobile ? (
+            <details className="mt-1 text-slate-300">
+              <summary className="cursor-pointer text-sm">Handoff details</summary>
+              {handoffFields}
+            </details>
+          ) : handoffFields}
         </div>
-        <textarea
-          value={draftValue}
-          onChange={(event) => onDraftChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-          enterKeyHint={mobile ? "enter" : undefined}
-          placeholder="Message the remote agent."
-          className={`w-full resize-none rounded border border-white/10 bg-black/20 px-3 py-2 text-white outline-none transition focus:border-cyan-400/50 ${mobile ? "h-16 text-base" : "min-h-[92px] text-sm"}`}
-        />
-        {mobile ? (
-          <details className="mt-1 text-slate-300">
-            <summary className="cursor-pointer text-sm">Handoff details</summary>
-            {handoffFields}
-          </details>
-        ) : handoffFields}
-        <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="mt-3 flex shrink-0 items-center justify-between gap-3">
           <div className="font-mono text-[10px] text-white/55">
             {mobile ? "Enter adds a line." : "Enter sends. Shift+Enter adds a line."}
           </div>

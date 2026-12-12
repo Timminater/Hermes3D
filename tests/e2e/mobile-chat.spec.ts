@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { normalizeStudioSettings, sanitizeStudioSettings } from "@/lib/studio/settings";
 
 const LOCAL_GATEWAY = "ws://localhost:21111";
 const REMOTE_GATEWAY = "ws://127.0.0.1:21112";
@@ -11,15 +12,15 @@ async function mockChat(page: Page) {
     { id: "local-a", name: "Local Alpha" },
     { id: "local-b", name: "Local Beta" },
   ];
+  const settings = sanitizeStudioSettings(normalizeStudioSettings({
+    version: 1,
+    gateway: { url: LOCAL_GATEWAY, adapterType: "hermes" },
+    office: { [LOCAL_GATEWAY]: { remoteOfficeEnabled: true, remoteOfficeSourceKind: "hermes_gateway", remoteOfficeGatewayUrl: REMOTE_GATEWAY } },
+  }));
   await page.addInitScript(() => localStorage.setItem("hermes-office-render-mode-v1", "2d"));
   await page.route("**/api/studio", async (route) => {
     if (route.request().method() === "PUT") settingsWrites.push(route.request().postData() ?? "");
-    await route.fulfill({ json: { settings: {
-      version: 1,
-      gateway: { url: LOCAL_GATEWAY, adapterType: "hermes", tokenConfigured: false },
-      focused: {}, avatars: {}, taskBoard: {}, voiceReplies: {},
-      office: { [LOCAL_GATEWAY]: { remoteOfficeEnabled: true, remoteOfficeSourceKind: "hermes_gateway", remoteOfficeGatewayUrl: REMOTE_GATEWAY } },
-    } } });
+    await route.fulfill({ json: { settings } });
   });
   await page.route("**/api/office/preferences", (route) => route.fulfill({ json: {
     preferences: { revision: 1, furnitureRevision: 1, furniture: [], onboardingCompleted: true },
