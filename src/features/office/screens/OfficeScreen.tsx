@@ -160,6 +160,9 @@ import type {
   CompanyBuilderPlan,
 } from "@/features/company-builder/types";
 import { AnalyticsPanel } from "@/features/office/components/panels/AnalyticsPanel";
+import { StationsPanel } from "@/features/office/components/panels/StationsPanel";
+import { useOfficeRoomAudio } from "@/features/office/hooks/useOfficeRoomAudio";
+import type { OfficeStation, OfficeStationRequest } from "@/lib/office/stations";
 import { HistoryPanel } from "@/features/office/components/panels/HistoryPanel";
 import { InboxPanel } from "@/features/office/components/panels/InboxPanel";
 import { KanbanImmersiveScreen } from "@/features/office/screens/KanbanImmersiveScreen";
@@ -1022,6 +1025,9 @@ export function OfficeScreen({
     models: GatewayModelChoice[];
   }>({ agentId: null, models: [] });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [stationRequest, setStationRequest] = useState<OfficeStationRequest | null>(null);
+  const [stationError, setStationError] = useState<string | null>(null);
+  const roomAudio = useOfficeRoomAudio();
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   // Office renderer preference (3D immersive vs. 2D pixel). Resolved after
   // mount so SSR markup stays deterministic.
@@ -1037,6 +1043,19 @@ export function OfficeScreen({
     if (mode === "3d") closePixelKanban();
     setOfficeRenderMode(mode);
   }, [closePixelKanban]);
+  const openOfficeStation = useCallback((station: OfficeStation) => {
+    setStationError(null);
+    setStationRequest({ station });
+    setSidebarOpen(false);
+    if (officeRenderMode !== "3d") handleOfficeRenderModeChange("3d");
+  }, [handleOfficeRenderModeChange, officeRenderMode]);
+  const settleOfficeStation = useCallback((request: OfficeStationRequest, error: string | null) => {
+    setStationRequest((current) => current === request ? null : current);
+    if (error) {
+      setStationError(error);
+      setSidebarOpen(true);
+    }
+  }, []);
   const [kanbanInstallPromptOpen, setKanbanInstallPromptOpen] = useState(false);
   const [kanbanInstallProgress, setKanbanInstallProgress] = useState<{
     active: boolean;
@@ -4644,6 +4663,9 @@ export function OfficeScreen({
           activeProject={activeProject.project}
           projectReady={activeProject.ready}
           taskManagerEnabled={kanbanDeskEnabled}
+          stationRequest={stationRequest}
+          onStationRequestResult={settleOfficeStation}
+          roomAudioPreference={roomAudio.preference}
           soundhermesEnabled={soundhermesReady}
           officeTitle={officeTitle}
           officeTitleLoaded={officeTitleLoaded}
@@ -4938,6 +4960,18 @@ export function OfficeScreen({
           activeTab={activeSidebarTab}
           inboxCount={unseenInboxCount}
           operationsPanels={{
+            stations: {
+              label: "Stations",
+              content: (
+                <StationsPanel
+                  onOpen={openOfficeStation}
+                  is3d={officeRenderMode === "3d"}
+                  error={stationError}
+                  audio={roomAudio.preference}
+                  onAudioChange={roomAudio.update}
+                />
+              ),
+            },
             team: {
               label: "Team runs",
               content: <TeamRunPanel key={gatewayUrl} client={client} status={status} agents={state.agents} />,

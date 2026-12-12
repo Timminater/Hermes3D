@@ -43,6 +43,7 @@ type GithubImmersiveScreenProps = {
   projectReady?: boolean;
   githubSkill?: SkillStatusEntry | null;
   onOpenSetup?: () => void;
+  loadOnOpen?: boolean;
 };
 
 const isSamePullRequest = (left: GitHubPullRequestSummary, right: GitHubPullRequestSummary) =>
@@ -60,12 +61,14 @@ function GithubReviewDashboard({
   project = null,
   githubSkill = null,
   onOpenSetup,
+  loadOnOpen = true,
 }: GithubImmersiveScreenProps) {
   const [dashboard, setDashboard] = useState<GitHubDashboardResponse | null>(
     null,
   );
   const [loadedDetail, setDetail] = useState<GitHubPullRequestDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(loadOnOpen);
+  const [requested, setRequested] = useState(loadOnOpen);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"queue" | "repo">(project ? "repo" : "queue");
@@ -100,6 +103,7 @@ function GithubReviewDashboard({
   );
 
   const refreshDashboard = useCallback(async () => {
+    setRequested(true);
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     detailRequestIdRef.current += 1;
@@ -149,8 +153,8 @@ function GithubReviewDashboard({
   }, [project]);
 
   useEffect(() => {
-    void refreshDashboard();
-  }, [refreshDashboard]);
+    if (loadOnOpen) void refreshDashboard();
+  }, [loadOnOpen, refreshDashboard]);
 
   const loadDetail = useCallback(
     async (summary: GitHubPullRequestSummary | null) => {
@@ -449,7 +453,7 @@ function GithubReviewDashboard({
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Refresh
+              {requested ? "Refresh" : "Load GitHub"}
             </button>
             {dashboard?.viewerLogin ? (
               <div className="rounded-full border border-cyan-300/16 bg-cyan-300/8 px-3 py-1.5 text-[12px] text-cyan-100/90">
@@ -476,7 +480,9 @@ function GithubReviewDashboard({
         </div>
       ) : null}
 
-      {isInitialLoading ? (
+      {!requested ? (
+        <p className="px-6 py-5 text-sm text-cyan-100/70">Select Load GitHub to fetch the review queue.</p>
+      ) : isInitialLoading ? (
         <div className="flex min-h-0 flex-1 items-center justify-center px-8 py-10">
           <div className="flex max-w-md flex-col items-center rounded-3xl border border-cyan-300/12 bg-[#081122]/78 px-8 py-10 text-center shadow-[0_20px_80px_rgba(0,0,0,0.38)]">
             <RunningAvatarLoader size={40} trackWidth={104} />

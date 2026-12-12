@@ -197,6 +197,9 @@ import {
   type SpeechTurn,
 } from "@/features/retro-office/core/speechTurns";
 import { ConversationChatterAudio } from "@/features/retro-office/systems/conversationChatterAudio";
+import { createOfficeRoomSound, spatialRoomSound, type SoundRoom } from "@/features/retro-office/systems/roomSound";
+import { OFFICE_STATIONS, type OfficeRoomAudioPreference, type OfficeStation, type OfficeStationRequest } from "@/lib/office/stations";
+import { StationSimulationPrompt } from "@/features/retro-office/overlays/StationSimulationPrompt";
 import {
   loadFurniture,
   markAtmMigrationApplied,
@@ -2714,6 +2717,9 @@ function RetroOfficeScene({
   activeProject = null,
   projectReady = true,
   taskManagerEnabled = false,
+  stationRequest,
+  onStationRequestResult,
+  roomAudioPreference,
   soundhermesEnabled = false,
   officeTitle = DEFAULT_OFFICE_TITLE,
   officeTitleLoaded = false,
@@ -2834,6 +2840,9 @@ function RetroOfficeScene({
   activeProject?: string | null;
   projectReady?: boolean;
   taskManagerEnabled?: boolean;
+  stationRequest?: OfficeStationRequest | null;
+  onStationRequestResult?: (request: OfficeStationRequest, error: string | null) => void;
+  roomAudioPreference?: OfficeRoomAudioPreference;
   soundhermesEnabled?: boolean;
   officeTitle?: string;
   officeTitleLoaded?: boolean;
@@ -3397,6 +3406,8 @@ function RetroOfficeScene({
   const [manualSmsBoothOpen, setManualSmsBoothOpen] = useState(false);
   const [manualTextMessageScenario, setManualTextMessageScenario] =
     useState<MockTextMessageScenario | null>(null);
+  const [stationVisit, setStationVisit] = useState<{ station: OfficeStation; started: boolean } | null>(null);
+  const [roomSound] = useState(createOfficeRoomSound);
   const activePhoneCallFlowKeyRef = useRef<string | null>(null);
   const activeTextMessageFlowKeyRef = useRef<string | null>(null);
   const boothAudioCtxRef = useRef<AudioContext | null>(null);
@@ -3776,6 +3787,13 @@ function RetroOfficeScene({
     smsBoothViewActive &&
     smsBoothImmersiveReady,
   );
+  const phoneSimulationPending = stationVisit?.station === "phone" && !stationVisit.started && !phoneBoothAgentId;
+  const smsSimulationPending = stationVisit?.station === "sms" && !stationVisit.started && !smsBoothAgentId;
+  const phoneFlowActive = phoneBoothImmersive && !phoneSimulationPending;
+  const smsFlowActive = smsBoothImmersive && !smsSimulationPending;
+  const startStationSimulation = useCallback(() => {
+    setStationVisit((current) => current ? { ...current, started: true } : null);
+  }, []);
   const meetingTable = useMemo(
     () =>
       furniture.find(
@@ -3824,6 +3842,41 @@ function RetroOfficeScene({
     ) && qaImmersiveReady;
   const standupImmersive = Boolean(standupBoardOpen && standupMeeting);
   const kanbanImmersive = Boolean(activeKanbanBoard);
+  const soundRoom: SoundRoom | null = phoneBoothViewActive ? "phone" : smsBoothViewActive ? "sms"
+    : activeGithubTerminalUid || (githubReviewAgentId && githubCommandArrived) ? "github"
+    : activeQaTerminalUid || (qaTestingAgentId && qaCommandArrived) ? "qa"
+    : kanbanImmersive ? "kanban" : standupImmersive ? "standup" : null;
+  const soundAnchor = soundRoom === "phone" ? activePhoneBooth : soundRoom === "sms" ? activeSmsBooth
+    : soundRoom === "github" ? activeGithubTerminal : soundRoom === "qa" ? activeQaTerminal
+    : soundRoom === "kanban" ? activeKanbanBoard : soundRoom === "standup" ? meetingTable : null;
+  const roomSoundEnabled = !isStreamOutput && (roomAudioPreference?.enabled ?? false);
+  const roomSoundVolume = roomAudioPreference?.volume ?? 0;
+  useLayoutEffect(() => {
+    roomSound.configure({ enabled: roomSoundEnabled, volume: roomSoundVolume });
+  }, [roomSound, roomSoundEnabled, roomSoundVolume]);
+  useEffect(() => {
+    if (!roomSoundEnabled || roomSoundVolume === 0) return;
+    window.addEventListener("pointerdown", roomSound.unlock, true);
+    window.addEventListener("keydown", roomSound.unlock, true);
+    const handleVisibility = () => { if (document.hidden) roomSound.stop(); };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("pointerdown", roomSound.unlock, true);
+      window.removeEventListener("keydown", roomSound.unlock, true);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [roomSound, roomSoundEnabled, roomSoundVolume]);
+  useEffect(() => () => roomSound.close(), [roomSound]);
+  useEffect(() => {
+    const controls = orbitRef.current;
+    if (isStreamOutput || !soundRoom || !soundAnchor || document.hidden) return;
+    const preset = cameraPresetRef.current ?? overviewPreset;
+    const camera = controls?.object.position ?? { x: preset.pos[0], z: preset.pos[2] };
+    const focus = controls?.target ?? { x: preset.target[0], z: preset.target[2] };
+    const [x, , z] = toWorld(soundAnchor.x, soundAnchor.y);
+    void roomSound.enter(soundRoom, spatialRoomSound({ x, z }, camera, focus)).catch(() => undefined);
+    return roomSound.stop;
+  }, [isStreamOutput, overviewPreset, roomSound, soundRoom, soundAnchor, storageNamespace]);
   const immersiveOverlayActive =
     monitorImmersive ||
     atmImmersive ||
@@ -4334,6 +4387,7 @@ function RetroOfficeScene({
 
   const [boothVoice] = useState(createBoothVoicePlayback);
   const playBoothVoice = useEffectEvent((scenario: MockPhoneCallScenario) => {
+    if (stationVisit?.station === "phone" && !phoneBoothAgentId) return;
     if (!scenario.spokenText || !audioSettings || !boothSpeechEnabled || !audioSettings.isSpeechAllowed("booth")) return;
     void boothVoice.play({
       enabled: boothSpeechEnabled,
@@ -4660,7 +4714,7 @@ function RetroOfficeScene({
   }, [effectiveTextMessageScenario, smsBoothViewActive]);
 
   useEffect(() => {
-    if (!smsBoothImmersive || !activeTextMessageFlowKey) {
+    if (!smsFlowActive || !activeTextMessageFlowKey) {
       activeTextMessageFlowKeyRef.current = null;
       const timer = window.setTimeout(() => {
         setTextMessageStep("selecting_contact");
@@ -4827,7 +4881,7 @@ function RetroOfficeScene({
     activeTextMessageFlowKey,
     closeManualSmsBoothView,
     playTextKeyTone,
-    smsBoothImmersive,
+    smsFlowActive,
   ]);
 
   useEffect(() => {
@@ -4881,7 +4935,7 @@ function RetroOfficeScene({
   }, [effectivePhoneCallScenario, phoneBoothViewActive]);
 
   useEffect(() => {
-    if (!phoneBoothImmersive || !activePhoneCallFlowKey) {
+    if (!phoneFlowActive || !activePhoneCallFlowKey) {
       activePhoneCallFlowKeyRef.current = null;
       const timer = window.setTimeout(() => {
         setPhoneCallStep("dialing");
@@ -4929,7 +4983,7 @@ function RetroOfficeScene({
               if (cancelled) return;
               setPhoneCallStep("speaking");
               playBoothVoice(scenario);
-              onPhoneCallSpeakRef.current?.({
+              if (phoneBoothAgentIdRef.current) onPhoneCallSpeakRef.current?.({
                 agentId: boothAgentId,
                 requestKey: `${boothAgentId}:${scenario.dialNumber}:${scenario.spokenText ?? ""}`,
                 scenario,
@@ -4973,7 +5027,7 @@ function RetroOfficeScene({
     activePhoneCallFlowKey,
     boothVoice,
     closeManualPhoneBoothView,
-    phoneBoothImmersive,
+    phoneFlowActive,
     playPhoneKeyTone,
     playPhoneRingTone,
   ]);
@@ -5359,10 +5413,11 @@ function RetroOfficeScene({
 
   // E3 Idea 2: click a desk to send its assigned agent to walk and sit there.
   const handleDeskClick = useCallback(
-    (uid: string) => {
+    (uid: string, shortcut?: OfficeStation) => {
       if (editMode) return;
       const item = furniture.find((f) => f._uid === uid);
       if (!item) return;
+      setStationVisit(shortcut ? { station: shortcut, started: false } : null);
       if (item.type !== "desk_cubicle") {
         setDeskActionUid(null);
         setDeskAssignPickerOpen(false);
@@ -5495,12 +5550,11 @@ function RetroOfficeScene({
         onMonitorSelect?.(null);
         setPhoneBoothCommandArrived(true);
         setPhoneBoothDoorOpen(true);
-        setManualPhoneCallScenario(
-          buildMockPhoneCallScenario({
-            callee: "my contact",
-            message: "This is a demo call from the Hermes phone booth.",
-          }),
-        );
+        const scenario = buildMockPhoneCallScenario({
+          callee: shortcut ? "sample contact" : "my contact",
+          message: "This is a demo call from the Hermes phone booth.",
+        });
+        setManualPhoneCallScenario(shortcut ? { ...scenario, dialNumber: "202-555-0142" } : scenario);
         setManualPhoneBoothOpen(true);
         return;
       }
@@ -5582,6 +5636,29 @@ function RetroOfficeScene({
       serverTerminal,
     ],
   );
+
+  useEffect(() => {
+    if (!stationRequest || streamOutput) return;
+    const timer = window.setTimeout(() => {
+      const station = OFFICE_STATIONS.find((entry) => entry.id === stationRequest.station);
+      const item = furniture.find((entry) => entry.type === station?.furniture);
+      if (!station || !item) {
+        onStationRequestResult?.(stationRequest, "This workstation is missing from the current layout.");
+        return;
+      }
+      if (editMode) {
+        onStationRequestResult?.(stationRequest, "Finish editing the office layout before opening a workstation.");
+        return;
+      }
+      if ((station.id === "phone" && phoneBoothAgentId) || (station.id === "sms" && smsBoothAgentId)) {
+        onStationRequestResult?.(stationRequest, "An agent is already using this booth.");
+        return;
+      }
+      handleDeskClick(item._uid, station.id);
+      onStationRequestResult?.(stationRequest, null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [editMode, furniture, handleDeskClick, onStationRequestResult, phoneBoothAgentId, smsBoothAgentId, stationRequest, streamOutput]);
 
   const sendAssignedAgentToDesk = useCallback(
     (deskItem: FurnitureItem) => {
@@ -7495,6 +7572,7 @@ function RetroOfficeScene({
               }
               githubSkill={githubSkill}
               onOpenSetup={onOpenGithubSkillSetup}
+              loadOnOpen={stationVisit?.station !== "github"}
             />
           </div>
           <div className="absolute bottom-[2vh] left-1/2 h-[2vh] w-[22vw] -translate-x-1/2 rounded-[999px] bg-[#061120] shadow-[0_0_0_1px_rgba(34,211,238,0.2)]" />
@@ -7729,14 +7807,14 @@ function RetroOfficeScene({
           <div className="absolute inset-[7vh_8vw_10vh_8vw] rounded-[34px] border border-sky-300/18 bg-[#010617] shadow-[0_0_0_18px_rgba(1,6,23,0.96),0_0_0_22px_rgba(56,189,248,0.15),0_28px_100px_rgba(0,0,0,0.8)]" />
           <div className="absolute inset-[7.8vh_8.8vw_10.8vh_8.8vw] rounded-[24px] border border-sky-200/14 bg-[#020817] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[8vh_9vw_11vh_9vw] overflow-hidden rounded-[22px] bg-[#020617]">
-            <SmsBoothImmersiveScreen
+            {smsSimulationPending ? <StationSimulationPrompt kind="sms" onStart={startStationSimulation} /> : <SmsBoothImmersiveScreen
               scenario={effectiveTextMessageScenario}
               step={textMessageStep}
               typedMessage={typedMessageText}
               activeKey={activeTextKey}
               contacts={textContacts}
               activeContactIndex={activeTextContactIndex}
-            />
+            />}
           </div>
           <div className="absolute bottom-[4vh] left-1/2 h-[1.6vh] w-[16vw] -translate-x-1/2 rounded-full bg-[#07111f] shadow-[0_0_0_1px_rgba(56,189,248,0.22)]" />
           <div className="absolute bottom-[2vh] left-1/2 h-[2.2vh] w-[24vw] -translate-x-1/2 rounded-[999px] bg-[#07101c] shadow-[0_0_0_1px_rgba(56,189,248,0.18)]" />
@@ -7771,12 +7849,12 @@ function RetroOfficeScene({
           <div className="absolute inset-[7vh_8vw_10vh_8vw] rounded-[34px] border border-sky-300/18 bg-[#010617] shadow-[0_0_0_18px_rgba(1,6,23,0.96),0_0_0_22px_rgba(56,189,248,0.15),0_28px_100px_rgba(0,0,0,0.8)]" />
           <div className="absolute inset-[7.8vh_8.8vw_10.8vh_8.8vw] rounded-[24px] border border-sky-200/14 bg-[#020817] shadow-[inset_0_0_0_1px_rgba(125,211,252,0.04)]" />
           <div className="pointer-events-auto absolute inset-[8vh_9vw_11vh_9vw] overflow-hidden rounded-[22px] bg-[#020617]">
-            <PhoneBoothImmersiveScreen
+            {phoneSimulationPending ? <StationSimulationPrompt kind="phone" onStart={startStationSimulation} /> : <PhoneBoothImmersiveScreen
               scenario={effectivePhoneCallScenario}
               step={phoneCallStep}
               typedDigits={dialedDigits}
-              speechEnabled={boothSpeechEnabled}
-            />
+              speechEnabled={boothSpeechEnabled && !(stationVisit?.station === "phone" && !phoneBoothAgentId)}
+            />}
           </div>
           <div className="absolute bottom-[4vh] left-1/2 h-[1.6vh] w-[16vw] -translate-x-1/2 rounded-full bg-[#07111f] shadow-[0_0_0_1px_rgba(56,189,248,0.22)]" />
           <div className="absolute bottom-[2vh] left-1/2 h-[2.2vh] w-[24vw] -translate-x-1/2 rounded-[999px] bg-[#07101c] shadow-[0_0_0_1px_rgba(56,189,248,0.18)]" />
