@@ -36,7 +36,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
@@ -285,6 +285,7 @@ import {
   ScenePostFx,
 } from "@/features/retro-office/systems/atmosphere";
 import {
+  DEFAULT_RENDER_DPR_FLOOR,
   getGraphicsQualityConfig,
   isSoftwareWebGLRenderer,
   resolveInitialGraphicsQuality,
@@ -294,6 +295,7 @@ import {
 } from "@/features/retro-office/core/graphicsQuality";
 import { SceneErrorBoundary } from "@/features/retro-office/systems/SceneErrorBoundary";
 import {
+  AdaptiveDprController,
   FloorRaycaster as SceneFloorRaycaster,
   GameLoop as SceneGameLoop,
   PingPongBall as ScenePingPongBall,
@@ -886,56 +888,6 @@ const ReadOnlyFurnitureClone = memo(function ReadOnlyFurnitureClone({
     </Suspense>
   );
 });
-
-function AdaptiveDprController({ maxDpr: maxDprCap = 1.5 }: { maxDpr?: number }) {
-  const { gl, setDpr } = useThree();
-  const currentDprRef = useRef(1.25);
-  const frameCounterRef = useRef(0);
-  const avgDeltaRef = useRef(1 / 60);
-
-  useEffect(() => {
-    const initialDpr = Math.min(window.devicePixelRatio || 1, maxDprCap);
-    currentDprRef.current = initialDpr;
-    setDpr(initialDpr);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== "visible") {
-        currentDprRef.current = 0.85;
-        setDpr(0.85);
-        return;
-      }
-      const restoredDpr = Math.min(window.devicePixelRatio || 1, maxDprCap);
-      currentDprRef.current = restoredDpr;
-      setDpr(restoredDpr);
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [setDpr, maxDprCap]);
-
-  useFrame((_, delta) => {
-    if (document.visibilityState !== "visible") return;
-    avgDeltaRef.current = avgDeltaRef.current * 0.92 + delta * 0.08;
-    frameCounterRef.current += 1;
-    if (frameCounterRef.current < 45) return;
-    frameCounterRef.current = 0;
-
-    const maxDpr = Math.min(window.devicePixelRatio || 1, maxDprCap);
-    const minDpr = 0.85;
-    let nextDpr = currentDprRef.current;
-    if (avgDeltaRef.current > 1 / 42) {
-      nextDpr = Math.max(minDpr, currentDprRef.current - 0.1);
-    } else if (avgDeltaRef.current < 1 / 57) {
-      nextDpr = Math.min(maxDpr, currentDprRef.current + 0.05);
-    }
-    if (Math.abs(nextDpr - currentDprRef.current) < 0.025) return;
-    currentDprRef.current = nextDpr;
-    setDpr(Number(nextDpr.toFixed(2)));
-    gl.info.reset();
-  });
-
-  return null;
-}
 
 // Asset model definitions live in `src/features/retro-office/objects`.
 
@@ -2641,11 +2593,26 @@ const buildInitialFurnitureLayout = (
   );
 };
 
-function OfficeCanvas({ children, ...props }: ComponentProps<typeof Canvas>) {
+function OfficeCanvas({
+  adaptiveMaxDpr,
+  children,
+  dpr,
+  ...props
+}: ComponentProps<typeof Canvas> & { adaptiveMaxDpr?: number }) {
+  // Keep the learned DPR in the Canvas props so Fiber keeps it across updates.
+  const [adaptiveDpr, setAdaptiveDpr] = useState<number>();
+  const renderDpr = adaptiveMaxDpr === undefined
+    ? dpr
+    : adaptiveDpr === undefined
+      ? [DEFAULT_RENDER_DPR_FLOOR, adaptiveMaxDpr] satisfies [number, number]
+      : Math.min(adaptiveDpr, adaptiveMaxDpr);
   // Fiber forwards unresolved scene assets to the page unless the scene owns
   // a Suspense boundary. The canvas and office controls stay mounted here.
   return (
-    <Canvas {...props}>
+    <Canvas {...props} dpr={renderDpr}>
+      {adaptiveMaxDpr !== undefined ? (
+        <AdaptiveDprController maxDpr={adaptiveMaxDpr} onDprChange={setAdaptiveDpr} />
+      ) : null}
       <Suspense fallback={null}>{children}</Suspense>
     </Canvas>
   );
@@ -6257,7 +6224,8 @@ function RetroOfficeScene({
             data-testid="office-3d-scene"
             data-office-theme={officeTheme}
             data-office-layout={officeLayout}
-            dpr={streamOutput?.dpr ?? [0.85, graphicsQualityConfig.maxDpr]}
+            dpr={streamOutput?.dpr}
+            adaptiveMaxDpr={streamOutput ? undefined : graphicsQualityConfig.maxDpr}
             frameloop={streamOutput ? "never" : "always"}
             camera={{
               position: CAM_POS,
@@ -6267,7 +6235,8 @@ function RetroOfficeScene({
             }}
             shadows={graphicsQualityConfig.shadows ? { type: THREE.PCFShadowMap } : false}
             gl={{
-              antialias: true,
+              // Balanced and Ultra apply SMAA in the effect composer.
+              antialias: false,
               powerPreference: "high-performance",
               toneMapping: THREE.ACESFilmicToneMapping,
               toneMappingExposure: 1.0,
@@ -6282,9 +6251,7 @@ function RetroOfficeScene({
             <CameraRig target={cameraTarget} />
             {streamOutput ? (
               <StreamSceneController config={streamOutput} target={cameraTarget} position={CAM_POS} />
-            ) : (
-              <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
-            )}
+            ) : null}
             {benchmarkEnabled ? <OfficeRenderBenchmarkProbe preset={graphicsQuality} agentCount={agents.length} /> : null}
 
             {/* Orbit / pan / zoom controls — disabled while follow cam is active or while editing furniture. */}
@@ -6311,7 +6278,7 @@ function RetroOfficeScene({
             />}
 
             {/* Game loop — no React state, pure ref mutations. */}
-            <SceneGameLoop tick={tick} />
+            <SceneGameLoop tick={tick} pauseWhenHidden={!streamOutput} />
 
             {/* New Idea 2: Camera preset animator. */}
             {!streamOutput && <CameraPresetAnimator

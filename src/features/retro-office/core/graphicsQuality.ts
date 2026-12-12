@@ -4,6 +4,7 @@
 export type GraphicsQuality = "low" | "balanced" | "ultra";
 
 export const GRAPHICS_QUALITY_STORAGE_KEY = "hermes-office-graphics-quality-v1";
+export const DEFAULT_RENDER_DPR_FLOOR = 0.75;
 
 export const GRAPHICS_QUALITY_OPTIONS: Array<{
   id: GraphicsQuality;
@@ -28,6 +29,7 @@ export const GRAPHICS_QUALITY_OPTIONS: Array<{
 ];
 
 export type GraphicsQualityConfig = {
+  decorativeParticles: boolean;
   shadows: boolean;
   /** Shadow map resolution for the key light. */
   shadowMapSize: number;
@@ -49,6 +51,7 @@ export type GraphicsQualityConfig = {
 
 const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
   low: {
+    decorativeParticles: false,
     shadows: false,
     shadowMapSize: 512,
     maxDpr: 1,
@@ -60,6 +63,7 @@ const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
     followDepthOfField: false,
   },
   balanced: {
+    decorativeParticles: true,
     shadows: true,
     shadowMapSize: 2048,
     maxDpr: 1.5,
@@ -71,6 +75,7 @@ const QUALITY_CONFIGS: Record<GraphicsQuality, GraphicsQualityConfig> = {
     followDepthOfField: false,
   },
   ultra: {
+    decorativeParticles: true,
     shadows: true,
     shadowMapSize: 4096,
     maxDpr: 2,
@@ -156,21 +161,41 @@ export const detectSoftwareWebGL = (): boolean => {
   return softwareWebGLProbe ?? false;
 };
 
-/**
- * The quality the office should boot with: the user's stored choice, or a
- * hardware-appropriate default.
- */
-export const resolveAutomaticGraphicsQuality = (
-  softwareRenderer: boolean,
-  narrowTouchScreen: boolean,
-): GraphicsQuality => softwareRenderer || narrowTouchScreen ? "low" : "balanced";
+type GraphicsCapabilities = {
+  viewportWidth: number;
+  coarsePointer: boolean;
+  deviceMemory?: number;
+  softwareRenderer: boolean;
+};
 
-export const resolveInitialGraphicsQuality = (): GraphicsQuality =>
-  loadStoredGraphicsQuality() ?? resolveAutomaticGraphicsQuality(
-    detectSoftwareWebGL(),
-    typeof window !== "undefined" &&
-      (window.matchMedia?.("(pointer: coarse) and (max-width: 768px)").matches ?? false),
-  );
+export const resolveAutomaticGraphicsQuality = (
+  { viewportWidth, coarsePointer, deviceMemory, softwareRenderer }: GraphicsCapabilities,
+): GraphicsQuality => {
+  const limitedMemory =
+    typeof deviceMemory === "number" && deviceMemory > 0 && deviceMemory <= 4;
+  return softwareRenderer || (viewportWidth <= 768 && (coarsePointer || limitedMemory))
+    ? "low"
+    : "balanced";
+};
+
+export const resolveInitialGraphicsQuality = (): GraphicsQuality => {
+  const stored = loadStoredGraphicsQuality();
+  if (stored) return stored;
+  if (typeof window === "undefined") return "balanced";
+
+  return resolveAutomaticGraphicsQuality({
+    viewportWidth: window.innerWidth,
+    coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+    deviceMemory: (window.navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    softwareRenderer: detectSoftwareWebGL(),
+  });
+};
+
+export const resolveRenderDpr = (devicePixelRatio: number, maxDpr: number): number => {
+  const deviceDpr =
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(Math.max(DEFAULT_RENDER_DPR_FLOOR, deviceDpr), maxDpr);
+};
 
 export const saveGraphicsQuality = (quality: GraphicsQuality) => {
   if (typeof window === "undefined") return;

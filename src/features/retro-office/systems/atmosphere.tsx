@@ -20,7 +20,7 @@ import {
 } from "@react-three/postprocessing";
 import type { DepthOfFieldEffect } from "postprocessing";
 import { ToneMappingMode } from "postprocessing";
-import { Suspense, useMemo, useRef, type MutableRefObject } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
 import type { GraphicsQualityConfig } from "@/features/retro-office/core/graphicsQuality";
 import {
@@ -246,6 +246,15 @@ export function SceneAtmosphere({
     [],
   );
 
+  useLayoutEffect(() => {
+    const shadow = sunRef.current?.shadow;
+    if (!shadow?.map) return;
+    // Three.js allocates the shadow target on first use and reuses it
+    // until it is cleared, even when shadow.mapSize changes.
+    shadow.map.dispose();
+    shadow.map = null;
+  }, [config.shadows, config.shadowMapSize]);
+
   // The active grounds match the district when the remote office is shown,
   // otherwise just the local office footprint.
   const [districtCenterX, , districtCenterZ] = toWorld(CANVAS_W / 2, CANVAS_H / 2);
@@ -366,17 +375,15 @@ export function SceneAtmosphere({
       ))}
 
       {/* Drifting dust motes over the office interior. */}
-      {!reducedMotion ? (
-        <>
-          <DustMotes
-            centerX={groundCenterX}
-            centerZ={groundCenterZ}
-            extentX={groundWidth * 0.9}
-            extentZ={groundHeight * 0.9}
-          />
-          {!forestLodge ? <DaylightDrift sunRef={sunRef} /> : null}
-        </>
+      {!reducedMotion && config.decorativeParticles ? (
+        <DustMotes
+          centerX={groundCenterX}
+          centerZ={groundCenterZ}
+          extentX={groundWidth * 0.9}
+          extentZ={groundHeight * 0.9}
+        />
       ) : null}
+      {!reducedMotion && !forestLodge ? <DaylightDrift sunRef={sunRef} /> : null}
     </>
   );
 }
