@@ -4,9 +4,9 @@ import { chromium } from "@playwright/test";
 const VIEWPORT = { width: 1280, height: 720 };
 const FIXTURE_GATEWAY = "http://127.0.0.1:9119";
 const FIXTURE_AGENTS = [
-  { id: "benchmark-ops", identity: { name: "Operations" } },
-  { id: "benchmark-dev", identity: { name: "Engineering" } },
-  { id: "benchmark-research", identity: { name: "Research" } },
+  { id: "benchmark-ops", name: "Operations", identity: { name: "Operations" } },
+  { id: "benchmark-dev", name: "Engineering", identity: { name: "Engineering" } },
+  { id: "benchmark-research", name: "Research", identity: { name: "Research" } },
 ];
 const SESSIONS = FIXTURE_AGENTS.map(({ id }) => ({
   key: `agent:${id}:main`,
@@ -29,6 +29,7 @@ const gatewayMethods = new Map([
 ]);
 
 async function isolateOffice(context, origin) {
+  const methodsSeen = new Set();
   const fixtures = new Map([
     ["/api/studio", {
       settings: {
@@ -39,7 +40,7 @@ async function isolateOffice(context, origin) {
       },
     }],
     ["/api/office/preferences", {
-      preferences: { revision: 1, furnitureRevision: 0, onboardingCompleted: true },
+      preferences: { revision: 1, furnitureRevision: 0, onboardingCompleted: true, furniture: null },
     }],
     ["/api/office/standup/meeting", { meeting: null }],
     ["/api/office/standup/config", { config: null }],
@@ -56,12 +57,13 @@ async function isolateOffice(context, origin) {
     return route.continue();
   });
   await context.routeWebSocket("**/*", (socket) => {
-    if (new URL(socket.url()).host !== new URL(origin).host ||
-        new URL(socket.url()).pathname !== "/api/gateway/ws") {
-      return socket.close();
-    }
+    const url = new URL(socket.url());
+    if (url.host !== new URL(origin).host) return socket.close();
+    if (url.pathname === "/_next/webpack-hmr") return socket.connectToServer();
+    if (url.pathname !== "/api/gateway/ws") return socket.close();
     socket.onMessage((data) => {
       const { id, method } = JSON.parse(String(data));
+      methodsSeen.add(method);
       const payload = gatewayMethods.get(method);
       socket.send(JSON.stringify(payload
         ? { type: "res", id, ok: true, payload }
@@ -71,6 +73,7 @@ async function isolateOffice(context, origin) {
     });
     socket.send(JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "benchmark" } }));
   });
+  return methodsSeen;
 }
 
 function durationMs(value, label) {
@@ -110,7 +113,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: "block" });
-    await isolateOffice(context, base.origin);
+    const methodsSeen = await isolateOffice(context, base.origin);
     await context.addInitScript((quality) => {
       localStorage.setItem("hermes-office-render-mode-v1", "3d");
       localStorage.setItem("hermes-office-graphics-quality-v1", quality);
@@ -121,11 +124,18 @@ async function main() {
     const office = new URL("/office?benchmark=1", base);
     const response = await page.goto(office.href, { waitUntil: "load", timeout: 120_000 });
     if (!response?.ok()) throw new Error(`Office returned HTTP ${response?.status() ?? "unknown"}.`);
-    await page.waitForFunction(({ quality, rosterSize }) => {
-      const benchmark = window.__hermes3dOfficeBenchmark?.read();
-      return benchmark?.preset === quality && benchmark.agentCount === rosterSize &&
-        benchmark.frames > 3 && !benchmark.contextLost;
-    }, { quality: preset, rosterSize: FIXTURE_AGENTS.length }, { polling: 250, timeout: 120_000 });
+    try {
+      await page.waitForFunction(({ quality, rosterSize }) => {
+        const benchmark = window.__hermes3dOfficeBenchmark?.read();
+        return benchmark?.preset === quality && benchmark.agentCount === rosterSize &&
+          benchmark.frames > 3 && !benchmark.contextLost;
+      }, { quality: preset, rosterSize: FIXTURE_AGENTS.length }, { polling: 250, timeout: 60_000 });
+    } catch (error) {
+      const readiness = await page.evaluate(() => window.__hermes3dOfficeBenchmark?.read() ?? null);
+      throw new Error(`The office did not finish drawing the fixture roster. ${JSON.stringify({
+        readiness, methods: [...methodsSeen], pageErrors,
+      })}`, { cause: error });
+    }
 
     const rendered = await page.evaluate(async ({ settle, sample, quality, rosterSize }) => {
       const probe = window.__hermes3dOfficeBenchmark;
