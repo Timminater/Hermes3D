@@ -2,14 +2,19 @@
 
 import type { ReactNode } from "react";
 
-export type HQSidebarTab =
+const OPERATIONS = ["decisions", "health", "projects", "organization", "team", "stations"] as const;
+type Operation = typeof OPERATIONS[number];
+type OperationPanel = { label: string; count?: number; content: ReactNode };
+type StandardTab =
   | "inbox"
   | "history"
   | "kanban"
   | "playbooks"
   | "analytics";
 
+export type HQSidebarTab = StandardTab | Operation;
 type HQSidebarProps = {
+  operationsPanels?: Partial<Record<Operation, OperationPanel>>;
   open: boolean;
   activeTab: HQSidebarTab;
   inboxCount: number;
@@ -25,7 +30,7 @@ type HQSidebarProps = {
   analyticsPanel: ReactNode;
 };
 
-const TAB_LABELS: Record<HQSidebarTab, string> = {
+const TAB_LABELS: Record<StandardTab, string> = {
   inbox: "Inbox",
   history: "History",
   kanban: "Kanban",
@@ -33,12 +38,13 @@ const TAB_LABELS: Record<HQSidebarTab, string> = {
   analytics: "Analytics",
 };
 
-const PRIMARY_TABS: HQSidebarTab[] = ["inbox", "history", "kanban", "playbooks"];
+const PRIMARY_TABS: StandardTab[] = ["inbox", "history", "kanban", "playbooks"];
 
 export function HQSidebar({
   open,
   activeTab,
   inboxCount,
+  operationsPanels = {},
   onToggle,
   onTabChange,
   onOpenMarketplace,
@@ -50,23 +56,25 @@ export function HQSidebar({
   playbooksPanel,
   analyticsPanel,
 }: HQSidebarProps) {
-  const analyticsOnly = activeTab === "analytics";
+  const panels: Partial<Record<HQSidebarTab, OperationPanel>> = {
+    inbox: { label: TAB_LABELS.inbox, content: inboxPanel, count: inboxCount },
+    history: { label: TAB_LABELS.history, content: historyPanel },
+    kanban: { label: TAB_LABELS.kanban, content: kanbanPanel },
+    playbooks: { label: TAB_LABELS.playbooks, content: playbooksPanel },
+    analytics: { label: TAB_LABELS.analytics, content: analyticsPanel },
+    ...operationsPanels,
+  };
+  // A backend change can withdraw a panel while HQ is open.
+  const currentTab = panels[activeTab] ? activeTab : "inbox";
+  const analyticsOnly = currentTab === "analytics";
   const railOnly = analyticsOnly;
-  const activePanel =
-    activeTab === "inbox"
-      ? inboxPanel
-      : activeTab === "history"
-        ? historyPanel
-        : activeTab === "kanban"
-          ? kanbanPanel
-        : activeTab === "playbooks"
-          ? playbooksPanel
-          : analyticsPanel;
-  const boardLikeWidth = activeTab === "kanban";
+  const tabs = [...PRIMARY_TABS, ...OPERATIONS.filter((key) => operationsPanels[key])];
+  const waiting = operationsPanels.decisions?.count ?? 0;
+  const boardLikeWidth = currentTab === "kanban";
 
   return (
     <aside className="pointer-events-none fixed inset-y-0 right-0 z-20 flex justify-end">
-      <div className="pointer-events-auto mt-28 flex w-9 shrink-0 sm:mt-14 flex-col items-end gap-1.5">
+      <div className="pointer-events-auto mt-28 flex w-9 shrink-0 sm:mt-14 flex-col items-end gap-1.5 overflow-y-auto [scrollbar-width:none] [@media(max-height:520px)]:mt-2">
         <button
           type="button"
           onClick={onToggle}
@@ -78,6 +86,20 @@ export function HQSidebar({
             {open ? "COLLAPSE HQ" : "OPEN HQ"}
           </span>
         </button>
+
+        {waiting > 0 && (
+          <button
+            type="button"
+            aria-label={`Review pending decisions (${waiting})`}
+            className="w-full shrink-0 rounded-l-md bg-amber-300 py-2 text-sm font-bold text-black"
+            onClick={() => {
+              onTabChange("decisions");
+              if (!open) onToggle();
+            }}
+          >
+            {waiting}
+          </button>
+        )}
 
         <button
           type="button"
@@ -117,14 +139,14 @@ export function HQSidebar({
       {open ? (
         <div
           className={`pointer-events-auto flex h-full flex-col border-l border-cyan-500/20 bg-black/85 shadow-2xl backdrop-blur ${
-            boardLikeWidth ? "w-[min(calc(100vw-2.25rem),1180px)]" : "w-56"
+            boardLikeWidth ? "w-[min(calc(100vw-2.25rem),1180px)]" : "w-[min(calc(100vw-2.25rem),400px)]"
           }`}
         >
-          <div className="border-b border-cyan-500/15 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-2 border-b border-cyan-500/15 px-4 py-2 [@media(max-height:520px)]:py-1">
             <div className="font-mono text-[10px] font-semibold tracking-[0.32em] text-cyan-300/80">
               {analyticsOnly ? "ANALYTICS" : "HEADQUARTERS"}
             </div>
-            <div className="mt-1 font-mono text-[11px] text-white/45">
+            <div className="mt-1 w-full font-mono text-[11px] text-white/65 [@media(max-height:520px)]:hidden">
               {analyticsOnly
                 ? "Cost, budgets, and performance intelligence."
                 : "Monitor outputs, runs, and schedules."}
@@ -133,7 +155,7 @@ export function HQSidebar({
               <button
                 type="button"
                 onClick={onAddAgent}
-                className="mt-3 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
+                className="mt-2 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
               >
                 Add Agent
               </button>
@@ -151,7 +173,7 @@ export function HQSidebar({
               <button
                 type="button"
                 onClick={() => onTabChange("inbox")}
-                className="mt-3 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
+                className="mt-2 rounded border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-100"
               >
                 Back To HQ
               </button>
@@ -162,32 +184,48 @@ export function HQSidebar({
             <div
               role="tablist"
               aria-label="Headquarters panels"
-              className="grid grid-cols-4 border-b border-cyan-500/15"
+              className="flex max-h-[34dvh] flex-wrap overflow-y-auto border-b border-cyan-500/15"
+              onKeyDown={(event) => {
+                const index = tabs.indexOf(currentTab);
+                const next = {
+                  ArrowRight: (index + 1) % tabs.length,
+                  ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+                  Home: 0,
+                  End: tabs.length - 1,
+                }[event.key];
+                if (typeof next !== "number") return;
+                event.preventDefault();
+                onTabChange(tabs[next]);
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+              }}
             >
-              {PRIMARY_TABS.map((tab) => {
-                const isActive = tab === activeTab;
-                const showBadge = tab === "inbox" && inboxCount > 0;
+              {tabs.map((tab, index) => {
+                const item = panels[tab]!;
+                const selected = tab === currentTab;
+                const count = item.count ?? 0;
                 return (
                   <button
                     key={tab}
                     type="button"
                     role="tab"
-                    aria-selected={isActive}
+                    tabIndex={selected ? 0 : -1}
+                    aria-selected={selected}
                     aria-controls={`hq-panel-${tab}`}
                     id={`hq-tab-${tab}`}
                     onClick={() => onTabChange(tab)}
-                    className={`flex items-center justify-center gap-1 border-r border-cyan-500/10 px-2 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] transition-colors last:border-r-0 ${
-                      isActive
-                        ? "bg-cyan-500/10 text-cyan-100"
-                        : "text-white/45 hover:bg-white/5 hover:text-white/80"
+                    className={`flex min-w-0 grow items-center justify-center gap-1 border-b-2 px-1 py-2 font-mono text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-200 ${
+                      index < PRIMARY_TABS.length ? "basis-1/4 uppercase" : "basis-1/3"
+                    } ${selected
+                      ? "border-cyan-300 bg-cyan-500/10 text-cyan-100"
+                      : "border-transparent text-white/70 hover:bg-white/5 hover:text-white"
                     }`}
                   >
-                    <span>{TAB_LABELS[tab]}</span>
-                    {showBadge ? (
-                      <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-300" aria-label={`${inboxCount} unread`}>
-                        {inboxCount}
+                    <span>{item.label}</span>
+                    {count > 0 && (
+                      <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[10px] text-cyan-200" aria-label={`${count} ${tab === "inbox" ? "unread" : "pending"}`}>
+                        {count}
                       </span>
-                    ) : null}
+                    )}
                   </button>
                 );
               })}
@@ -196,11 +234,13 @@ export function HQSidebar({
 
           <div
             role="tabpanel"
-            id={`hq-panel-${activeTab}`}
-            aria-labelledby={`hq-tab-${activeTab}`}
-            className="min-h-0 flex-1 overflow-hidden"
+            key={currentTab}
+            id={`hq-panel-${currentTab}`}
+            aria-labelledby={analyticsOnly ? undefined : `hq-tab-${currentTab}`}
+            aria-label={analyticsOnly ? TAB_LABELS.analytics : undefined}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
-            {activePanel}
+            {panels[currentTab]?.content}
           </div>
         </div>
       ) : null}
