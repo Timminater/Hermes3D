@@ -3,6 +3,11 @@ const JOB_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const text = (value) => typeof value === "string" ? value.trim() : "";
 const idOf = (job) => job?.id || job?.job_id;
 
+const requireJobId = (id) => {
+  if (typeof id !== "string" || !JOB_ID.test(id)) throw new Error("A canonical Hermes cron job ID is required.");
+  return id;
+};
+
 const checkedJob = (job, agent, expectedId) => {
   const id = idOf(job);
   const owner = job?.profile_name || job?.profile;
@@ -90,7 +95,7 @@ const createNativeCron = ({ api, roster, requireAgent, receipts, mapJobs }) => {
     return results;
   };
   const locate = async (id, requested) => {
-    if (typeof id !== "string" || !JOB_ID.test(id)) throw new Error("A canonical Hermes cron job ID is required.");
+    requireJobId(id);
     const matches = (await scan()).flatMap(({ agent, jobs }) =>
       jobs.filter((job) => idOf(job) === id).map((job) => ({ agent, job })));
     if (matches.length !== 1 || (requested && matches[0].agent.id !== requested.id)) {
@@ -116,20 +121,26 @@ const createNativeCron = ({ api, roster, requireAgent, receipts, mapJobs }) => {
       if (action === "add") {
         const agent = requireAgent(params.agentId);
         const body = cronFields(params);
-        return receipts(agent, action, params.idempotencyKey, body, async () => {
-          const job = checkedJob(await api.request(ROOT, agent, { method: "POST", body }), agent);
+        return receipts(agent, action, params.idempotencyKey, body, async (submit) => {
+          const job = checkedJob(await submit(() => api.request(ROOT, agent, { method: "POST", body })), agent);
           const saved = (await listForAgent(agent)).find((candidate) => idOf(candidate) === idOf(job));
           if (!saved) throw new Error("Hermes did not confirm the stored cron job.");
           return summary(saved, agent);
         }, async (id) => summary((await locate(id, agent)).job, agent));
       }
       const requested = params.agentId ? requireAgent(params.agentId) : null;
-      const { agent, job } = await locate(params.id, requested);
-      const id = idOf(job);
+      const id = requireJobId(params.id);
       const path = `${ROOT}/${encodeURIComponent(id)}`;
       if (action === "run") {
-        return receipts(agent, action, params.idempotencyKey, { id }, async () => {
-          const result = checkedJob(await api.request(`${path}/trigger`, agent, { method: "POST", timeoutMs: 120_000 }), agent, id);
+        const receiptOwner = requested ?? await receipts.findRunOwner(roster(), params.idempotencyKey);
+        const discovered = receiptOwner ? undefined : await locate(id, null);
+        const agent = receiptOwner ?? discovered.agent;
+        return receipts(agent, action, params.idempotencyKey, { id }, async (submit) => {
+          // A completed one-shot job can disappear from the list. Validate
+          // ownership before a fresh submission and replay a receipt directly.
+          const { job } = discovered ?? await locate(id, agent);
+          const response = await submit(() => api.request(`${path}/trigger`, agent, { method: "POST", timeoutMs: 120_000 }));
+          const result = checkedJob(response, agent, id);
           const saved = (await listForAgent(agent)).find((item) => idOf(item) === id);
           if (saved && saved.last_run_at === job.last_run_at && result.state !== "completed") {
             throw new Error("Hermes did not confirm a new cron run.");
@@ -138,6 +149,7 @@ const createNativeCron = ({ api, roster, requireAgent, receipts, mapJobs }) => {
           return { id, ok: true, ran: true };
         }, (receiptId) => ({ id: receiptId, ok: true, ran: true }));
       }
+      const { agent } = await locate(id, requested);
       if (action === "remove") {
         const result = await api.request(path, agent, { method: "DELETE" });
         if (result?.ok !== true || (await listForAgent(agent)).some((row) => idOf(row) === id)) {

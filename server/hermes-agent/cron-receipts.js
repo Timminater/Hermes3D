@@ -33,9 +33,11 @@ const writeReceipt = async (file, receipt) => {
 const createCronReceipts = (url, stateDir = resolveStateDir()) => {
   const directory = path.join(stateDir, "hermes3d", "native-cron-receipts");
   const origin = new URL(url).origin;
+  const scopeFor = (agent, action) => digest([directory, origin, agent.id, agent.workspace, action]);
+  const receiptPath = (scope, key) => path.join(directory, `${digest([scope, key])}.json`);
 
-  return (agent, action, key, body, execute, replay) => {
-    const scope = digest([directory, origin, agent.id, agent.workspace, action]);
+  const receipts = (agent, action, key, body, execute, replay) => {
+    const scope = scopeFor(agent, action);
     return runOnce(scope, key, body, async () => {
       const created = await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       if (created) {
@@ -45,7 +47,7 @@ const createCronReceipts = (url, stateDir = resolveStateDir()) => {
           if (parent === firstParent) break;
         }
       }
-      const file = path.join(directory, `${digest([scope, key])}.json`);
+      const file = receiptPath(scope, key);
       const fingerprint = digest(body);
       try {
         await writeReceipt(file, { version: 1, fingerprint, status: "pending" });
@@ -65,15 +67,24 @@ const createCronReceipts = (url, stateDir = resolveStateDir()) => {
       await syncDirectory(directory);
 
       let result;
-      try {
-        result = await execute();
-      } catch (error) {
-        if (confirmedRejection(error)) {
-          await fs.unlink(file);
-          await syncDirectory(directory);
-        } else {
-          throw new UncertainHermesWrite(error.message);
+      let potentiallyApplied = false;
+      const submit = async (mutate) => {
+        try {
+          const response = await mutate();
+          potentiallyApplied = true;
+          return response;
+        } catch (error) {
+          if (!confirmedRejection(error)) potentiallyApplied = true;
+          throw error;
         }
+      };
+      try {
+        result = await execute(submit);
+      } catch (error) {
+        // A readback failure cannot establish whether the preceding write applied.
+        if (potentiallyApplied) throw new UncertainHermesWrite(error.message);
+        await fs.unlink(file);
+        await syncDirectory(directory);
         throw error;
       }
       const temporary = `${file}.${randomUUID()}.tmp`;
@@ -87,6 +98,24 @@ const createCronReceipts = (url, stateDir = resolveStateDir()) => {
       return result;
     }, { nativeIdempotency: true });
   };
+
+  // An older call may omit the owner. Its existing receipt can recover the
+  // scope even when the completed job has already removed itself.
+  receipts.findRunOwner = async (roster, key) => {
+    let owner;
+    for (const agent of roster) {
+      try {
+        await fs.access(receiptPath(scopeFor(agent, "run"), key));
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw error;
+      }
+      if (owner) throw new Error("This cron run key belongs to more than one profile. Specify the owner.");
+      owner = agent;
+    }
+    return owner;
+  };
+  return receipts;
 };
 
 module.exports = { createCronReceipts };

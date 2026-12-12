@@ -8,6 +8,7 @@ import { subscribeKanbanActivity, KANBAN_ACTIVITY_LEASE_MS } from "../../server/
 import { createNativeTasks } from "../../server/hermes-agent/native-tasks";
 import { createNativeCron } from "../../server/hermes-agent/native-cron";
 import { createCronReceipts } from "../../server/hermes-agent/cron-receipts";
+import { HermesHttpError } from "../../server/hermes-agent/http";
 import { toHermes3dCronJobs } from "../../server/hermes-agent/bridge";
 import { createHermesProfileApi } from "../../server/hermes-agent/profile-api";
 import { parseTurnFrame } from "../../server/hermes-agent/office-speech";
@@ -192,6 +193,81 @@ describe("profile-owned cron", () => {
     `, resolve("server/hermes-agent/cron-receipts.js"), directory, JSON.stringify(beta)], { encoding: "utf8" });
     expect(child).toContain("A previous attempt has no confirmed result");
     expect(request.mock.calls.filter(([, , options]) => options?.method === "POST")).toHaveLength(2);
+  });
+
+  it.each(["add", "run"])("keeps a confirmed cron %s reserved if readback returns HTTP 404", async (action) => {
+    const directory = await scratch();
+    const job = { id: "job-1", profile: "beta", last_run_at: "before" };
+    let readbackFailed = false;
+    const request = vi.fn(async (_path: string, _agent: typeof beta, options?: { method?: string }) => {
+      if (options?.method === "POST") {
+        readbackFailed = true;
+        return job;
+      }
+      if (readbackFailed) throw new HermesHttpError(404, "Readback unavailable");
+      return [job];
+    });
+    const cron = createNativeCron({ api: { request }, roster: () => [beta], requireAgent: () => beta,
+      receipts: createCronReceipts("ws://cron-readback.invalid", directory), mapJobs: toHermes3dCronJobs });
+    const input = action === "add" ? createInput : { id: job.id, agentId: beta.id, idempotencyKey: "run-readback" };
+
+    await expect(cron.mutate(action, input)).rejects.toThrow("may have applied");
+    await expect(cron.mutate(action, input)).rejects.toThrow("A previous attempt has no confirmed result");
+    expect(request.mock.calls.filter(([, , options]) => options?.method === "POST")).toHaveLength(1);
+  });
+
+  it("retries a rejected submission with the same operation key", async () => {
+    const directory = await scratch();
+    const savedJob = { id: "job-1", profile: "beta", schedule: { kind: "interval", minutes: 2 } };
+    let refused = true;
+    const request = vi.fn(async (_path: string, _agent: typeof beta, options?: { method?: string }) => {
+      if (!options) return [savedJob];
+      if (refused) throw new HermesHttpError(403, "Submission refused");
+      return savedJob;
+    });
+    const cron = createNativeCron({ api: { request }, roster: () => [beta], requireAgent: () => beta,
+      receipts: createCronReceipts("ws://cron-refused.invalid", directory), mapJobs: toHermes3dCronJobs });
+
+    await expect(cron.mutate("add", createInput)).rejects.toThrow("Submission refused");
+    refused = false;
+    await expect(cron.mutate("add", createInput)).resolves.toMatchObject({ id: "job-1", agentId: beta.id });
+    expect(request.mock.calls.filter(([, , options]) => options?.method === "POST")).toHaveLength(2);
+  });
+
+  it.each([true, false])("replays a completed one-shot cron run after the job and bridge exit with explicit owner: %s", async (explicit) => {
+    const directory = await scratch();
+    const job = { id: "job-1", profile: "beta" };
+    const url = "ws://cron-one-shot.invalid";
+    let rows = [job];
+    const request = vi.fn(async (path: string, _agent: typeof beta, options?: { method?: string }) => {
+      if (!options) return rows;
+      expect(path).toBe("/api/cron/jobs/job-1/trigger");
+      expect(options.method).toBe("POST");
+      rows = [];
+      return { ...job, enabled: false, state: "completed" };
+    });
+    const cron = createNativeCron({ api: { request }, roster: () => [beta], requireAgent: () => beta,
+      receipts: createCronReceipts(url, directory), mapJobs: toHermes3dCronJobs });
+    const input = { id: job.id, ...(explicit ? { agentId: beta.id } : {}), idempotencyKey: "run-once" };
+    const expected = { id: job.id, ok: true, ran: true };
+    await expect(cron.mutate("run", input)).resolves.toEqual(expected);
+    await expect(cron.mutate("run", input)).resolves.toEqual(expected);
+
+    const stdout = execFileSync(process.execPath, ["-e", `
+      const { createCronReceipts } = require('./server/hermes-agent/cron-receipts');
+      const { createNativeCron } = require('./server/hermes-agent/native-cron');
+      const agent = JSON.parse(process.argv[3]);
+      const cron = createNativeCron({
+        api: { request() { throw new Error('Backend read or write attempted during receipt replay'); } },
+        roster: () => [agent], requireAgent: () => agent,
+        receipts: createCronReceipts(process.argv[1], process.argv[2]),
+      });
+      cron.mutate('run', JSON.parse(process.argv[4])).then((receipt) => {
+        process.stdout.write(JSON.stringify(receipt));
+      }, (error) => { console.error(error); process.exitCode = 1; });
+    `, url, directory, JSON.stringify(beta), JSON.stringify(input)], { encoding: "utf8" });
+    expect(JSON.parse(stdout)).toEqual(expected);
+    expect(request.mock.calls.filter(([, , options]) => options?.method === "POST")).toHaveLength(1);
   });
 });
 
