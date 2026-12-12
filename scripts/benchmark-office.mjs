@@ -1,0 +1,179 @@
+import { parseArgs } from "node:util";
+import { chromium } from "@playwright/test";
+
+const VIEWPORT = { width: 1280, height: 720 };
+const FIXTURE_GATEWAY = "http://127.0.0.1:9119";
+const FIXTURE_AGENTS = [
+  { id: "benchmark-ops", identity: { name: "Operations" } },
+  { id: "benchmark-dev", identity: { name: "Engineering" } },
+  { id: "benchmark-research", identity: { name: "Research" } },
+];
+const SESSIONS = FIXTURE_AGENTS.map(({ id }) => ({
+  key: `agent:${id}:main`,
+  displayName: "Studio main",
+  updatedAt: 1,
+}));
+
+const gatewayMethods = new Map([
+  ["connect", {
+    type: "hello-ok",
+    protocol: 3,
+    adapterType: "hermes-agent",
+    features: { methods: ["agents.list", "sessions.list", "sessions.preview", "chat.history"] },
+    snapshot: { sessionDefaults: { mainKey: "main" } },
+  }],
+  ["agents.list", { defaultId: FIXTURE_AGENTS[0].id, mainKey: "main", agents: FIXTURE_AGENTS }],
+  ["sessions.list", { sessions: SESSIONS }],
+  ["sessions.preview", { previews: [] }],
+  ["chat.history", { messages: [] }],
+]);
+
+async function isolateOffice(context, origin) {
+  const fixtures = new Map([
+    ["/api/studio", {
+      settings: {
+        version: 1,
+        gateway: { url: FIXTURE_GATEWAY, token: "", adapterType: "hermes-agent" },
+        avatars: {},
+        focused: {},
+      },
+    }],
+    ["/api/office/preferences", {
+      preferences: { revision: 1, furnitureRevision: 0, onboardingCompleted: true },
+    }],
+    ["/api/office/standup/meeting", { meeting: null }],
+    ["/api/office/standup/config", { config: null }],
+  ]);
+
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (fixtures.has(url.pathname)) return route.fulfill({ json: fixtures.get(url.pathname) });
+    if (url.pathname.startsWith("/api/") || request.method() !== "GET") {
+      return route.fulfill({ status: 404, json: { error: "Unavailable in the benchmark fixture." } });
+    }
+    return route.continue();
+  });
+  await context.routeWebSocket("**/*", (socket) => {
+    if (new URL(socket.url()).host !== new URL(origin).host ||
+        new URL(socket.url()).pathname !== "/api/gateway/ws") {
+      return socket.close();
+    }
+    socket.onMessage((data) => {
+      const { id, method } = JSON.parse(String(data));
+      const payload = gatewayMethods.get(method);
+      socket.send(JSON.stringify(payload
+        ? { type: "res", id, ok: true, payload }
+        : { type: "res", id, ok: false, error: {
+          code: "fixture.read_only", message: "Unavailable in the benchmark gateway.",
+        } }));
+    });
+    socket.send(JSON.stringify({ type: "event", event: "connect.challenge", payload: { nonce: "benchmark" } }));
+  });
+}
+
+function durationMs(value, label) {
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || number < 1000 || number > 120_000) {
+    throw new Error(`${label} must be an integer from 1000 through 120000 milliseconds.`);
+  }
+  return number;
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      url: { type: "string", default: "http://127.0.0.1:3000" },
+      preset: { type: "string", default: "low" },
+      "settle-ms": { type: "string", default: "10000" },
+      "sample-ms": { type: "string", default: "20000" },
+      software: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help) {
+    process.stdout.write("npm run benchmark:office -- [--url LOOPBACK] [--preset low|balanced|ultra] [--settle-ms MS] [--sample-ms MS] [--software]\n");
+    return;
+  }
+  const base = new URL(values.url);
+  if (!["http:", "https:"].includes(base.protocol) ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(base.hostname) || base.username || base.password) {
+    throw new Error("Provide an HTTP(S) Studio URL on loopback.");
+  }
+  const preset = values.preset;
+  if (!["low", "balanced", "ultra"].includes(preset)) throw new Error("Choose low, balanced, or ultra.");
+  const settleMs = durationMs(values["settle-ms"], "Settle duration");
+  const sampleMs = durationMs(values["sample-ms"], "Sample duration");
+
+  const args = values.software ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : [];
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args });
+  try {
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: "block" });
+    await isolateOffice(context, base.origin);
+    await context.addInitScript((quality) => {
+      localStorage.setItem("hermes-office-render-mode-v1", "3d");
+      localStorage.setItem("hermes-office-graphics-quality-v1", quality);
+    }, preset);
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const office = new URL("/office?benchmark=1", base);
+    const response = await page.goto(office.href, { waitUntil: "load", timeout: 120_000 });
+    if (!response?.ok()) throw new Error(`Office returned HTTP ${response?.status() ?? "unknown"}.`);
+    await page.waitForFunction(({ quality, rosterSize }) => {
+      const benchmark = window.__hermes3dOfficeBenchmark?.read();
+      return benchmark?.preset === quality && benchmark.agentCount === rosterSize &&
+        benchmark.frames > 3 && !benchmark.contextLost;
+    }, { quality: preset, rosterSize: FIXTURE_AGENTS.length }, { polling: 250, timeout: 120_000 });
+
+    const rendered = await page.evaluate(async ({ settle, sample, quality, rosterSize }) => {
+      const probe = window.__hermes3dOfficeBenchmark;
+      if (!probe) throw new Error("The office render probe is unavailable.");
+      await new Promise((resolve) => setTimeout(resolve, settle));
+      const start = probe.read();
+      if (probe !== window.__hermes3dOfficeBenchmark || start.preset !== quality || start.agentCount !== rosterSize ||
+          start.contextLost || document.hidden) {
+        throw new Error("The office canvas changed or stopped before sampling.");
+      }
+      probe.begin();
+      await new Promise((resolve) => setTimeout(resolve, sample));
+      const end = probe.read();
+      const stats = probe.finish();
+      if (probe !== window.__hermes3dOfficeBenchmark || end.contextLost ||
+          stats.contextLosses > 0 || stats.visibilityChanges > 0) {
+        throw new Error("The office canvas changed, lost WebGL, or went into the background during sampling.");
+      }
+      return { stats, start, end, userAgent: navigator.userAgent, devicePixelRatio };
+    }, { settle: settleMs, sample: sampleMs, quality: preset, rosterSize: FIXTURE_AGENTS.length });
+    if (pageErrors.length > 0) throw new Error(`The office raised a page error: ${pageErrors[0]}`);
+    const { stats, start, end, userAgent, devicePixelRatio } = rendered;
+    if (stats.renderCount < 2 || !stats.medianFrameMs) throw new Error("The office did not complete enough frames for a median.");
+
+    process.stdout.write(JSON.stringify({
+      schemaVersion: 1,
+      viewport: VIEWPORT,
+      devicePixelRatio,
+      preset: end.preset,
+      agentCount: end.agentCount,
+      browser: { name: "Chromium", version: browser.version(), userAgent },
+      renderer: end.renderer,
+      settleMs,
+      requestedSampleMs: sampleMs,
+      elapsedMs: stats.elapsedMs,
+      renderCount: stats.renderCount,
+      medianFrameMs: stats.medianFrameMs,
+      medianFps: 1000 / stats.medianFrameMs,
+      measuredFps: stats.renderCount * 1000 / stats.elapsedMs,
+      canvasBefore: start.canvas,
+      canvasAfter: end.canvas,
+    }, null, 2) + "\n");
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((error) => {
+  process.stderr.write(`Office benchmark failed: ${error.message}\n`);
+  process.exitCode = 1;
+});

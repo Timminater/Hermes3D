@@ -5,6 +5,7 @@ import { StreamSceneController } from "@/features/retro-office/systems/StreamSce
 import { SpeakerCameraController } from "@/features/retro-office/systems/SpeakerCameraController";
 import { useStreamingSpeakerId } from "@/features/retro-office/systems/useStreamingSpeakerId";
 import { readSpeakerCameraPreference, writeSpeakerCameraPreference } from "@/features/retro-office/core/speakerCamera";
+import { OfficeRenderBenchmarkProbe } from "@/features/retro-office/systems/OfficeRenderBenchmarkProbe";
 import {
   Pencil,
   Check,
@@ -3038,6 +3039,10 @@ function RetroOfficeScene({
   const [deskActionUid, setDeskActionUid] = useState<string | null>(null);
   const [deskAssignPickerOpen, setDeskAssignPickerOpen] = useState(false);
   const isStreamOutput = Boolean(streamOutput);
+  const benchmarkEnabled = useMemo(() =>
+    !readOnly && !isStreamOutput && typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("benchmark") === "1",
+  [isStreamOutput, readOnly]);
   useEffect(() => {
     if (!isStreamOutput || sharedFurniture == null) return;
     setFurniture(sharedFurniture);
@@ -6243,6 +6248,7 @@ function RetroOfficeScene({
             ) : (
               <AdaptiveDprController maxDpr={graphicsQualityConfig.maxDpr} />
             )}
+            {benchmarkEnabled ? <OfficeRenderBenchmarkProbe preset={graphicsQuality} agentCount={agents.length} /> : null}
 
             {/* Orbit / pan / zoom controls — disabled while follow cam is active or while editing furniture. */}
             {!streamOutput && <OrbitControls

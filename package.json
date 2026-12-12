@@ -15,6 +15,7 @@
     "studio:setup": "node scripts/studio-setup.js",
     "doctor": "node scripts/hermes3doctor.mjs",
     "smoke:dev-server": "node scripts/smoke-dev-server.mjs",
+    "benchmark:office": "node scripts/benchmark-office.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "e2e": "playwright test"
