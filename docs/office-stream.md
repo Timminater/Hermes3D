@@ -7,7 +7,7 @@ Open `/office?stream=1` at your normal Studio address. In OBS, add a Browser Sou
 | `fps` | `30` | Caps the render rate to 1–60 frames per second |
 | `dpr` | `1` | Sets the render resolution multiplier to 0.5–2 |
 | `shadows` | Studio graphics setting | Use `0` to disable shadows |
-| `camera` | Office overview | Use `ORBIT` for a slow moving camera |
+| `camera` | Office overview | Use `ORBIT` for a slow moving camera or [`SPEAKER`](phases/camera.md) to follow visible speakers |
 
 For example, `/office?stream=1&fps=24&dpr=0.75&shadows=0&camera=ORBIT` lowers the render resolution and animates the camera.
 

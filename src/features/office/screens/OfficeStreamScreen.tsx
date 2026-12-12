@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadReadOnlyAgentRoster } from "@/features/agents/operations/agentFleetHydration";
 import { createGatewayRuntimeEventHandler } from "@/features/agents/state/gatewayRuntimeEventHandler";
 import { useAgentStore } from "@/features/agents/state/store";
@@ -11,9 +11,13 @@ import { useSharedOfficePreferences } from "@/features/office/hooks/useSharedOff
 import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import { RetroOffice3D } from "@/features/retro-office/RetroOffice3D";
 import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
+import { useFinalizedAssistantReplyListener } from "@/hooks/useFinalizedAssistantReplyListener";
+import { speechTurnDurationMs } from "@/features/retro-office/core/speechTurns";
+import { useStreamingSpeakerId } from "@/features/retro-office/systems/useStreamingSpeakerId";
 import { useStudioOfficePreference } from "@/hooks/useStudioOfficePreference";
 import { isGatewayDisconnectLikeError } from "@/lib/gateway/GatewayClient";
 import { getOfficeFloor } from "@/lib/office/floors";
+import { toOfficeSpeechFeedEvent } from "@/lib/office/officeSpeech";
 import { useRuntimeConnection } from "@/lib/runtime/useRuntimeConnection";
 import { createStudioSettingsCoordinator } from "@/lib/studio/coordinator";
 import { resolveDeskAssignments } from "@/lib/studio/settings";
@@ -134,6 +138,57 @@ export function OfficeStreamScreen({ config }: { config: StreamOutputConfig }) {
     return () => window.removeEventListener("keydown", resetCamera);
   }, []);
 
+  const speakerMode = config.camera === "speaker" && status === "connected";
+  const recentStreamByAgentRef = useRef(new Map<string, number>());
+  const liveSpeakers = useMemo(() => speakerMode
+    ? state.agents.filter(({ agentId, streamText }) => !hiddenProfileIds.has(agentId) && streamText?.trim()).map(({ agentId }) => agentId).sort()
+    : [], [hiddenProfileIds, speakerMode, state.agents]);
+  const streamingSpeaker = useStreamingSpeakerId(liveSpeakers);
+  const [replySpeaker, setReplySpeaker] = useState<string | null>(null);
+  const recentOfficeSpeechesRef = useRef(new Set<string>());
+  const replyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const now = performance.now();
+    const recent = recentStreamByAgentRef.current;
+    for (const [agentId, time] of recent) {
+      if (!speakerMode || now - time > 1_000) recent.delete(agentId);
+    }
+    for (const agentId of liveSpeakers) recent.set(agentId, now);
+  }, [liveSpeakers, speakerMode]);
+  const observeFinalReply = useCallback(({ agentId, text }: { agentId: string; text: string }) => {
+    if (!speakerMode || hiddenProfileIds.has(agentId) || recentStreamByAgentRef.current.has(agentId)) return;
+    if (replyTimerRef.current !== null) window.clearTimeout(replyTimerRef.current);
+    setReplySpeaker(agentId);
+    replyTimerRef.current = window.setTimeout(() => {
+      replyTimerRef.current = null;
+      setReplySpeaker(null);
+    }, speechTurnDurationMs(text.length));
+  }, [hiddenProfileIds, speakerMode]);
+  useFinalizedAssistantReplyListener(state.agents, observeFinalReply);
+  useEffect(() => {
+    if (!speakerMode) return;
+    return client.onEvent((event) => {
+      if (event.event !== "office.speech") return;
+      const speech = toOfficeSpeechFeedEvent(event.payload);
+      if (!speech) return;
+      const recent = recentOfficeSpeechesRef.current;
+      const key = `${speech.id}:${speech.ts}`;
+      if (recent.has(key)) return;
+      recent.add(key);
+      if (recent.size > 32) recent.delete(recent.values().next().value!);
+      observeFinalReply({ agentId: speech.id, text: speech.text });
+    });
+  }, [client, observeFinalReply, speakerMode]);
+  useEffect(() => () => {
+    if (replyTimerRef.current !== null) window.clearTimeout(replyTimerRef.current);
+  }, []);
+  useEffect(() => {
+    if (speakerMode) return;
+    const reset = window.setTimeout(() => setReplySpeaker(null), 0);
+    return () => window.clearTimeout(reset);
+  }, [speakerMode]);
+  const speaker = speakerMode ? streamingSpeaker ?? replySpeaker : null;
+
   const agents = useMemo(() => filterOfficeSceneAgents(
     state.agents.map((agent) => mapAgentToOffice(status === "connected"
       ? agent
@@ -147,6 +202,7 @@ export function OfficeStreamScreen({ config }: { config: StreamOutputConfig }) {
       agents={agents}
       readOnly
       streamOutput={config}
+      streamSpeakerId={speaker && !hiddenProfileIds.has(speaker) ? speaker : null}
       officeCenterSignal={cameraReset}
       storageNamespace={getOfficeFloor().id}
       sharedFurniture={preferences?.furniture}

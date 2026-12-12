@@ -2,6 +2,9 @@
 
 import type { StreamOutputConfig } from "@/features/retro-office/core/streamOutput";
 import { StreamSceneController } from "@/features/retro-office/systems/StreamSceneController";
+import { SpeakerCameraController } from "@/features/retro-office/systems/SpeakerCameraController";
+import { useStreamingSpeakerId } from "@/features/retro-office/systems/useStreamingSpeakerId";
+import { readSpeakerCameraPreference, writeSpeakerCameraPreference } from "@/features/retro-office/core/speakerCamera";
 import {
   Pencil,
   Check,
@@ -2684,6 +2687,7 @@ function RetroOfficeScene({
   animationState = null,
   readOnly = false,
   streamOutput,
+  streamSpeakerId = null,
   storageNamespace = "default",
   layoutPreset = "office",
   sharedFurniture,
@@ -2803,6 +2807,7 @@ function RetroOfficeScene({
   > | null;
   readOnly?: boolean;
   streamOutput?: StreamOutputConfig;
+  streamSpeakerId?: string | null;
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
   sharedFurniture?: FurnitureItem[] | null;
@@ -3103,19 +3108,7 @@ function RetroOfficeScene({
         .sort(),
     [streamingTextByAgentId],
   );
-  const [heldStreamingSpeakerId, setHeldStreamingSpeakerId] = useState<
-    string | null
-  >(null);
-  const streamingSpeakerId =
-    heldStreamingSpeakerId !== null &&
-    streamingAgentIds.includes(heldStreamingSpeakerId)
-      ? heldStreamingSpeakerId
-      : (streamingAgentIds[0] ?? null);
-  // Render-time adjustment, per the "storing information from previous
-  // renders" pattern; React re-renders immediately with the held value.
-  if (streamingSpeakerId !== heldStreamingSpeakerId) {
-    setHeldStreamingSpeakerId(streamingSpeakerId);
-  }
+  const streamingSpeakerId = useStreamingSpeakerId(streamingAgentIds);
   const activeSpeechAgentId =
     streamingSpeakerId ?? [...speechAgentIds][0] ?? null;
   const standupSpeechTextByAgentId = useMemo(() => {
@@ -3319,6 +3312,19 @@ function RetroOfficeScene({
   const [officeTheme] = useOfficeTheme();
   const forestLodge = officeTheme === "forest-lodge";
   const [reducedMotion, setReducedMotion] = useOfficeReducedMotion();
+  const [speakerCamera, setSpeakerCameraState] = useState(readSpeakerCameraPreference);
+  const setSpeakerCamera = useCallback((enabled: boolean) => {
+    setSpeakerCameraState(enabled);
+    writeSpeakerCameraPreference(enabled);
+  }, []);
+  const cameraManualRevisionRef = useRef(0);
+  const orbitGestureActiveRef = useRef(false);
+  const claimCamera = useCallback(() => { cameraManualRevisionRef.current += 1; }, []);
+  const startOrbitGesture = useCallback(() => {
+    orbitGestureActiveRef.current = true;
+    claimCamera();
+  }, [claimCamera]);
+  const endOrbitGesture = useCallback(() => { orbitGestureActiveRef.current = false; }, []);
   const [graphicsQuality, setGraphicsQualityState] = useState<GraphicsQuality>(() =>
     resolveInitialGraphicsQuality(),
   );
@@ -3658,12 +3664,13 @@ function RetroOfficeScene({
     (agentId: string) => {
       const agent = renderAgentLookupRef.current.get(agentId);
       if (!agent || !orbitRef.current) return;
+      claimCamera();
       const [wx, , wz] = toWorld(agent.x, agent.y);
       orbitRef.current.target.set(wx, 0, wz);
       orbitRef.current.update();
       onAgentChatSelect?.(agentId);
     },
-    [onAgentChatSelect, renderAgentLookupRef],
+    [claimCamera, onAgentChatSelect, renderAgentLookupRef],
   );
   const handleAgentContextMenu = useCallback(
     (agentId: string, x: number, y: number) => {
@@ -3826,6 +3833,15 @@ function RetroOfficeScene({
     qaImmersive ||
     standupImmersive ||
     kanbanImmersive;
+  const manualCameraInUse = !isStreamOutput && Boolean(
+    followAgentId || editMode || monitorAgentId || activeAtmUid || activeKanbanUid ||
+    immersiveOverlayActive || phoneBoothViewActive || smsBoothViewActive ||
+    activeGithubTerminalUid || activeQaTerminalUid ||
+    (githubReviewAgentId && githubCommandArrived) || (qaTestingAgentId && qaCommandArrived),
+  );
+  const sceneSpeakerId = standupMeeting?.phase === "in_progress"
+    ? standupMeeting.currentSpeakerAgentId
+    : activeSpeechAgentId;
   const compactRosterAgents = useMemo(
     () => agents.slice(0, COMPACT_AGENT_BADGE_LIMIT),
     [agents],
@@ -6087,8 +6103,9 @@ function RetroOfficeScene({
   useEffect(() => {
     if (officeCenterSignal === lastOfficeCenterSignalRef.current) return;
     lastOfficeCenterSignalRef.current = officeCenterSignal;
+    claimCamera();
     cameraPresetRef.current = overviewPreset;
-  }, [officeCenterSignal, overviewPreset]);
+  }, [claimCamera, officeCenterSignal, overviewPreset]);
 
   const scene = (
       <div
@@ -6100,7 +6117,10 @@ function RetroOfficeScene({
           if (spaceDown) setSpaceDragging(true);
         }}
         onMouseUp={streamOutput ? undefined : () => setSpaceDragging(false)}
-        onDoubleClick={streamOutput ? undefined : () => orbitRef.current?.reset()}
+        onDoubleClick={streamOutput ? undefined : () => {
+          claimCamera();
+          orbitRef.current?.reset();
+        }}
       >
         {/*
           Key fixes vs previous version:
@@ -6152,6 +6172,8 @@ function RetroOfficeScene({
               ref={orbitRef}
               target={cameraTarget}
               enabled={followAgentId === null && (!editMode || spaceDown)}
+              onStart={startOrbitGesture}
+              onEnd={endOrbitGesture}
               enableDamping={!reducedMotion}
               dampingFactor={0.08}
               rotateSpeed={0.6}
@@ -6185,6 +6207,21 @@ function RetroOfficeScene({
               agentLookupRef={renderAgentLookupRef}
               focusPointRef={followFocusPointRef}
             />}
+
+            {(!streamOutput || streamOutput.camera === "speaker") && (
+              <SpeakerCameraController
+                enabled={streamOutput ? true : speakerCamera && !readOnly}
+                speakerId={streamOutput ? streamSpeakerId : sceneSpeakerId}
+                blocked={manualCameraInUse}
+                reducedMotion={reducedMotion}
+                agentsRef={renderAgentLookupRef}
+                cameraTarget={cameraTarget}
+                manualRevisionRef={cameraManualRevisionRef}
+                manualGestureRef={orbitGestureActiveRef}
+                orbitRef={streamOutput ? undefined : orbitRef}
+                presetRef={streamOutput ? undefined : cameraPresetRef}
+              />
+            )}
 
             {/* E3 Idea 3: Spotlight effect on agent chip click. */}
             <SceneSpotlightEffect
@@ -6673,10 +6710,10 @@ function RetroOfficeScene({
                     }
                     agentsRef={renderAgentsRef}
                     agentLookupRef={renderAgentLookupRef}
-                    onHover={isJanitor ? undefined : handleAgentHover}
-                    onUnhover={isJanitor ? undefined : handleAgentUnhover}
-                    onClick={isJanitor ? undefined : handleAgentClick}
-                    onContextMenu={isJanitor ? undefined : handleAgentContextMenu}
+                    onHover={isJanitor || streamOutput ? undefined : handleAgentHover}
+                    onUnhover={isJanitor || streamOutput ? undefined : handleAgentUnhover}
+                    onClick={isJanitor || streamOutput ? undefined : handleAgentClick}
+                    onContextMenu={isJanitor || streamOutput ? undefined : handleAgentContextMenu}
                     showSpeech={
                       streamOutput || isJanitor
                         ? false
@@ -6837,6 +6874,7 @@ function RetroOfficeScene({
                 key={key}
                 title={title}
                 onClick={() => {
+                  claimCamera();
                   cameraPresetRef.current = CAMERA_PRESET_MAP[key];
                 }}
                 className="w-7 h-7 flex items-center justify-center rounded-md bg-[#1c1610]/80 text-amber-500/60 border border-amber-900/20 hover:bg-[#2a1e14] hover:text-amber-400 backdrop-blur-sm transition-colors"
@@ -8102,6 +8140,8 @@ function RetroOfficeScene({
                 officeLayout={officeLayout}
                 onOfficeLayoutChange={onOfficeLayoutChange && changeOfficeLayout}
                 officeLayoutChangeDisabled={Boolean(layoutSaveError || layoutSaving)}
+                speakerCamera={speakerCamera}
+                onSpeakerCameraChange={setSpeakerCamera}
                 gatewayStatus={gatewayStatus}
                 gatewayUrl={gatewayUrl}
                 gatewayToken={gatewayToken}

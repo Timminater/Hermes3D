@@ -74,6 +74,9 @@ const clampSpeechBubbleText = (value: string) => {
   return { text: `${slice}…`, truncated: true };
 };
 
+const AGENT_POINTER_HEIGHT = 0.79;
+const AGENT_POINTER_RADIUS = 0.21;
+
 export const AgentModel = memo(function AgentModel({
   agentId,
   name,
@@ -736,24 +739,32 @@ export const AgentModel = memo(function AgentModel({
     nameplateText.length > 9 ? 0.118 : nameplateText.length > 7 ? 0.13 : 0.144;
 
   return (
-    <group
-      ref={groupRef}
-      scale={[AGENT_SCALE, AGENT_SCALE, AGENT_SCALE]}
-      onPointerOver={(event) => {
-        event.stopPropagation();
-        onHover?.(agentId);
-      }}
-      onPointerOut={() => onUnhover?.()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick?.(agentId);
-      }}
-      onContextMenu={(event) => {
-        event.stopPropagation();
-        const nativeEvent = event.nativeEvent as MouseEvent;
-        onContextMenu?.(agentId, nativeEvent.clientX, nativeEvent.clientY);
-      }}
-    >
+    <group ref={groupRef} scale={[AGENT_SCALE, AGENT_SCALE, AGENT_SCALE]}>
+      {(onHover || onUnhover || onClick || onContextMenu) && (
+        // Handler ownership is limited to this mesh. React Three Fiber would
+        // otherwise raycast every rig, accessory, and text mesh in the group.
+        <mesh
+          name="Agent pointer target"
+          visible={false}
+          position={[0, AGENT_POINTER_HEIGHT / 2, 0]}
+          onPointerOver={(event) => {
+            event.stopPropagation();
+            onHover?.(agentId);
+          }}
+          onPointerOut={() => onUnhover?.()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.delta <= 4) onClick?.(agentId);
+          }}
+          onContextMenu={(event) => {
+            event.stopPropagation();
+            const nativeEvent = event.nativeEvent as MouseEvent;
+            onContextMenu?.(agentId, nativeEvent.clientX, nativeEvent.clientY);
+          }}
+        >
+          <cylinderGeometry args={[AGENT_POINTER_RADIUS, AGENT_POINTER_RADIUS, AGENT_POINTER_HEIGHT, 10]} />
+        </mesh>
+      )}
       <mesh position={[0, 0.001, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.12, 12]} />
         <meshBasicMaterial color="#000" transparent opacity={0.2} />

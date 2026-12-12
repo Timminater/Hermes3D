@@ -51,6 +51,8 @@ type SettingsPanelProps = {
   officeLayout?: OfficeLayout;
   onOfficeLayoutChange?: (layout: OfficeLayout) => void;
   officeLayoutChangeDisabled?: boolean;
+  speakerCamera?: boolean;
+  onSpeakerCameraChange?: (enabled: boolean) => void;
 };
 
 export function SettingsPanel({
@@ -90,6 +92,8 @@ export function SettingsPanel({
   officeLayout,
   onOfficeLayoutChange,
   officeLayoutChangeDisabled,
+  speakerCamera,
+  onSpeakerCameraChange,
 }: SettingsPanelProps) {
   const [officeTheme, setOfficeTheme] = useOfficeTheme();
   const normalizedGatewayUrl = gatewayUrl?.trim() ?? "";
@@ -518,6 +522,20 @@ export function SettingsPanel({
           ))}
         </select>
       </label>
+      {onSpeakerCameraChange ? (
+        <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3 text-xs text-white">
+          <span>
+            Follow speaking agents
+            <span className="mt-1 block text-[10px] text-white/75">Return to the previous view four seconds after a reply.</span>
+          </span>
+          <input
+            type="checkbox"
+            className="accent-cyan-400"
+            checked={speakerCamera ?? false}
+            onChange={(event) => onSpeakerCameraChange(event.target.checked)}
+          />
+        </label>
+      ) : null}
       {graphicsQuality && onGraphicsQualityChange ? (
         <div className="mt-3 rounded-lg border border-cyan-500/10 bg-black/20 px-4 py-3">
           <div className="text-[11px] font-medium text-white">Graphics quality</div>

@@ -13,6 +13,12 @@ describe("resolveStreamOutput", () => {
     });
   });
 
+  it("selects the speaker camera only for an explicitly enabled stream", () => {
+    expect(resolveStreamOutput({ camera: "SPEAKER" })).toBeNull();
+    expect(resolveStreamOutput({ stream: "1", camera: "SPEAKER" })?.camera).toBe("speaker");
+    expect(resolveStreamOutput({ stream: "1", camera: ["SPEAKER", "ORBIT"] })?.camera).toBe("overview");
+  });
+
   it("bounds the render settings", () => {
     expect(resolveStreamOutput({ stream: "1", fps: "240", dpr: "0.1", shadows: "0", camera: "ORBIT" })).toEqual({
       fps: 60, dpr: 0.5, shadows: false, camera: "orbit",
