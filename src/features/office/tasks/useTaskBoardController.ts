@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLocale, t } from "@/i18n";
 import {
   useCallback,
   useEffect,
@@ -15,6 +16,7 @@ import {
   taskBoardReducer,
 } from "@/features/office/tasks/taskBoardState";
 import { isTaskVisibleForProject } from "@/features/office/tasks/taskProject";
+import { formatPlaybookCardDescription } from "@/features/office/tasks/taskPresentation";
 import {
   defaultTaskBoardPreference,
   normalizeTaskBoardStatus,
@@ -27,8 +29,6 @@ import type { RunRecord } from "@/features/office/hooks/useRunLog";
 import { type OfficeStandupController } from "@/features/office/hooks/useOfficeStandupController";
 import { extractText, isHeartbeatPrompt } from "@/lib/text/message-extract";
 import {
-  formatCronPayload,
-  formatCronSchedule,
   listCronJobs,
   type CronJobSummary,
 } from "@/lib/cron/types";
@@ -679,9 +679,7 @@ const buildPlaybookCards = (
       ...(existing ?? {}),
       id: existing?.id ?? `playbook:${job.id}`,
       title: existing?.title ?? job.name,
-      description:
-        existing?.description ||
-        `${formatCronSchedule(job.schedule)}\n${formatCronPayload(job.payload)}`,
+      description: existing?.description || formatPlaybookCardDescription(job, "en"),
       status: inferredStatus,
       source: "playbook",
       sourceEventId: existing?.sourceEventId ?? `cron:${job.id}`,
@@ -775,9 +773,9 @@ const buildActiveRunOptions = (runs: RunRecord[]) =>
     .map((run) => ({
       runId: run.runId,
       agentId: run.agentId,
-      label: `${run.agentName} · ${run.trigger.toUpperCase()} · ${new Date(
+      label: `${run.agentName} · ${t(run.trigger).toUpperCase()} · ${new Date(
         run.startedAt,
-      ).toLocaleTimeString()}`,
+      ).toLocaleTimeString(formatLocale())}`,
     }));
 
 export const isInferredGatewayDuplicateCandidate = (card: TaskBoardCard): boolean =>
@@ -941,13 +939,13 @@ export const useTaskBoardController = ({
           lastTitle: saved.title,
           lastTaskId: saved.id,
           lastSessionKey: saved.externalThreadId,
-          lastMessage: "Inbound request persisted to shared task store.",
+          lastMessage: t("Inbound request persisted to shared task store."),
         }));
       } catch (error) {
         if (error instanceof TaskStoreRequestError && error.status === 404) {
           setSharedTasksSupported(false);
           setSharedTasksError(
-            "Shared task store route is unavailable. Restart the dev server to enable task sync.",
+            t("Shared task store route is unavailable. Restart the dev server to enable task sync."),
           );
           setTaskCaptureDebug((current) => ({
             ...current,
@@ -956,14 +954,14 @@ export const useTaskBoardController = ({
             lastTitle: task.title,
             lastTaskId: task.id,
             lastSessionKey: task.externalThreadId,
-            lastMessage: "Shared task store route is unavailable.",
+            lastMessage: t("Shared task store route is unavailable."),
           }));
           return;
         }
         setSharedTasksError(
           error instanceof Error
             ? error.message
-            : "Failed to sync live request into shared task store.",
+            : t("Failed to sync live request into shared task store."),
         );
         setTaskCaptureDebug((current) => ({
           ...current,
@@ -975,7 +973,7 @@ export const useTaskBoardController = ({
           lastMessage:
             error instanceof Error
               ? error.message
-              : "Failed to sync live request into shared task store.",
+              : t("Failed to sync live request into shared task store."),
         }));
       }
     },
@@ -1046,7 +1044,7 @@ export const useTaskBoardController = ({
       setCronJobs(result.jobs);
     } catch (error) {
       setCronError(
-        error instanceof Error ? error.message : "Failed to load playbooks.",
+        error instanceof Error ? error.message : t("Failed to load playbooks."),
       );
     } finally {
       setCronLoading(false);
@@ -1075,14 +1073,14 @@ export const useTaskBoardController = ({
       if (error instanceof TaskStoreRequestError && error.status === 404) {
         setSharedTasksSupported(false);
         setSharedTasksError(
-          "Shared task store route is unavailable. Restart the dev server to enable task sync.",
+          t("Shared task store route is unavailable. Restart the dev server to enable task sync."),
         );
         return;
       }
       setSharedTasksError(
         error instanceof Error
           ? error.message
-          : "Failed to load shared task store.",
+          : t("Failed to load shared task store."),
       );
     } finally {
       sharedRefreshInFlightRef.current = false;
@@ -1109,7 +1107,7 @@ export const useTaskBoardController = ({
       if (revision !== nativeRevisionRef.current || readEpoch !== writeEpoch.current) return;
       setGatewayTasksSupported("supported");
       if (nativeKanban) {
-        if (!result.board || !Array.isArray(result.tasks)) throw new Error("Hermes did not confirm the active Kanban board.");
+        if (!result.board || !Array.isArray(result.tasks)) throw new Error(t("Hermes did not confirm the active Kanban board."));
         nativeBoardRef.current = { gatewayUrl, board: result.board };
         setVerifiedNativeGateway(gatewayUrl);
         const existing = new Map(stateRef.current.cards.map((card) => [card.id, card]));
@@ -1127,13 +1125,13 @@ export const useTaskBoardController = ({
       }
       if (isUnsupportedTaskGatewayError(error)) {
         setGatewayTasksSupported("unsupported");
-        setGatewayTasksError(nativeKanban ? "The native Hermes Kanban board is unavailable." : null);
+        setGatewayTasksError(nativeKanban ? t("The native Hermes Kanban board is unavailable.") : null);
         return;
       }
       setGatewayTasksError(
         error instanceof Error
           ? error.message
-          : "Failed to load tasks from Hermes.",
+          : t("Failed to load tasks from Hermes."),
       );
     } finally {
       setGatewayTasksLoading(false);
@@ -1223,8 +1221,8 @@ export const useTaskBoardController = ({
         lastTaskId: recoveredTask.id,
         lastSessionKey: recoveredTask.externalThreadId,
         lastMessage: hasPersistedMatch
-          ? "Recovered request already exists on the board."
-          : "Recovered latest user request from agent history/state.",
+          ? t("Recovered request already exists on the board.")
+          : t("Recovered latest user request from agent history/state."),
         detectedCount: hasPersistedMatch
           ? current.detectedCount
           : current.detectedCount + 1,
@@ -1249,7 +1247,7 @@ export const useTaskBoardController = ({
         const target = nativeBoardRef.current;
         if (status !== "connected" || target?.gatewayUrl !== gatewayUrl ||
             !client.getLastHello()?.features?.methods?.includes("tasks.create")) {
-          setGatewayTasksError("Connect to a Hermes backend with native Kanban before creating a task.");
+          setGatewayTasksError(t("Connect to a Hermes backend with native Kanban before creating a task."));
           return null;
         }
         nativeCreateBusyRef.current = true;
@@ -1262,7 +1260,7 @@ export const useTaskBoardController = ({
           dispatch({ type: "select", cardId: card.id });
           return card;
         } catch (error) {
-          setGatewayTasksError(error instanceof Error ? error.message : "Unable to create the Hermes Kanban task.");
+          setGatewayTasksError(error instanceof Error ? error.message : t("Unable to create the Hermes Kanban task."));
           return null;
         } finally {
           nativeRevisionRef.current += 1;
@@ -1297,7 +1295,7 @@ export const useTaskBoardController = ({
         setSharedTasksError(
           error instanceof Error
             ? error.message
-            : "Failed to create task in shared store.",
+            : t("Failed to create task in shared store."),
         );
         dispatch({ type: "upsert", card });
         dispatch({ type: "select", cardId: card.id });
@@ -1339,7 +1337,7 @@ export const useTaskBoardController = ({
           if (Object.keys(change).length === 0) return;
         }
         if (change.title !== undefined && !change.title.trim()) {
-          setWriteError("Task title is required. The draft is still available.");
+          setWriteError(t("Task title is required. The draft is still available."));
           return;
         }
         try {
@@ -1348,7 +1346,7 @@ export const useTaskBoardController = ({
           } else if (native) {
             if (status !== "connected" || nativeBoardRef.current?.gatewayUrl !== gatewayUrl ||
               !client.getLastHello()?.features?.methods?.includes("tasks.update")) {
-              throw new Error("This Hermes connection cannot update native Kanban tasks.");
+              throw new Error(t("This Hermes connection cannot update native Kanban tasks."));
             }
             const nativePatch: GatewayTaskUpdateInput = {
               ...(change.title === undefined ? {} : { title: change.title }),
@@ -1357,15 +1355,15 @@ export const useTaskBoardController = ({
               ...(change.assignedAgentId === undefined ? {} : { assignedAgentId: change.assignedAgentId }),
               ...(change.isArchived === undefined ? {} : { archived: change.isArchived }),
             };
-            if (Object.keys(nativePatch).length === 0) throw new Error("Hermes does not support editing these Kanban fields.");
+            if (Object.keys(nativePatch).length === 0) throw new Error(t("Hermes does not support editing these Kanban fields."));
             const updated = await updateGatewayTask(client, cardId, nativePatch);
             if (nativeBoardRef.current?.gatewayUrl !== gatewayUrl || updated?.id !== cardId) {
-              throw new Error("Hermes did not confirm the requested Kanban update.");
+              throw new Error(t("Hermes did not confirm the requested Kanban update."));
             }
             applyGatewayTaskRecord(updated);
           } else {
             const updated = await patchSharedTaskRecord({ ...change, id: cardId, isInferred: false });
-            if (updated?.id !== cardId) throw new Error("The task store did not confirm the requested update.");
+            if (updated?.id !== cardId) throw new Error(t("The task store did not confirm the requested update."));
             applySharedTaskRecord(updated);
           }
           const remaining = { ...textDraftRef.current.get(key) };
@@ -1375,7 +1373,7 @@ export const useTaskBoardController = ({
           if (requestedText) publishDraft(key, remaining);
           setWriteError(null);
         } catch (error) {
-          setWriteError(error instanceof Error ? error.message : "Unable to save task changes.");
+          setWriteError(error instanceof Error ? error.message : t("Unable to save task changes."));
         }
       });
     },
@@ -1399,18 +1397,18 @@ export const useTaskBoardController = ({
         } else if (native) {
           if (status !== "connected" || nativeBoardRef.current?.gatewayUrl !== gatewayUrl ||
             !client.getLastHello()?.features?.methods?.includes("tasks.delete")) {
-            setGatewayTasksError("This Hermes connection cannot delete native Kanban tasks.");
+            setGatewayTasksError(t("This Hermes connection cannot delete native Kanban tasks."));
             return;
           }
           try {
             const result = await deleteGatewayTask(client, cardId);
             if (result?.ok !== true || result.removed !== true || nativeBoardRef.current?.gatewayUrl !== gatewayUrl) {
-              throw new Error("Hermes did not confirm the task deletion.");
+              throw new Error(t("Hermes did not confirm the task deletion."));
             }
             dispatch({ type: "remove", cardId });
             setGatewayTasksError(null);
           } catch (error) {
-            setGatewayTasksError(error instanceof Error ? error.message : "Unable to delete the Hermes Kanban task.");
+            setGatewayTasksError(error instanceof Error ? error.message : t("Unable to delete the Hermes Kanban task."));
             return;
           }
         } else {
@@ -1418,7 +1416,7 @@ export const useTaskBoardController = ({
             applySharedTaskRecord(await archiveSharedTaskRecord(cardId));
             setSharedTasksError(null);
           } catch (error) {
-            setSharedTasksError(error instanceof Error ? error.message : "Failed to archive task in shared store.");
+            setSharedTasksError(error instanceof Error ? error.message : t("Failed to archive task in shared store."));
             return;
           }
         }
@@ -1505,7 +1503,7 @@ export const useTaskBoardController = ({
           lastTaskId: liveSessionTask.id,
           lastSessionKey: liveSessionTask.externalThreadId,
           lastMessage:
-            "Inbound user request detected and queued for persistence.",
+            t("Inbound user request detected and queued for persistence."),
           detectedCount: current.detectedCount + 1,
         }));
         const hasPersistedMatch = stateRef.current.cards.some(
@@ -1603,7 +1601,7 @@ export const useTaskBoardController = ({
   const loadNativeTaskDetail = useCallback((id: string) => {
     const target = nativeBoardRef.current;
     if (target?.gatewayUrl !== gatewayUrl || !id.startsWith(`${KANBAN_TASK_ID_PREFIX}${target.board}:`)) {
-      return Promise.reject(new Error("The task is outside the current Hermes Kanban board."));
+      return Promise.reject(new Error(t("The task is outside the current Hermes Kanban board.")));
     }
     return getGatewayKanbanTaskDetail(client, id);
   }, [client, gatewayUrl]);

@@ -20,10 +20,12 @@ import {
 } from "lucide-react";
 
 import type { AgentState } from "@/features/agents/state/store";
+import { formatLocale, getLocale, plural, t, tError } from "@/i18n";
 import { isKanbanManagedTaskId, type LoadKanbanTaskDetail } from "@/lib/tasks/gateway";
 import type { CronJobSummary } from "@/lib/cron/types";
 import type { TaskBoardCard, TaskBoardStatus, TaskBoardWriteCapabilities, UpdateTaskBoardCard } from "@/features/office/tasks/types";
 import { NativeTaskActivity } from "./NativeTaskActivity";
+import { formatPlaybookCardDescription, formatTaskBoardNumber } from "./taskPresentation";
 
 const STATUS_ORDER: TaskBoardStatus[] = [
   "inbox",
@@ -106,18 +108,18 @@ const PLATFORM_LABELS: Record<string, string> = {
 const formatPlatform = (channel: string | null) => {
   if (!channel) return null;
   const key = channel.trim().toLowerCase();
-  return PLATFORM_LABELS[key] ?? channel.trim();
+  return Object.hasOwn(PLATFORM_LABELS, key) ? t(PLATFORM_LABELS[key]) : channel.trim();
 };
 
 const formatRelativeTime = (value: string | null) => {
-  if (!value) return "No activity";
+  if (!value) return t("No activity");
   const at = Date.parse(value);
-  if (!Number.isFinite(at)) return "No activity";
+  if (!Number.isFinite(at)) return t("No activity");
   const delta = Math.max(0, Date.now() - at);
-  if (delta < 60_000) return "Just now";
-  if (delta < 3_600_000) return `${Math.max(1, Math.floor(delta / 60_000))}m ago`;
-  if (delta < 86_400_000) return `${Math.max(1, Math.floor(delta / 3_600_000))}h ago`;
-  return `${Math.max(1, Math.floor(delta / 86_400_000))}d ago`;
+  if (delta < 60_000) return t("Just now");
+  if (delta < 3_600_000) return t("{count}m ago", { count: formatTaskBoardNumber(Math.max(1, Math.floor(delta / 60_000))) });
+  if (delta < 86_400_000) return t("{count}h ago", { count: formatTaskBoardNumber(Math.floor(delta / 3_600_000)) });
+  return t("{count}d ago", { count: formatTaskBoardNumber(Math.floor(delta / 86_400_000)) });
 };
 
 const formatScheduledFor = (value: string | null) => {
@@ -125,10 +127,10 @@ const formatScheduledFor = (value: string | null) => {
   const at = Date.parse(value);
   if (!Number.isFinite(at)) return value;
   const delta = at - Date.now();
-  if (delta <= 0) return "Due now";
-  if (delta < 3_600_000) return `In ${Math.max(1, Math.round(delta / 60_000))}m`;
-  if (delta < 86_400_000) return `In ${Math.round(delta / 3_600_000)}h`;
-  return new Date(at).toLocaleString(undefined, {
+  if (delta <= 0) return t("Due now");
+  if (delta < 3_600_000) return t("In {count}m", { count: formatTaskBoardNumber(Math.max(1, Math.round(delta / 60_000))) });
+  if (delta < 86_400_000) return t("In {count}h", { count: formatTaskBoardNumber(Math.round(delta / 3_600_000)) });
+  return new Date(at).toLocaleString(formatLocale(), {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -221,6 +223,7 @@ export function TaskBoardView({
   const selectedIsNative = selectedCard ? isKanbanManagedTaskId(selectedCard.id) : false;
   const workingCount = cardsByStatus.working.length;
   const attentionCount = cardsByStatus.needs_attention.length;
+  const playbooksById = new Map(cronJobs.map((job) => [job.id, job]));
   const learnedCount = STATUS_ORDER.reduce(
     (total, status) =>
       total + cardsByStatus[status].filter((card) => card.learnedSkill).length,
@@ -238,12 +241,12 @@ export function TaskBoardView({
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-white/40">
               <span>{subtitle}</span>
-              <span className="text-amber-200/70">{workingCount} working</span>
+              <span className="text-amber-200/70">{t("{count} working", { count: formatTaskBoardNumber(workingCount) })}</span>
               {attentionCount > 0 ? (
-                <span className="text-rose-300/80">{attentionCount} need attention</span>
+                <span className="text-rose-300/80">{t("{count} need attention", { count: formatTaskBoardNumber(attentionCount) })}</span>
               ) : null}
               {learnedCount > 0 ? (
-                <span className="text-emerald-300/70">{learnedCount} skills learned</span>
+                <span className="text-emerald-300/70">{plural(learnedCount, "{count} skill learned", "{count} skills learned")}</span>
               ) : null}
             </div>
           </div>
@@ -253,7 +256,7 @@ export function TaskBoardView({
               onClick={onRefreshCronJobs}
               className="rounded border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white/70 transition-colors hover:border-white/20 hover:text-white"
             >
-              {cronLoading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : "Refresh"}
+              {cronLoading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : t("Refresh")}
             </button>
             <button
               type="button"
@@ -262,46 +265,45 @@ export function TaskBoardView({
               className="inline-flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-emerald-100 transition-colors hover:border-emerald-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
-              New Task
+              {t("New Task")}
             </button>
           </div>
         </div>
-        {project ? <p className="mt-2 break-all text-xs text-sky-200">Studio project · {project}</p> : null}
+        {project ? <p className="mt-2 break-all text-xs text-sky-200">{t("Studio project · {project}", { project })}</p> : null}
         {cronError ? (
           <div className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-100">
-            {cronError}
+            {tError(cronError)}
           </div>
         ) : null}
         {taskCaptureDebug ? (
           <details className="mt-2 rounded border border-amber-400/20 bg-amber-400/5 px-3 py-2 font-mono text-[11px] text-amber-50">
             <summary className="cursor-pointer list-none select-none">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] uppercase tracking-[0.14em] text-amber-100/75">
-                <span>Capture debug</span>
-                <span>Status: {taskCaptureDebug.lastStatus}</span>
-                <span>Visible cards: {taskCaptureDebug.visibleCardCount}</span>
-                <span>Tracked cards: {taskCaptureDebug.totalCardCount}</span>
-                <span>Detected: {taskCaptureDebug.detectedCount}</span>
+                <span>{t("Capture debug")}</span>
+                <span>{t("Status: {status}", { status: t(taskCaptureDebug.lastStatus) })}</span>
+                <span>{t("Visible cards: {count}", { count: formatTaskBoardNumber(taskCaptureDebug.visibleCardCount) })}</span>
+                <span>{t("Tracked cards: {count}", { count: formatTaskBoardNumber(taskCaptureDebug.totalCardCount) })}</span>
+                <span>{t("Detected: {count}", { count: formatTaskBoardNumber(taskCaptureDebug.detectedCount) })}</span>
               </div>
             </summary>
             <div className="mt-2 grid gap-1 text-white/80">
-              <div>Last request: {taskCaptureDebug.lastTitle ?? "None yet."}</div>
-              <div>Last task id: {taskCaptureDebug.lastTaskId ?? "-"}</div>
-              <div>Session/thread: {taskCaptureDebug.lastSessionKey ?? "-"}</div>
-              <div>Last update: {formatRelativeTime(taskCaptureDebug.lastUpdatedAt)}</div>
+              <div>{t("Last request: {title}", { title: taskCaptureDebug.lastTitle ?? t("None yet.") })}</div>
+              <div>{t("Last task id: {id}", { id: taskCaptureDebug.lastTaskId ?? "-" })}</div>
+              <div>{t("Session/thread: {session}", { session: taskCaptureDebug.lastSessionKey ?? "-" })}</div>
+              <div>{t("Last update: {time}", { time: formatRelativeTime(taskCaptureDebug.lastUpdatedAt) })}</div>
               <div>
-                Shared store:{" "}
-                {taskCaptureDebug.sharedTasksSupported
+                {t("Shared store: {status}", { status: taskCaptureDebug.sharedTasksSupported
                   ? taskCaptureDebug.sharedTasksLoading
-                    ? "Syncing."
-                    : "Available."
-                  : "Unavailable."}
+                    ? t("Syncing.")
+                    : t("Available.")
+                  : t("Unavailable.") })}
               </div>
               <div>
-                Note: {taskCaptureDebug.lastMessage ?? "Waiting for inbound request detection."}
+                {t("Note: {message}", { message: taskCaptureDebug.lastMessage ? tError(taskCaptureDebug.lastMessage) : t("Waiting for inbound request detection.") })}
               </div>
               {taskCaptureDebug.sharedTasksError ? (
                 <div className="text-rose-200">
-                  Store error: {taskCaptureDebug.sharedTasksError}
+                  {t("Store error: {message}", { message: tError(taskCaptureDebug.sharedTasksError) })}
                 </div>
               ) : null}
             </div>
@@ -339,33 +341,41 @@ export function TaskBoardView({
                         <ColumnIcon
                           className={`h-3 w-3 ${status === "working" && cards.length > 0 ? "animate-spin [animation-duration:3s]" : ""}`}
                         />
-                        {meta.label}
+                        {t(meta.label)}
                       </div>
                       <div
                         className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${meta.countClass}`}
                       >
-                        {cards.length}
+                        {formatTaskBoardNumber(cards.length)}
                       </div>
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-white/25">
-                      {meta.hint}
+                      {t(meta.hint)}
                     </div>
                   </div>
                   <div className="flex-1 space-y-2 overflow-y-auto p-3">
                     {cards.length === 0 ? (
                       <div className="rounded border border-dashed border-white/10 px-3 py-4 text-center font-mono text-[10px] uppercase tracking-[0.16em] text-white/25">
-                        Drop a card here.
+                        {t("Drop a card here.")}
                       </div>
                     ) : (
                       cards.map((card) => {
                         const platform = formatPlatform(card.channel);
                         const scheduled = formatScheduledFor(card.scheduledFor);
+                        const playbook = card.isInferred && card.source === "playbook" && card.playbookJobId
+                          ? playbooksById.get(card.playbookJobId) : undefined;
+                        const description = getLocale() === "nl" && playbook && card.description === formatPlaybookCardDescription(playbook, "en")
+                          ? formatPlaybookCardDescription(playbook) : card.description;
                         return (
                           <button
                             key={card.id}
                             type="button"
                             draggable={canEdit(card.id)}
-                            aria-label={`${card.title} — ${meta.label}.${canEdit(card.id) ? " Arrow keys to move between columns." : ""}`}
+                            aria-label={t("{title} — {status}.{hint}", {
+                              title: card.title,
+                              status: t(meta.label),
+                              hint: canEdit(card.id) ? t(" Arrow keys to move between columns.") : "",
+                            })}
                             onDragStart={(event) => {
                               event.dataTransfer.setData("text/task-card-id", card.id);
                               event.dataTransfer.effectAllowed = "move";
@@ -399,16 +409,16 @@ export function TaskBoardView({
                               </div>
                               {card.learnedSkill ? (
                                 <span
-                                  title="This task taught the agent a new skill."
+                                  title={t("This task taught the agent a new skill.")}
                                   className="rounded border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-emerald-200"
                                 >
-                                  ☤ skill
+                                  {t("☤ skill")}
                                 </span>
                               ) : null}
                             </div>
-                            {card.description ? (
+                            {description ? (
                               <div className="mt-2 line-clamp-3 text-[12px] leading-5 text-white/55">
-                                {card.description}
+                                {description}
                               </div>
                             ) : null}
                             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -428,7 +438,7 @@ export function TaskBoardView({
                                 >
                                   {card.skills.length === 1
                                     ? card.skills[0]
-                                    : `${card.skills.length} skills`}
+                                    : t("{count} skills", { count: formatTaskBoardNumber(card.skills.length) })}
                                 </CardChip>
                               ) : null}
                               {card.subagentCount > 0 ? (
@@ -436,7 +446,7 @@ export function TaskBoardView({
                                   icon={SplitSquareHorizontal}
                                   className="border-violet-400/20 text-violet-200/70"
                                 >
-                                  {card.subagentCount} subagents
+                                  {plural(card.subagentCount, "{count} subagent", "{count} subagents")}
                                 </CardChip>
                               ) : null}
                               {scheduled ? (
@@ -447,11 +457,11 @@ export function TaskBoardView({
                                   {scheduled}
                                 </CardChip>
                               ) : null}
-                              {card.runId ? <CardChip>Run linked</CardChip> : null}
-                              {card.playbookJobId ? <CardChip>Playbook</CardChip> : null}
+                              {card.runId ? <CardChip>{t("Run linked")}</CardChip> : null}
+                              {card.playbookJobId ? <CardChip>{t("Playbook")}</CardChip> : null}
                             </div>
                             <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-white/32">
-                              <span>{card.assignedAgentId ?? "Unassigned"}</span>
+                              <span>{card.assignedAgentId ?? t("Unassigned")}</span>
                               <span>{formatRelativeTime(card.lastActivityAt ?? card.updatedAt)}</span>
                             </div>
                           </button>
@@ -469,21 +479,21 @@ export function TaskBoardView({
           <aside className="flex min-h-0 flex-col border-l border-white/8 bg-black/25">
             <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/45">
-                Task Details
+                {t("Task Details")}
               </div>
               <button
                 type="button"
                 onClick={() => onSelectCard(null)}
-                aria-label="Close task details"
+                aria-label={t("Close task details")}
                 className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/40 hover:text-white/70"
               >
-                Close
+                {t("Close")}
               </button>
             </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Title
+                  {t("Title")}
                 </span>
                 <input
                   disabled={!canEdit(selectedCard.id)}
@@ -499,7 +509,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Description
+                  {t("Description")}
                 </span>
                 <textarea
                   disabled={!canEdit(selectedCard.id)}
@@ -523,18 +533,18 @@ export function TaskBoardView({
                   description: selectedCard.description,
                 }, "save")}
               >
-                Save task text
+                {t("Save task text")}
               </button>
 
               {selectedIsNative && (loadNativeTaskDetail ? (
                 <NativeTaskActivity key={selectedCard.id} taskId={selectedCard.id} load={loadNativeTaskDetail} />
               ) : (
-                <p className="text-xs text-white/55">Native task activity is unavailable on this connection.</p>
+                <p className="text-xs text-white/55">{t("Native task activity is unavailable on this connection.")}</p>
               ))}
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Status
+                  {t("Status")}
                 </span>
                 <select
                   disabled={!canEdit(selectedCard.id)}
@@ -546,7 +556,7 @@ export function TaskBoardView({
                 >
                   {STATUS_ORDER.map((status) => (
                     <option key={status} value={status}>
-                      {STATUS_META[status].label}
+                      {t(STATUS_META[status].label)}
                     </option>
                   ))}
                 </select>
@@ -554,7 +564,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Assigned agent
+                  {t("Assigned agent")}
                 </span>
                 <select
                   disabled={!canEdit(selectedCard.id)}
@@ -566,7 +576,7 @@ export function TaskBoardView({
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 >
-                  <option value="">Unassigned</option>
+                  <option value="">{t("Unassigned")}</option>
                   {agents.map((agent) => (
                     <option key={agent.agentId} value={agent.agentId}>
                       {agent.name || agent.agentId}
@@ -577,7 +587,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Platform
+                  {t("Platform")}
                 </span>
                 <input
                   disabled={selectedIsNative}
@@ -594,7 +604,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Model
+                  {t("Model")}
                 </span>
                 <input
                   disabled={selectedIsNative}
@@ -611,7 +621,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Skills (comma separated)
+                  {t("Skills (comma separated)")}
                 </span>
                 <input
                   disabled={selectedIsNative}
@@ -631,7 +641,7 @@ export function TaskBoardView({
 
               <label className="flex items-center justify-between gap-2 rounded border border-emerald-400/15 bg-emerald-400/5 px-3 py-2">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-100/70">
-                  ☤ Learned a new skill
+                  {t("☤ Learned a new skill")}
                 </span>
                 <input
                   disabled={selectedIsNative}
@@ -646,7 +656,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Linked active run
+                  {t("Linked active run")}
                 </span>
                 <select
                   disabled={selectedIsNative}
@@ -656,7 +666,7 @@ export function TaskBoardView({
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 >
-                  <option value="">No linked run</option>
+                  <option value="">{t("No linked run")}</option>
                   {activeRuns.map((run) => (
                     <option key={run.runId} value={run.runId}>
                       {run.label}
@@ -667,7 +677,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Linked playbook
+                  {t("Linked playbook")}
                 </span>
                 <select
                   disabled={selectedIsNative}
@@ -679,7 +689,7 @@ export function TaskBoardView({
                   }
                   className="rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none"
                 >
-                  <option value="">No linked playbook</option>
+                  <option value="">{t("No linked playbook")}</option>
                   {cronJobs.map((job) => (
                     <option key={job.id} value={job.id}>
                       {job.name}
@@ -690,7 +700,7 @@ export function TaskBoardView({
 
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
-                  Notes
+                  {t("Notes")}
                 </span>
                 <textarea
                   disabled={selectedIsNative}
@@ -709,16 +719,16 @@ export function TaskBoardView({
               </label>
 
               <div className="space-y-2 rounded border border-white/8 bg-white/[0.03] px-3 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-white/38">
-                <div>Source: {selectedCard.source.replaceAll("_", " ")}.</div>
-                {!selectedIsNative && selectedCard.project ? <div className="break-all">Project · {selectedCard.project}</div> : null}
+                <div>{t("Source: {source}.", { source: t(selectedCard.source.replaceAll("_", " ")) })}</div>
+                {!selectedIsNative && selectedCard.project ? <div className="break-all">{t("Project · {project}", { project: selectedCard.project })}</div> : null}
                 {selectedCard.subagentCount > 0 ? (
-                  <div>Subagents spawned: {selectedCard.subagentCount}.</div>
+                  <div>{t("Subagents spawned: {count}.", { count: formatTaskBoardNumber(selectedCard.subagentCount) })}</div>
                 ) : null}
                 {selectedCard.scheduledFor ? (
-                  <div>Scheduled: {new Date(selectedCard.scheduledFor).toLocaleString()}.</div>
+                  <div>{t("Scheduled: {time}.", { time: new Date(selectedCard.scheduledFor).toLocaleString(formatLocale()) })}</div>
                 ) : null}
-                <div>Created: {new Date(selectedCard.createdAt).toLocaleString()}.</div>
-                <div>Updated: {new Date(selectedCard.updatedAt).toLocaleString()}.</div>
+                <div>{t("Created: {time}.", { time: new Date(selectedCard.createdAt).toLocaleString(formatLocale()) })}</div>
+                <div>{t("Updated: {time}.", { time: new Date(selectedCard.updatedAt).toLocaleString(formatLocale()) })}</div>
               </div>
 
               <button
@@ -726,13 +736,13 @@ export function TaskBoardView({
                 disabled={selectedIsNative && writeCapabilities?.deleteNative !== true}
                 onClick={() => {
                   if (selectedIsNative &&
-                    !window.confirm(`Permanently delete “${selectedCard.title}” from Hermes Kanban?`)) return;
+                    !window.confirm(t("Permanently delete “{title}” from Hermes Kanban?", { title: selectedCard.title }))) return;
                   onDeleteCard(selectedCard.id);
                 }}
                 className="inline-flex items-center gap-2 rounded border border-rose-500/25 bg-rose-500/10 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-100 transition-colors hover:border-rose-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete Task
+                {t("Delete Task")}
               </button>
             </div>
           </aside>
