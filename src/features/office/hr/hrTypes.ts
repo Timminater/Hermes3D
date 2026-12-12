@@ -51,6 +51,7 @@ export type HrRequest = HrRequestInput & {
   reason: string;
   agentId: string | null;
   model: string;
+  response?: string;
 };
 
 export type HrDepartment = { department: string; maxStaff: number; budget: number };
@@ -126,6 +127,7 @@ function isRequest(value: unknown): value is HrRequest {
   return isRecord(value)
     && typeof value.id === "string" && Boolean(value.id)
     && fields(value, ["role", "department", "project", "task", "reason", "model"], isString)
+    && (value.response === undefined || isString(value.response))
     && (value.agentId === null || isString(value.agentId)) && isCount(value.cost) && isBoolean(value.temporary)
     && isNullableDate(value.dueAt) && list(value.skills, isString)
     && typeof value.status === "string" && ["pending", "running", "completed", "failed", "rejected", "planned"].includes(value.status);

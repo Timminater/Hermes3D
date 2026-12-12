@@ -72,6 +72,7 @@ it("uses both budgets, asks before submitting work, and shows funding rejection"
   expect(screen.getByText(/Current limits may block a new hire/)).toBeInTheDocument();
   expect(call.mock.calls.filter(([method]) => method === "hr.action")).toHaveLength(0);
   expect(confirmation).toHaveTextContent("QA specialist in Quality for Release");
+  expect(confirmation).toHaveTextContent("A new hire will wait for approval");
   fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm request" }));
   expect(await within(confirmation).findByRole("alert")).toHaveTextContent("Insufficient project budget");
   expect(call).toHaveBeenCalledWith("hr.action", expect.objectContaining({ type: "request", department: "Quality", project: "Release", cost: 2,
@@ -140,6 +141,41 @@ it("invalidates an open spending confirmation after an advertised HR change", as
   expect(await within(confirmation).findByRole("alert")).toHaveTextContent("HR records changed");
   expect(within(confirmation).getByRole("button", { name: "Confirm request" })).toBeDisabled();
   expect(call.mock.calls.some(([method]) => method === "hr.action")).toBe(false);
+});
+
+it("shows a dispatched result and cancels planned work through the decision confirmation", async () => {
+  const { Office, call, setSnapshot } = setup();
+  const planned = { id: "planned", role: "Editor", department: "Quality", project: "Release", task: "Edit tomorrow.",
+    skills: [], temporary: false, cost: 1, dueAt: Date.now() + 86_400_000, agentId: null, model: "", reason: "",
+    status: "planned" as const };
+  setSnapshot({ ...initial, requests: [planned, { ...planned, id: "finished", status: "completed", dueAt: null,
+    response: "Checked three release notes." }] });
+  render(<Office />);
+  fireEvent.click(await screen.findByRole("button", { name: "Staffing" }));
+  const finished = screen.getByTestId("hr-request-finished");
+  fireEvent.click(finished.querySelector("summary")!);
+  expect(within(finished).getByText("Checked three release notes.")).toBeVisible();
+  const waiting = screen.getByTestId("hr-request-planned");
+  fireEvent.click(waiting.querySelector("summary")!);
+  fireEvent.click(within(waiting).getByRole("button", { name: "Cancel planned work" }));
+  const confirmation = screen.getByRole("dialog", { name: "Cancel planned work" });
+  expect(call.mock.calls.some(([method]) => method === "hr.action")).toBe(false);
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm cancellation" }));
+  await waitFor(() => expect(call).toHaveBeenCalledWith("hr.action", expect.objectContaining({ type: "reject", requestId: "planned" })));
+});
+
+it("omits coaching and lifecycle actions for the HR Manager even when its protection flag is missing", async () => {
+  const { Office, setSnapshot } = setup();
+  setSnapshot({ ...initial, employees: [{
+    agentId: "hr-manager", name: "HR Manager", role: "HR Manager", department: "Human Resources", project: "", model: "model",
+    status: "active", skills: [], temporary: false, protected: false, busy: false, cost: 0, joinedAt: 1,
+    lastActiveAt: null, completed: 0, failed: 0, review: "", recommendations: [], probationUntil: null, expiresAt: null, canRollback: false,
+  }] });
+  render(<Office />);
+  fireEvent.click(await screen.findByRole("button", { name: "Employees" }));
+  expect(screen.getByText("Protected employees stay active. Their staffing assignments and lifecycle are locked.")).toBeInTheDocument();
+  expect(screen.queryByTestId("hr-coaching-form")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Move to standby" })).toBeNull();
 });
 
 it("does not contact HR without both advertised methods on the standalone protocol", () => {

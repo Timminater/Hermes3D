@@ -42,8 +42,9 @@ export function HrFacts({ items }: { items: { label: string; value: ReactNode }[
 
 export const hrDate = (at: number | null) => at === null ? "—" : new Date(at).toLocaleDateString();
 export const hrDateTime = (at: number) => new Date(at).toLocaleString();
-export const hrMatch = (value: string) => value.trim().toLowerCase();
+export const hrMatch = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 export const hrName = (employee: HrEmployee) => employee.name || employee.agentId;
+export const isProtectedEmployee = (employee: HrEmployee) => employee.protected || employee.agentId === "hermes" || employee.agentId === "hr-manager";
 export const uniqueNames = (names: string[]) => [...new Map(names.filter(Boolean).map((name) => [hrMatch(name), name])).values()]
   .sort((left, right) => left.localeCompare(right));
 

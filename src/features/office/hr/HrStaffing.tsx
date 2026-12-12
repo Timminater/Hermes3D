@@ -76,8 +76,8 @@ function NewRequest({ snapshot, organization, confirm, busy }: {
     const summary = `${action.role} in ${action.department} for ${action.project}.`;
     const detail = dueAt !== null
       ? `${summary} HR will record the future staffing need for review.`
-      : `${summary} HR may run the task with an available employee. ${snapshot.policy.autoHire
-        ? `A new hire can use up to ${credits} staffing credits from both budgets if policy permits.`
+      : `${summary} HR may run the task with an available employee. ${snapshot.policy.autoHire && temporary
+        ? `An automatic temporary hire can use up to ${credits} staffing credits from both budgets if policy permits.`
         : `A new hire will wait for approval and may use ${credits} staffing credits from both budgets.`}`;
     setError("");
     confirm({ action, title: "Confirm staffing request", detail, label: "Confirm request" });
@@ -147,6 +147,10 @@ function RequestCard({ snapshot, request, confirm, busy }: {
         ...(dueAt !== null ? [{ label: "Due", value: hrDateTime(dueAt) }] : []),
       ]} />
       {reason && <p className="whitespace-pre-wrap break-words text-xs text-slate-300">{reason}</p>}
+      {request.response && <div className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-2.5">
+        <h4 className="text-xs font-semibold text-emerald-100">Assignment result</h4>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-100">{request.response}</p>
+      </div>}
       {status === "pending" && <BudgetPreview snapshot={snapshot} department={department} project={project} cost={cost} />}
       {status === "pending" && <div className="flex flex-wrap gap-2">
         <button type="button" className={hrPrimary} disabled={busy} onClick={() => confirm({ action: { type: "approve", requestId: id },
@@ -155,6 +159,9 @@ function RequestCard({ snapshot, request, confirm, busy }: {
         <button type="button" className={hrButton} disabled={busy} onClick={() => confirm({ action: { type: "reject", requestId: id },
           title: "Reject vacancy", detail: `Cancel the pending request for ${role} in ${department}.`, label: "Reject request" })}>Reject</button>
       </div>}
+      {status === "planned" && <button type="button" className={`${hrButton} justify-self-start`} disabled={busy}
+        onClick={() => confirm({ action: { type: "reject", requestId: id }, title: "Cancel planned work",
+          detail: `Cancel the future staffing request for ${role} in ${department}.`, label: "Confirm cancellation" })}>Cancel planned work</button>}
     </div>
   </details>;
 }

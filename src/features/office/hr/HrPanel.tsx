@@ -8,7 +8,7 @@ import { HrPolicyPanel } from "./HrPolicyPanel";
 import { HrStaffing, REQUEST_STATUS, type HrConfirmation, type HrConfirm } from "./HrStaffing";
 import type { HrAction, HrSnapshot } from "./hrTypes";
 import { HrBadge, HrSection, hrButton, hrDanger, hrDateTime, hrInput, hrMatch, hrMuted, hrPrimary,
-  hrSurface, staffingUsage, uniqueNames } from "./hrUi";
+  hrSurface, isProtectedEmployee, staffingUsage, uniqueNames } from "./hrUi";
 import type { HrController } from "./useHr";
 
 const views = [
@@ -27,7 +27,7 @@ function Overview({ snapshot, organization, changeView }: {
   snapshot: HrSnapshot; organization?: OfficeOrganization; changeView: (view: View) => void;
 }) {
   const active = snapshot.employees.filter((employee) => employee.status === "active");
-  const available = active.filter((employee) => !employee.busy && !employee.protected).length;
+  const available = active.filter((employee) => !employee.busy && !isProtectedEmployee(employee)).length;
   const awaiting = snapshot.requests.filter((entry) => entry.status === "pending").length;
   const departments = uniqueNames([
     ...(organization?.departments.map(({ name }) => name) ?? []), ...snapshot.policy.departments.map((entry) => entry.department),
@@ -47,7 +47,7 @@ function Overview({ snapshot, organization, changeView }: {
       {[...departments, ...(unassigned ? [""] : [])].map((department) => {
         const { limits, departmentStaff, departmentCredits } = staffingUsage(snapshot, department, "");
         const busy = departmentStaff.filter((employee) => employee.status === "active" && employee.busy).length;
-        const available = departmentStaff.filter((employee) => employee.status === "active" && !employee.busy && !employee.protected).length;
+        const available = departmentStaff.filter((employee) => employee.status === "active" && !employee.busy && !isProtectedEmployee(employee)).length;
         const standby = departmentStaff.filter((employee) => employee.status === "standby").length;
         const total = departmentStaff.length;
         const seats = limits && limits.maxStaff > 0 ? Math.min(100, Math.round(total / limits.maxStaff * 100)) : 0;
@@ -68,7 +68,7 @@ function Overview({ snapshot, organization, changeView }: {
     </HrSection>
     <HrSection title="Staffing policy" actions={<button type="button" className={hrButton} onClick={() => changeView("policy")}>Edit policy</button>}>
       <div className="flex flex-wrap gap-2">
-        <HrBadge tone={snapshot.policy.autoHire ? "good" : "neutral"}>{snapshot.policy.autoHire ? "Automatic hiring" : "Hiring by approval"}</HrBadge>
+        <HrBadge tone={snapshot.policy.autoHire ? "good" : "neutral"}>{snapshot.policy.autoHire ? "Automatic temporary hiring" : "Hiring by approval"}</HrBadge>
         <HrBadge tone={snapshot.policy.autoCoach ? "good" : "neutral"}>{snapshot.policy.autoCoach ? "Automatic coaching approval" : "Coaching by approval"}</HrBadge>
       </div>
     </HrSection>

@@ -94,7 +94,7 @@ export function HrPolicyPanel({ snapshot, organization, confirm, busy }: {
       projects: draft.projects.map((entry) => ({ ...entry, project: entry.project.trim() })) };
     setError("");
     const detail = policy.autoHire
-      ? "Save these budgets and allow HR to hire and run approved work automatically within the department and project limits."
+      ? "Save these budgets and allow HR to automatically fill temporary vacancies and run the assigned tasks when both budgets permit. Permanent hires require approval."
       : "Save these budgets and require approval for new hires.";
     confirm({ action: { type: "policy", policy }, title: "Confirm HR policy", label: "Save HR policy",
       detail: `${detail}${policy.autoCoach ? " Passing coaching evaluations may be applied automatically." : " Coaching changes require manual approval."}` });
@@ -104,7 +104,7 @@ export function HrPolicyPanel({ snapshot, organization, confirm, busy }: {
     <fieldset disabled={busy} className="grid min-w-0 gap-3">
       <HrSection title="Automation">
         <label className={FLAG_STYLE}><input type="checkbox" className="mt-0.5 accent-emerald-500" checked={draft.autoHire}
-          onChange={(event) => setDraft({ ...draft, autoHire: event.target.checked })} /><span><b>Automatic hiring</b><br />Fill vacancies within both budgets when no eligible employee is available.</span></label>
+          onChange={(event) => setDraft({ ...draft, autoHire: event.target.checked })} /><span><b>Automatic temporary hiring</b><br />Fill temporary vacancies within both budgets when no eligible employee is available. Permanent hires require approval.</span></label>
         <label className={FLAG_STYLE}><input type="checkbox" className="mt-0.5 accent-emerald-500" checked={draft.autoCoach}
           onChange={(event) => setDraft({ ...draft, autoCoach: event.target.checked })} /><span><b>Automatic coaching approval</b><br />Apply candidate changes after a passing A/B test.</span></label>
       </HrSection>
@@ -118,7 +118,7 @@ export function HrPolicyPanel({ snapshot, organization, confirm, busy }: {
         </label>)}
       </HrSection>
       <HrSection title="Inactivity review">
-        <p className={hrMuted}>Days without a recorded run before each recommendation. Lifecycle changes require an operator decision.</p>
+        <p className={hrMuted}>Days without a recorded run before each recommendation. An operator decides whether to act on a recommendation. Review moves expired temporary appointments to standby when staff are idle.</p>
         <div className={hrGrid}>
           {draft.idleDays.map((days, index) => <HrField key={index} label={IDLE_LABELS[index] ?? "Review threshold"}>
             <input className={hrInput} type="number" min="1" step="1" required value={Number.isNaN(days) ? "" : days}
