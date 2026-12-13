@@ -8246,15 +8246,6 @@ function RetroOfficeScene({
               <span>{t("Add")}</span>
             </button>
           ) : null}
-          {onRenderModeChange ? (
-            <button
-              onClick={() => changeOfficeRenderMode("2d")}
-              title={t("Switch to the 2D pixel office")}
-              className="flex h-7 items-center justify-center gap-1 rounded-md border border-white/15 bg-[#120e08]/92 px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/75 transition-all backdrop-blur-sm hover:border-cyan-400/45 hover:text-cyan-100"
-            >
-              <span>2D</span>
-            </button>
-          ) : null}
           <div
             className={`flex h-7 items-center rounded-md border px-2 text-[10px] font-mono uppercase tracking-[0.12em] max-lg:order-last ${
               gatewayStatus === "connected"

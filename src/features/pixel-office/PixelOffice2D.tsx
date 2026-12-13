@@ -315,7 +315,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
         </button>
       ) : null}
 
-      {/* Controls hint — bottom center (event console and chat own the corners). */}
+      {/* Controls hint — bottom center. */}
       <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 pointer-events-none select-none">
         <div className="rounded-full bg-black/50 px-3 py-1 text-[10px] font-mono text-white/55 backdrop-blur-sm">
           {t("drag to pan · tap an agent to chat")}

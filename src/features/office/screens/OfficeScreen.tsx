@@ -967,8 +967,6 @@ export function OfficeScreen({
   const [hermesLogEntries, setHermesLogEntries] = useState<
     HermesLogEntry[]
   >([]);
-  const [hermesConsoleCollapsed, setHermesConsoleCollapsed] =
-    useState(true);
   const [hermesConsoleSearch, setHermesConsoleSearch] = useState("");
   const [hermesConsoleCopyStatus, setHermesConsoleCopyStatus] = useState<
     "idle" | "copied" | "error"
@@ -4642,6 +4640,209 @@ export function OfficeScreen({
     state.error?.trim() ||
     t("Connected to the gateway, but no agents were loaded into the office.");
 
+  const hermesConsole = showHermesConsole ? (
+    <details className="mx-3 mb-3 rounded border border-cyan-500/25 bg-black/55 text-cyan-100">
+      <summary className="cursor-pointer rounded px-3 py-2 text-xs font-medium">
+        {t("Agent Event Console")}
+      </summary>
+      <div className="border-t border-cyan-500/15 px-3 py-2 font-mono text-[10px] leading-4">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="mr-auto text-cyan-100/55">
+            {t("agents")} {state.agents.length} {t("| events")}{" "}
+            {filteredHermesLogEntries.length}/{hermesLogEntries.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void handleCopyHermesConsoleJson();
+            }}
+            className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
+          >
+            {hermesConsoleCopyStatus === "copied"
+              ? t("Copied")
+              : hermesConsoleCopyStatus === "error"
+                ? t("Copy Failed")
+                : t("Copy JSON")}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadHermesConsoleJson}
+            className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
+          >
+            {t("Download JSON")}
+          </button>
+          <button
+            type="button"
+            onClick={handleClearHermesConsole}
+            className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
+          >
+            {t("Clear")}
+          </button>
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={hermesConsoleSearch}
+                onChange={(event) =>
+                  setHermesConsoleSearch(event.target.value)
+                }
+                placeholder={t("Search logs, payloads, thinking, user text.")}
+                className="min-w-0 flex-1 rounded border border-cyan-500/20 bg-black/35 px-2 py-1 text-[10px] normal-case tracking-normal text-cyan-50 placeholder:text-cyan-100/30 focus:border-cyan-400/40 focus:outline-none"
+              />
+              {hermesConsoleSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setHermesConsoleSearch("")}
+                  className="rounded border border-cyan-500/20 px-2 py-1 text-[9px] uppercase tracking-[0.16em] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
+                >
+                  {t("Reset")}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {hermesLiveStateMatchesSearch ? (
+            <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2">
+              <div className="mb-1 text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
+                {t("Live Hermes State")}
+              </div>
+              <pre className="whitespace-pre-wrap break-words text-cyan-100/80">
+                {renderHermesHighlightedText(
+                  hermesLiveStateText,
+                  hermesConsoleSearch,
+                )}
+              </pre>
+            </div>
+          ) : (
+            <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
+              {t("Live Hermes state does not match the current search.")}
+            </div>
+          )}
+          <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
+            {t("Raw Hermes Gateway Events")}
+          </div>
+          {filteredHermesLogEntries.length === 0 ? (
+            <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
+              {hermesLogEntries.length === 0
+                ? t("No Hermes gateway events received yet.")
+                : t("No Hermes events match the current search.")}
+            </div>
+          ) : (
+            filteredHermesLogEntries.map((entry) => {
+              const isUserMessage = entry.role === "user";
+              return (
+                <div
+                  key={entry.id}
+                  className={`rounded border p-2 ${
+                    isUserMessage
+                      ? "border-amber-400/30 bg-amber-950/12"
+                      : "border-cyan-500/12 bg-cyan-950/8"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div
+                      className={`text-[9px] uppercase tracking-[0.16em] ${
+                        isUserMessage
+                          ? "text-amber-300/85"
+                          : "text-cyan-300/75"
+                      }`}
+                    >
+                      {renderHermesHighlightedText(
+                        `[${entry.timestamp}] ${entry.eventName} / ${entry.eventKind}`,
+                        hermesConsoleSearch,
+                      )}
+                    </div>
+                    {entry.role ? (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[9px] uppercase ${
+                          isUserMessage
+                            ? "bg-amber-400/15 text-amber-200"
+                            : "bg-cyan-400/10 text-cyan-200/80"
+                        }`}
+                      >
+                        {entry.role}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 whitespace-pre-wrap break-words text-cyan-100/55">
+                    {renderHermesHighlightedText(
+                      entry.summary,
+                      hermesConsoleSearch,
+                    )}
+                  </div>
+                  {entry.messageText ? (
+                    <div className="mt-2 rounded border border-amber-400/20 bg-amber-950/25 px-2 py-1 text-amber-100">
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-amber-300/75">
+                        {t("User / Message Text")}
+                      </div>
+                      <div className="mt-1 whitespace-pre-wrap break-words">
+                        {renderHermesHighlightedText(
+                          entry.messageText,
+                          hermesConsoleSearch,
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                  {entry.thinkingText ? (
+                    <div className="mt-2 rounded border border-fuchsia-400/15 bg-fuchsia-950/15 px-2 py-1 text-fuchsia-100/90">
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-fuchsia-300/70">
+                        {t("Thinking")}
+                      </div>
+                      <div className="mt-1 whitespace-pre-wrap break-words">
+                        {renderHermesHighlightedText(
+                          entry.thinkingText,
+                          hermesConsoleSearch,
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                  {entry.streamText ? (
+                    <div className="mt-2 rounded border border-cyan-400/15 bg-cyan-950/18 px-2 py-1 text-cyan-50/90">
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
+                        {t("Stream")}
+                      </div>
+                      <div className="mt-1 whitespace-pre-wrap break-words">
+                        {renderHermesHighlightedText(
+                          entry.streamText,
+                          hermesConsoleSearch,
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                  {entry.toolText ? (
+                    <div className="mt-2 rounded border border-violet-400/15 bg-violet-950/15 px-2 py-1 text-violet-100/90">
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-violet-300/70">
+                        {t("Tool Output")}
+                      </div>
+                      <div className="mt-1 whitespace-pre-wrap break-words">
+                        {renderHermesHighlightedText(
+                          entry.toolText,
+                          hermesConsoleSearch,
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-[9px] uppercase tracking-[0.16em] text-cyan-300/55">
+                      {t("Raw Payload")}
+                    </summary>
+                    <pre className="mt-1 whitespace-pre-wrap break-words text-cyan-100/45">
+                      {renderHermesHighlightedText(
+                        entry.payloadText,
+                        hermesConsoleSearch,
+                      )}
+                    </pre>
+                  </details>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </details>
+  ) : null;
+
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
       {workspaceLoadError || workspaceSaveError ? (
@@ -5214,13 +5415,16 @@ export function OfficeScreen({
             health: {
               label: t("Health"),
               content: (
-                <ProfileHealthPanel
-                  client={client}
-                  status={status}
-                  gatewayUrl={gatewayUrl}
-                  gatewayFileReads={advertisedMethods?.includes("agents.files.get") ?? false}
-                  agents={state.agents}
-                />
+                <>
+                  <ProfileHealthPanel
+                    client={client}
+                    status={status}
+                    gatewayUrl={gatewayUrl}
+                    gatewayFileReads={advertisedMethods?.includes("agents.files.get") ?? false}
+                    agents={state.agents}
+                  />
+                  {hermesConsole}
+                </>
               ),
             },
           }}
@@ -5349,218 +5553,6 @@ export function OfficeScreen({
           connectionError={gatewayError}
           connecting={status === "connecting"}
         />
-      ) : null}
-
-      {showHermesConsole ? (
-        <section className="pointer-events-auto fixed bottom-3 left-3 z-30 flex w-[520px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-cyan-500/25 bg-black/78 shadow-2xl backdrop-blur">
-          <div className="flex items-center justify-between border-b border-cyan-500/15 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-cyan-200/80">
-            <span>{t("Agent Event Console")}</span>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-cyan-100/45">
-                {t("agents")} {state.agents.length} {t("| events")}{" "}
-                {filteredHermesLogEntries.length}/{hermesLogEntries.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleCopyHermesConsoleJson();
-                }}
-                className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
-              >
-                {hermesConsoleCopyStatus === "copied"
-                  ? t("Copied")
-                  : hermesConsoleCopyStatus === "error"
-                    ? t("Copy Failed")
-                    : t("Copy JSON")}
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadHermesConsoleJson}
-                className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
-              >
-                {t("Download JSON")}
-              </button>
-              <button
-                type="button"
-                onClick={handleClearHermesConsole}
-                className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
-              >
-                {t("Clear")}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setHermesConsoleCollapsed((previous) => !previous)
-                }
-                className="rounded border border-cyan-500/20 px-2 py-0.5 text-[9px] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
-              >
-                {hermesConsoleCollapsed ? t("Expand") : t("Minimize")}
-              </button>
-            </div>
-          </div>
-          {!hermesConsoleCollapsed ? (
-            <div className="flex h-[320px] flex-col gap-3 overflow-y-auto bg-[#02090b]/96 px-3 py-2 font-mono text-[10px] leading-4">
-            <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={hermesConsoleSearch}
-                  onChange={(event) =>
-                    setHermesConsoleSearch(event.target.value)
-                  }
-                  placeholder={t("Search logs, payloads, thinking, user text.")}
-                  className="min-w-0 flex-1 rounded border border-cyan-500/20 bg-black/35 px-2 py-1 text-[10px] normal-case tracking-normal text-cyan-50 placeholder:text-cyan-100/30 focus:border-cyan-400/40 focus:outline-none"
-                />
-                {hermesConsoleSearch ? (
-                  <button
-                    type="button"
-                    onClick={() => setHermesConsoleSearch("")}
-                    className="rounded border border-cyan-500/20 px-2 py-1 text-[9px] uppercase tracking-[0.16em] text-cyan-100/70 transition-colors hover:border-cyan-400/45 hover:text-cyan-50"
-                  >
-                    {t("Reset")}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-            {hermesLiveStateMatchesSearch ? (
-              <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2">
-                <div className="mb-1 text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-                  {t("Live Hermes State")}
-                </div>
-                <pre className="whitespace-pre-wrap break-words text-cyan-100/80">
-                  {renderHermesHighlightedText(
-                    hermesLiveStateText,
-                    hermesConsoleSearch,
-                  )}
-                </pre>
-              </div>
-            ) : (
-              <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
-                {t("Live Hermes state does not match the current search.")}
-              </div>
-            )}
-            <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-              {t("Raw Hermes Gateway Events")}
-            </div>
-            {filteredHermesLogEntries.length === 0 ? (
-              <div className="rounded border border-cyan-500/10 bg-cyan-950/10 p-2 text-cyan-100/45">
-                {hermesLogEntries.length === 0
-                  ? t("No Hermes gateway events received yet.")
-                  : t("No Hermes events match the current search.")}
-              </div>
-            ) : (
-              filteredHermesLogEntries.map((entry) => {
-                const isUserMessage = entry.role === "user";
-                return (
-                  <div
-                    key={entry.id}
-                    className={`rounded border p-2 ${
-                      isUserMessage
-                        ? "border-amber-400/30 bg-amber-950/12"
-                        : "border-cyan-500/12 bg-cyan-950/8"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div
-                        className={`text-[9px] uppercase tracking-[0.16em] ${
-                          isUserMessage
-                            ? "text-amber-300/85"
-                            : "text-cyan-300/75"
-                        }`}
-                      >
-                        {renderHermesHighlightedText(
-                          `[${entry.timestamp}] ${entry.eventName} / ${entry.eventKind}`,
-                          hermesConsoleSearch,
-                        )}
-                      </div>
-                      {entry.role ? (
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] uppercase ${
-                            isUserMessage
-                              ? "bg-amber-400/15 text-amber-200"
-                              : "bg-cyan-400/10 text-cyan-200/80"
-                          }`}
-                        >
-                          {entry.role}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-1 whitespace-pre-wrap break-words text-cyan-100/55">
-                      {renderHermesHighlightedText(
-                        entry.summary,
-                        hermesConsoleSearch,
-                      )}
-                    </div>
-                    {entry.messageText ? (
-                      <div className="mt-2 rounded border border-amber-400/20 bg-amber-950/25 px-2 py-1 text-amber-100">
-                        <div className="text-[9px] uppercase tracking-[0.16em] text-amber-300/75">
-                          {t("User / Message Text")}
-                        </div>
-                        <div className="mt-1 whitespace-pre-wrap break-words">
-                          {renderHermesHighlightedText(
-                            entry.messageText,
-                            hermesConsoleSearch,
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                    {entry.thinkingText ? (
-                      <div className="mt-2 rounded border border-fuchsia-400/15 bg-fuchsia-950/15 px-2 py-1 text-fuchsia-100/90">
-                        <div className="text-[9px] uppercase tracking-[0.16em] text-fuchsia-300/70">
-                          {t("Thinking")}
-                        </div>
-                        <div className="mt-1 whitespace-pre-wrap break-words">
-                          {renderHermesHighlightedText(
-                            entry.thinkingText,
-                            hermesConsoleSearch,
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                    {entry.streamText ? (
-                      <div className="mt-2 rounded border border-cyan-400/15 bg-cyan-950/18 px-2 py-1 text-cyan-50/90">
-                        <div className="text-[9px] uppercase tracking-[0.16em] text-cyan-300/70">
-                          {t("Stream")}
-                        </div>
-                        <div className="mt-1 whitespace-pre-wrap break-words">
-                          {renderHermesHighlightedText(
-                            entry.streamText,
-                            hermesConsoleSearch,
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                    {entry.toolText ? (
-                      <div className="mt-2 rounded border border-violet-400/15 bg-violet-950/15 px-2 py-1 text-violet-100/90">
-                        <div className="text-[9px] uppercase tracking-[0.16em] text-violet-300/70">
-                          {t("Tool Output")}
-                        </div>
-                        <div className="mt-1 whitespace-pre-wrap break-words">
-                          {renderHermesHighlightedText(
-                            entry.toolText,
-                            hermesConsoleSearch,
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                    <details className="mt-2">
-                      <summary className="cursor-pointer text-[9px] uppercase tracking-[0.16em] text-cyan-300/55">
-                        {t("Raw Payload")}
-                      </summary>
-                      <pre className="mt-1 whitespace-pre-wrap break-words text-cyan-100/45">
-                        {renderHermesHighlightedText(
-                          entry.payloadText,
-                          hermesConsoleSearch,
-                        )}
-                      </pre>
-                    </details>
-                  </div>
-                );
-              })
-            )}
-            </div>
-          ) : null}
-        </section>
       ) : null}
 
       <div

@@ -60,6 +60,28 @@ test("switches the 3D office theme in place and restores it after reload", async
   await expect(scene).toHaveAttribute("data-office-theme", "classic", { timeout: 15_000 });
 });
 
+test("keeps renderer switching and event diagnostics out of the 3D office controls", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openOffice(page);
+  await expect(page.getByTestId("office-3d-scene")).toBeVisible({ timeout: 40_000 });
+  const eventConsole = page.getByText("Agent Event Console", { exact: true });
+  const copyJson = page.getByRole("button", { name: "Copy JSON" });
+  await expect(page.getByTitle("Switch to the 2D pixel office")).toHaveCount(0);
+  await expect(eventConsole).toBeHidden();
+
+  await page.getByRole("button", { name: "Open headquarters sidebar" }).press("Enter");
+  await page.getByRole("tab", { name: "Health", exact: true }).press("Enter");
+  await expect(eventConsole).toBeVisible();
+  await expect(copyJson).toBeHidden();
+  await eventConsole.press("Enter");
+  await expect(copyJson).toBeVisible();
+  await page.getByRole("button", { name: "Collapse headquarters sidebar" }).press("Enter");
+
+  await page.getByRole("button", { name: "Studio settings" }).press("Enter");
+  await page.getByRole("button", { name: /2D pixel/ }).press("Enter");
+  await expect(page.getByTitle("Switch to the 3D office")).toBeVisible({ timeout: 20_000 });
+});
+
 test.describe("Dutch 3D office", () => {
   test.use({ locale: "nl-NL" });
 
