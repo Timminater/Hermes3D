@@ -51,6 +51,7 @@ export const formatAgentSubtitleText = (value: string): string => {
 };
 
 const NAMEPLATE_ROLE_HEIGHT = 0.162;
+const AVATAR_HEIGHT = 0.79;
 
 type Plate = {
   anchor: THREE.Group;
@@ -97,9 +98,11 @@ export function AgentNameplateLayout({ children, capture }: { children: ReactNod
       const y = (1 - cameraPoint.y) * size.height / 2;
 
       if (plate.kind === "html") {
-        const fontSize = fontPixels < 18 ? "15px" : fontPixels < 24 ? "19px" : "22px";
+        const avatarPixels = AVATAR_HEIGHT * pixelsPerUnit;
+        const closeUp = avatarPixels >= 32;
+        const fontSize = avatarPixels >= 54 ? "22px" : closeUp ? "19px" : "15px";
         if (plate.label.style.fontSize !== fontSize) plate.label.style.fontSize = fontSize;
-        const roleDisplay = showRole ? "" : "none";
+        const roleDisplay = closeUp ? "" : "none";
         if (plate.role && plate.role.style.display !== roleDisplay) plate.role.style.display = roleDisplay;
         const offset = row * (plate.height + 3);
         bounds.left = x - plate.width / 2;
