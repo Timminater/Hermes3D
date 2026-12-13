@@ -1,6 +1,6 @@
 import { OfficeBuilderPanel } from "@/features/office/components/OfficeBuilderPanel";
 import { createStarterOfficeMap, normalizeOfficeMap } from "@/lib/office/schema";
-import { getPublishedOfficeMap } from "@/lib/office/store";
+import { getPublishedOfficeMap, listOfficeVersions } from "@/lib/office/store";
 
 // Read published office data from the runtime state volume on each request.
 export const dynamic = "force-dynamic";
@@ -15,10 +15,11 @@ export default function OfficeBuilderPage() {
     width: 1600,
     height: 900,
   });
-  const map = normalizeOfficeMap(getPublishedOfficeMap(WORKSPACE_ID), fallback);
+  const latest = listOfficeVersions(WORKSPACE_ID, OFFICE_ID)[0];
+  const map = normalizeOfficeMap(latest?.mapJson ?? getPublishedOfficeMap(WORKSPACE_ID), fallback);
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-background p-3">
-      <OfficeBuilderPanel initialMap={map} workspaceId={WORKSPACE_ID} officeId={OFFICE_ID} />
+      <OfficeBuilderPanel initialMap={map} initialVersionId={latest?.id} workspaceId={WORKSPACE_ID} officeId={OFFICE_ID} />
     </main>
   );
 }

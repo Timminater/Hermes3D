@@ -2,6 +2,7 @@ import type Phaser from "phaser";
 import { formatLocale, t } from "@/i18n";
 
 import type { OfficeSceneBridge } from "@/features/office/phaser/OfficeSceneBridge";
+import { attachOfficeEditor, type OfficeEditorCallbacks } from "./OfficeBuilderScene";
 import { AgentEffectsSystem } from "@/features/office/phaser/systems/AgentEffectsSystem";
 import { AmbienceSystem } from "@/features/office/phaser/systems/AmbienceSystem";
 import { LightingSystem } from "@/features/office/phaser/systems/LightingSystem";
@@ -9,8 +10,9 @@ import { LightingSystem } from "@/features/office/phaser/systems/LightingSystem"
 export const createOfficeViewerScene = (params: {
   PhaserLib: typeof import("phaser");
   bridge: OfficeSceneBridge;
+  editor?: OfficeEditorCallbacks;
 }): Phaser.Scene => {
-  const { PhaserLib, bridge } = params;
+  const { PhaserLib, bridge, editor } = params;
   const locale = formatLocale();
   const fpsFormat = locale && new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const countFormat = locale && new Intl.NumberFormat(locale);
@@ -27,6 +29,15 @@ export const createOfficeViewerScene = (params: {
     private debugGfx: Phaser.GameObjects.Graphics | null = null;
     private metricsText: Phaser.GameObjects.Text | null = null;
     private startedAt = 0;
+    private objects = new Map<string, Phaser.GameObjects.Image>();
+    private selected: Set<string> | undefined;
+
+    private fitMap() {
+      const { width, height } = bridge.getState().map.canvas;
+      const camera = this.cameras.main;
+      camera.setZoom(Math.min(camera.width / width, camera.height / height));
+      camera.centerOn(width / 2, height / 2);
+    }
 
     private createTextureGraphics() {
       const gfx = this.add.graphics();
@@ -65,6 +76,12 @@ export const createOfficeViewerScene = (params: {
       });
       this.metricsText.setScrollFactor(0);
       this.metricsText.setDepth(60_000);
+      this.events.once(PhaserLib.Scenes.Events.SHUTDOWN, this.shutdown, this);
+      if (editor) {
+        this.selected = attachOfficeEditor(this, bridge, this.objects, () => this.renderStatic(), editor);
+        this.scale.on(PhaserLib.Scale.Events.RESIZE, this.fitMap, this);
+        this.fitMap();
+      }
       this.unsubscribe = bridge.subscribe(() => {
         this.renderStatic();
       });
@@ -119,6 +136,8 @@ export const createOfficeViewerScene = (params: {
     }
 
     shutdown() {
+      this.scale.off(PhaserLib.Scale.Events.RESIZE, this.fitMap, this);
+      this.objects.clear();
       this.unsubscribe?.();
       this.unsubscribe = null;
       this.floor?.destroy();
@@ -237,6 +256,7 @@ export const createOfficeViewerScene = (params: {
       this.floor.clear();
       this.debugGfx.clear();
       this.staticLayer.clear(true, true); // Clear existing sprites
+      this.objects.clear();
 
       this.cameras.main.setBackgroundColor(state.map.canvas.backgroundColor);
 
@@ -246,14 +266,24 @@ export const createOfficeViewerScene = (params: {
           .filter((entry) => entry.layerId === layer.id)
           .sort((left, right) => left.zIndex - right.zIndex);
         for (const object of objects) {
-          if (this.textures.exists(object.assetId)) {
-            const sprite = this.add.sprite(object.x, object.y, object.assetId);
+          if (this.textures.exists(object.assetId) || editor) {
+            const texture = this.textures.exists(object.assetId) ? object.assetId : "__WHITE";
+            const sprite = this.add.image(object.x, object.y, texture);
+            if (texture === "__WHITE") sprite.setDisplaySize(32, 32).setTint(0x4679ab);
+            this.staticLayer.add(sprite);
+            this.objects.set(object.id, sprite);
             sprite.setDepth(object.zIndex);
             sprite.setAngle(object.rotation);
             sprite.setFlip(object.flipX, object.flipY);
+            sprite.setAlpha(layer.opacity);
             // If the sprite is on the floor layer, tint it slightly to recede
             if (layer.id === "floor") {
               sprite.setTint(0xdddddd);
+            }
+            if (this.selected?.has(object.id)) {
+              const bounds = sprite.getBounds();
+              this.debugGfx.lineStyle(2, 0x79e5ff, 1);
+              this.debugGfx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
             }
           } else {
             // Fallback for missing assets

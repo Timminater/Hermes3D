@@ -7,7 +7,6 @@ import {
   type OfficeDebugSettings,
   type OfficeRuntimeSettings,
 } from "@/features/office/phaser/OfficeSceneBridge";
-import { createOfficeBuilderScene } from "@/features/office/phaser/OfficeBuilderScene";
 import { createOfficeViewerScene } from "@/features/office/phaser/OfficeViewerScene";
 import type { OfficeAgentPresence } from "@/lib/office/presence";
 import type { OfficeMap } from "@/lib/office/schema";
@@ -57,15 +56,16 @@ export function OfficePhaserCanvas(props: OfficePhaserCanvasProps) {
       if (!rootRef.current) return;
       const PhaserLib = await import("phaser");
       if (canceled || !rootRef.current) return;
-      const scene =
-        mode === "builder"
-          ? createOfficeBuilderScene({
-              PhaserLib,
-              bridge,
+      const scene = createOfficeViewerScene({
+        PhaserLib,
+        bridge,
+        editor: mode === "builder"
+          ? {
               onObjectMoved: (id, x, y) => callbacksRef.current.onObjectMoved?.(id, x, y),
               onSelectionChange: (ids) => callbacksRef.current.onSelectionChange?.(ids),
-            })
-          : createOfficeViewerScene({ PhaserLib, bridge });
+            }
+          : undefined,
+      });
       const game = new PhaserLib.Game({
         type: PhaserLib.AUTO,
         parent: rootRef.current,

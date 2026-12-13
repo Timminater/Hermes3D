@@ -1,154 +1,74 @@
 import type Phaser from "phaser";
 
-import type { OfficeSceneBridge } from "@/features/office/phaser/OfficeSceneBridge";
+import type { OfficeSceneBridge } from "./OfficeSceneBridge";
 
-type OfficeBuilderRenderable =
-  | Phaser.GameObjects.Rectangle
-  | Phaser.GameObjects.Image;
-
-export const createOfficeBuilderScene = (params: {
-  PhaserLib: typeof import("phaser");
-  bridge: OfficeSceneBridge;
+export type OfficeEditorCallbacks = {
   onObjectMoved?: (id: string, x: number, y: number) => void;
   onSelectionChange?: (ids: string[]) => void;
-}): Phaser.Scene => {
-  const { PhaserLib, bridge, onObjectMoved, onSelectionChange } = params;
-
-  class BuilderScene extends PhaserLib.Scene {
-    private unsubscribe: (() => void) | null = null;
-    private layer = new Map<string, OfficeBuilderRenderable>();
-    private selected = new Set<string>();
-    private dragId: string | null = null;
-
-    constructor() {
-      super("office-builder-scene");
-    }
-
-    create() {
-      this.cameras.main.setBackgroundColor("#0f1a26");
-      this.events.once(PhaserLib.Scenes.Events.SHUTDOWN, this.releaseBridge, this);
-      this.events.once(PhaserLib.Scenes.Events.DESTROY, this.releaseBridge, this);
-      this.unsubscribe = bridge.subscribe(() => {
-        this.renderMap();
-      });
-      this.renderMap();
-      this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-        const target = this.pickObject(pointer.worldX, pointer.worldY);
-        const shiftPressed = Boolean(
-          pointer.event &&
-          typeof pointer.event === "object" &&
-          "shiftKey" in pointer.event &&
-          (pointer.event as { shiftKey?: unknown }).shiftKey === true,
-        );
-        if (!target) {
-          this.selected.clear();
-          onSelectionChange?.([]);
-          return;
-        }
-        if (shiftPressed) {
-          if (this.selected.has(target.id)) {
-            this.selected.delete(target.id);
-          } else {
-            this.selected.add(target.id);
-          }
-        } else {
-          this.selected.clear();
-          this.selected.add(target.id);
-        }
-        this.dragId = target.id;
-        onSelectionChange?.([...this.selected]);
-        this.renderMap();
-      });
-      this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-        if (!pointer.isDown || !this.dragId) return;
-        const nextX = Math.round(pointer.worldX / 16) * 16;
-        const nextY = Math.round(pointer.worldY / 16) * 16;
-        onObjectMoved?.(this.dragId, nextX, nextY);
-      });
-      this.input.on("pointerup", () => {
-        this.dragId = null;
-      });
-    }
-
-    private releaseBridge() {
-      this.events.off(PhaserLib.Scenes.Events.SHUTDOWN, this.releaseBridge, this);
-      this.events.off(PhaserLib.Scenes.Events.DESTROY, this.releaseBridge, this);
-      this.unsubscribe?.();
-      this.unsubscribe = null;
-      for (const item of this.layer.values()) {
-        item.destroy();
-      }
-      this.layer.clear();
-      this.selected.clear();
-      this.dragId = null;
-    }
-
-    private renderMap() {
-      const state = bridge.getState();
-      const keep = new Set<string>();
-      for (const object of state.map.objects) {
-        keep.add(object.id);
-        const existing = this.layer.get(object.id);
-        if (existing) {
-          // Cast to common interface for transform
-          const transform =
-            existing as unknown as Phaser.GameObjects.Components.Transform;
-          transform.setPosition(object.x, object.y);
-          transform.setAngle(object.rotation);
-
-          if (existing instanceof PhaserLib.GameObjects.Rectangle) {
-            existing.setSize(32, 32);
-            existing.setStrokeStyle(
-              this.selected.has(object.id) ? 2 : 0,
-              0x79e5ff,
-              1,
-            );
-            existing.setFillStyle(0x4f80af, 0.95);
-          } else if (existing instanceof PhaserLib.GameObjects.Image) {
-            existing.setAlpha(this.selected.has(object.id) ? 0.8 : 1);
-          }
-          continue;
-        }
-
-        let sprite: OfficeBuilderRenderable;
-        if (object.assetId === "office_bg") {
-          const img = this.add.image(object.x, object.y, "office_bg");
-          img.setOrigin(0.5, 0.5);
-          sprite = img;
-        } else {
-          const rect = this.add.rectangle(
-            object.x,
-            object.y,
-            32,
-            32,
-            0x4f80af,
-            0.95,
-          );
-          rect.setOrigin(0.5, 0.5);
-          sprite = rect;
-        }
-
-        sprite.setDepth(object.zIndex);
-        this.layer.set(object.id, sprite);
-      }
-      for (const [id, item] of this.layer) {
-        if (keep.has(id)) continue;
-        item.destroy();
-        this.layer.delete(id);
-      }
-    }
-
-    private pickObject(x: number, y: number) {
-      const map = bridge.getState().map;
-      for (let index = map.objects.length - 1; index >= 0; index -= 1) {
-        const object = map.objects[index];
-        if (Math.abs(x - object.x) <= 16 && Math.abs(y - object.y) <= 16) {
-          return object;
-        }
-      }
-      return null;
-    }
-  }
-
-  return new BuilderScene();
 };
+
+export function attachOfficeEditor(
+  scene: Phaser.Scene,
+  bridge: OfficeSceneBridge,
+  sprites: Map<string, Phaser.GameObjects.Image>,
+  redraw: () => void,
+  callbacks: OfficeEditorCallbacks,
+) {
+  const selected = new Set<string>();
+  let drag: { id: string; offsetX: number; offsetY: number; startX: number; startY: number } | null = null;
+
+  const position = (pointer: Phaser.Input.Pointer) => scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
+  const targetPosition = (pointer: Phaser.Input.Pointer, target: NonNullable<typeof drag>) => {
+    const point = position(pointer);
+    const { width, height } = bridge.getState().map.canvas;
+    return {
+      x: Math.max(0, Math.min(width, Math.round((point.x - target.offsetX) / 16) * 16)),
+      y: Math.max(0, Math.min(height, Math.round((point.y - target.offsetY) / 16) * 16)),
+    };
+  };
+
+  scene.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+    const point = position(pointer);
+    const map = bridge.getState().map;
+    const target = [...map.objects].reverse().sort((a, b) => b.zIndex - a.zIndex).find((object) => {
+      const layer = map.layers.find((item) => item.id === object.layerId);
+      return object.assetId !== "office_bg" && !layer?.locked &&
+        sprites.get(object.id)?.getBounds().contains(point.x, point.y);
+    });
+    const shift = (pointer.event as MouseEvent | undefined)?.shiftKey;
+    if (!shift || !target) selected.clear();
+    if (target) {
+      if (shift && selected.has(target.id)) selected.delete(target.id);
+      else selected.add(target.id);
+    }
+    drag = target && selected.has(target.id)
+      ? { id: target.id, offsetX: point.x - target.x, offsetY: point.y - target.y, startX: pointer.x, startY: pointer.y }
+      : null;
+    callbacks.onSelectionChange?.([...selected]);
+    redraw();
+  });
+
+  scene.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
+    if (!drag || !pointer.isDown) return;
+    const point = targetPosition(pointer, drag);
+    sprites.get(drag.id)?.setPosition(point.x, point.y);
+  });
+
+  scene.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
+    if (!drag) return;
+    const target = drag;
+    drag = null;
+    if (Math.hypot(pointer.x - target.startX, pointer.y - target.startY) >= 3) {
+      const point = targetPosition(pointer, target);
+      callbacks.onObjectMoved?.(target.id, point.x, point.y);
+    }
+    redraw();
+  });
+
+  scene.input.on("pointerupoutside", () => {
+    drag = null;
+    redraw();
+  });
+
+  return selected;
+}

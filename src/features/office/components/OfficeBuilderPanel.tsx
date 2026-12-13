@@ -1,6 +1,7 @@
 "use client";
 
 import { formatLocale, t } from "@/i18n";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { OfficePhaserCanvas } from "@/features/office/components/OfficePhaserCanvas";
@@ -9,6 +10,7 @@ import type { OfficeMap } from "@/lib/office/schema";
 
 type OfficeBuilderPanelProps = {
   initialMap: OfficeMap;
+  initialVersionId?: string;
   workspaceId: string;
   officeId: string;
 };
@@ -16,52 +18,66 @@ type OfficeBuilderPanelProps = {
 const nextId = (prefix: string) =>
   `${prefix}_${Math.random().toString(36).slice(2, 8)}_${Date.now().toString(36)}`;
 
-export function OfficeBuilderPanel({ initialMap, workspaceId, officeId }: OfficeBuilderPanelProps) {
+export function OfficeBuilderPanel({ initialMap, initialVersionId, workspaceId, officeId }: OfficeBuilderPanelProps) {
   const store = useOfficeBuilderStore(initialMap);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [message, setMessage] = useState<string>("");
+  const [saved, setSaved] = useState({ map: store.map, versionId: initialVersionId });
+  const [busy, setBusy] = useState(false);
   const [showDebug, setShowDebug] = useState(true);
   const [lightingEnabled, setLightingEnabled] = useState(true);
   const [ambienceEnabled, setAmbienceEnabled] = useState(true);
   const [thoughtEnabled, setThoughtEnabled] = useState(true);
 
   const saveVersion = async () => {
-    const versionId = `v${Date.now()}`;
-    const response = await fetch("/api/office", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "saveVersion",
-        workspaceId,
-        officeId,
-        versionId,
-        createdBy: "studio",
-        notes: "builder save",
-        map: store.map,
-      }),
-    });
-    if (!response.ok) {
+    const versionId = nextId("v");
+    const map = store.map;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/office", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "saveVersion",
+          workspaceId,
+          officeId,
+          versionId,
+          createdBy: "studio",
+          notes: "builder save",
+          map: { ...map, officeVersionId: versionId },
+        }),
+      });
+      if (!response.ok) throw new Error();
+      setSaved({ map, versionId });
+      setMessage(t("saved {version}", { version: versionId }));
+    } catch {
       setMessage(t("save failed"));
-      return;
+    } finally {
+      setBusy(false);
     }
-    setMessage(t("saved {version}", { version: versionId }));
   };
 
-  const publishLatest = async () => {
-    const response = await fetch("/api/office/publish", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        workspaceId,
-        officeId,
-        publishedBy: "studio",
-      }),
-    });
-    if (!response.ok) {
+  const publishSaved = async () => {
+    if (!saved.versionId || saved.map !== store.map) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/office/publish", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          officeId,
+          officeVersionId: saved.versionId,
+          publishedBy: "studio",
+        }),
+      });
+      if (!response.ok) throw new Error();
+      setMessage(t("published"));
+    } catch {
       setMessage(t("publish failed"));
-      return;
+    } finally {
+      setBusy(false);
     }
-    setMessage(t("published"));
   };
 
   const locale = formatLocale();
@@ -77,14 +93,16 @@ export function OfficeBuilderPanel({ initialMap, workspaceId, officeId }: Office
   );
 
   return (
-    <div className="flex h-full w-full gap-3">
-      <aside className="ui-panel w-72 shrink-0 overflow-y-auto p-3">
+    <div className="flex h-full w-full flex-col gap-3 md:flex-row">
+      <aside className="ui-panel max-h-[42%] shrink-0 overflow-y-auto p-3 md:max-h-none md:w-72">
+        <Link href="/office" className="mb-2 inline-block text-xs underline">{t("Open live office")}</Link>
+        <p className="mb-3 text-xs text-muted-foreground">{t("This editor publishes a Phaser map. Use Edit office in the live 3D office to move its furniture and desks.")}</p>
         <div className="font-mono text-[11px] text-muted-foreground">{t("builder controls")}</div>
         <div className="mt-3 flex flex-col gap-2">
-          <button type="button" className="ui-btn-secondary px-2 py-1 text-left text-xs" onClick={store.undo}>
+          <button type="button" className="ui-btn-secondary px-2 py-1 text-left text-xs" disabled={!store.canUndo} onClick={store.undo}>
             {t("undo")}
           </button>
-          <button type="button" className="ui-btn-secondary px-2 py-1 text-left text-xs" onClick={store.redo}>
+          <button type="button" className="ui-btn-secondary px-2 py-1 text-left text-xs" disabled={!store.canRedo} onClick={store.redo}>
             {t("redo")}
           </button>
           <button
@@ -157,11 +175,11 @@ export function OfficeBuilderPanel({ initialMap, workspaceId, officeId }: Office
           >
             {t("add interaction point")}
           </button>
-          <button type="button" className="ui-btn-primary px-2 py-1 text-left text-xs" onClick={saveVersion}>
+          <button type="button" className="ui-btn-primary px-2 py-1 text-left text-xs" disabled={busy} onClick={saveVersion}>
             {t("save version")}
           </button>
-          <button type="button" className="ui-btn-primary px-2 py-1 text-left text-xs" onClick={publishLatest}>
-            {t("publish active")}
+          <button type="button" className="ui-btn-primary px-2 py-1 text-left text-xs" disabled={busy || !saved.versionId || saved.map !== store.map} onClick={publishSaved}>
+            {t("Publish saved map")}
           </button>
         </div>
         <div className="mt-4 border-t border-border/50 pt-3">
@@ -200,9 +218,9 @@ export function OfficeBuilderPanel({ initialMap, workspaceId, officeId }: Office
         <div className="mt-4 text-xs text-muted-foreground">
           {t("selected {count}", { count: locale ? selectedIds.length.toLocaleString(locale) : selectedIds.length })}
         </div>
-        {message ? <div className="mt-2 text-xs text-muted-foreground">{message}</div> : null}
+        {message ? <div role="status" className="mt-2 text-xs text-muted-foreground">{message}</div> : null}
       </aside>
-      <div className="ui-panel min-h-0 flex-1 overflow-hidden p-2">
+      <div className="ui-panel min-h-0 min-w-0 flex-1 overflow-hidden p-2">
         <OfficePhaserCanvas
           mode="builder"
           map={store.map}
