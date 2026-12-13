@@ -1,6 +1,6 @@
 import { Billboard, Html, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import { AGENT_SCALE } from "@/features/retro-office/core/constants";
 import { placeNameplate, type NameplateBounds } from "@/features/retro-office/core/nameplateLayout";
@@ -202,7 +202,7 @@ export function AgentNameplate({
 
   // Html mounts a separate DOM root. Register the label after its DOM ref
   // attaches, and keep measurements out of the 3D frame loop.
-  const registerHtmlLabel = (label: HTMLDivElement | null) => {
+  const registerHtmlLabel = useCallback((label: HTMLDivElement | null) => {
     const plates = layout?.platesRef.current;
     const anchor = nameplateAnchorRef.current;
     if (!label || !plates || !anchor) return;
@@ -212,8 +212,8 @@ export function AgentNameplate({
       label,
       get role() { return htmlRoleRef.current; },
       row: (huddleSeatIndex ?? 0) % 4,
-      width: 0,
-      height: 0,
+      width: label.offsetWidth,
+      height: label.offsetHeight,
       bounds: { left: 0, right: 0, top: 0, bottom: 0 },
     };
     const observer = new ResizeObserver(() => {
@@ -226,7 +226,7 @@ export function AgentNameplate({
       observer.disconnect();
       plates.delete(plate);
     };
-  };
+  }, [huddleSeatIndex, layout]);
 
   if (!nameplateText) return null;
   if (!capture) {
