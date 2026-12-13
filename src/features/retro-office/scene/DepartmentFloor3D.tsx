@@ -12,6 +12,7 @@ import { getDeskLocations } from "../core/navigation";
 import type { RenderAgent } from "../core/types";
 import { AgentModel } from "../objects/agents";
 import { fitOfficeCameraFrame, SCENE_CAMERA_FOV } from "../systems/cameraLighting";
+import { SceneErrorBoundary } from "../systems/SceneErrorBoundary";
 import { DepartmentWingScene } from "./DepartmentWingScene";
 
 function FloorCamera({ floor: { x, y, w, h } }: { floor: DepartmentWing["floor"] }) {
@@ -97,15 +98,17 @@ export function DepartmentFloor3D({ view, onChat, onSwitchToPixel }: {
         <button type="button" onClick={onSwitchToPixel} title={t("Switch to the 2D office")}
           className="shrink-0 rounded border border-cyan-300/25 bg-slate-950/90 px-2.5 py-1.5 text-sm text-cyan-50">2D</button>
       </div>
-      <Canvas data-testid="department-floor-3d" data-department-floor={view.id}
-        dpr={[0.8, 1]} camera={{ fov: SCENE_CAMERA_FOV, near: 0.3, far: 400 }}>
-        <color attach="background" args={[theme === "forest-lodge" ? "#29352e" : "#182337"]} />
-        <hemisphereLight args={["#fff6df", "#8192b6", 2.1]} />
-        <directionalLight position={[6, 12, 8]} intensity={1.7} />
-        <FloorCamera floor={floor} />
-        <DepartmentWingScene wing={sceneWing} forestLodge={theme === "forest-lodge"} />
-        <FloorAgents actors={actors} onChat={onChat} />
-      </Canvas>
+      <SceneErrorBoundary>
+        <Canvas data-testid="department-floor-3d" data-department-floor={view.id}
+          dpr={[0.8, 1]} camera={{ fov: SCENE_CAMERA_FOV, near: 0.3, far: 400 }}>
+          <color attach="background" args={[theme === "forest-lodge" ? "#29352e" : "#182337"]} />
+          <hemisphereLight args={["#fff6df", "#8192b6", 2.1]} />
+          <directionalLight position={[6, 12, 8]} intensity={1.7} />
+          <FloorCamera floor={floor} />
+          <DepartmentWingScene wing={sceneWing} forestLodge={theme === "forest-lodge"} />
+          <FloorAgents actors={actors} onChat={onChat} />
+        </Canvas>
+      </SceneErrorBoundary>
     </div>
   );
 }

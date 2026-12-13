@@ -83,7 +83,7 @@ test("switches the same live office between the ground floor and the department 
   await expect(upper.getByRole("button", { name: "Ada" })).toHaveCount(0);
   await upper.getByRole("button", { name: "Sam" }).click();
   const chat = page.getByTestId("office-chat-viewport");
-  await expect(chat.getByRole("combobox")).toHaveValue("sam");
+  await expect(chat.getByRole("combobox", { name: "Chatagent" })).toHaveValue("sam");
   await expect(chat.getByRole("option", { name: "Ada" })).toBeAttached();
   await chat.getByRole("button", { name: "Chat sluiten" }).click();
   await page.getByTitle("Naar het 2D-kantoor").click();
