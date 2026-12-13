@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({ locale: "nl-NL" });
 
 test("switches the same live office between the ground floor and the department floors", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 430, height: 760 });
   const gateway = "http://localhost:9119";
   const savedAssignments = { "saved-hq-desk": "ada", "office-room:lead:support:desk:1": "sam" };
@@ -37,6 +37,10 @@ test("switches the same live office between the ground floor and the department 
         revision: 1, departments: [
           { id: "engineering", name: "Ontwikkeling", leadId: null },
           { id: "support", name: "Ondersteuning", leadId: "sam" },
+          ...Array.from({ length: 12 }, (_, index) => {
+            const number = String(index + 1).padStart(2, "0");
+            return { id: `team-${number}`, name: `Team ${number}`, leadId: null };
+          }),
         ], members: [
           { agentId: "ada", departmentId: "engineering", role: "", managerId: null },
           { agentId: "sam", departmentId: "support", role: "", managerId: null },
@@ -66,19 +70,34 @@ test("switches the same live office between the ground floor and the department 
   await expect(page.getByTestId("office-3d-scene")).toBeVisible({ timeout: 40_000 });
   await page.getByRole("button", { name: "Studio-instellingen" }).press("Enter");
   await page.getByRole("combobox", { name: "Indeling van het 3D-kantoor" }).selectOption({ label: "Afdelingsverdiepingen" });
-  const picker = page.getByRole("combobox", { name: "Verdieping" });
-  await expect(picker).toHaveValue("ground");
-  await expect(picker.getByRole("option", { name: "1 · Ontwikkeling (1)" })).toBeAttached();
-  await expect(picker.getByRole("option", { name: "2 · Ondersteuning (1)" })).toBeAttached();
+  const picker = page.getByRole("navigation", { name: "Verdieping" });
+  const ground = picker.getByRole("button", { name: "0 · Begane grond" });
+  const engineering = picker.getByRole("button", { name: "1 · Ontwikkeling (1)" });
+  const support = picker.getByRole("button", { name: "2 · Ondersteuning (1)" });
+  await expect(ground).toHaveAttribute("aria-current", "location");
+  await expect(engineering).toBeVisible();
+  await expect(engineering.getByText("Ontwikkeling", { exact: true })).toBeHidden();
+  const compactRail = await picker.boundingBox();
+  expect(compactRail?.x).toBeLessThan(20);
+  expect(compactRail?.width).toBeLessThan(80);
+  await picker.getByRole("button", { name: "14 · Team 12 (0)" }).scrollIntoViewIfNeeded();
+  await expect(ground).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await engineering.scrollIntoViewIfNeeded();
+  await expect(engineering.getByText("Ontwikkeling", { exact: true })).toBeVisible();
+  expect((await picker.boundingBox())?.width).toBeGreaterThan(180);
+  await page.setViewportSize({ width: 430, height: 760 });
+  await expect(engineering.getByText("Ontwikkeling", { exact: true })).toBeHidden();
   await expect(page.getByTestId("office-3d-scene")).toHaveAttribute("data-office-layout", "floors");
 
-  await picker.selectOption("office-room:department:engineering");
+  await engineering.press("Enter");
+  await expect(engineering).toHaveAttribute("aria-current", "location");
   const upper = page.getByTestId("department-floor-3d");
   await expect(upper).toHaveAttribute("data-department-floor", "office-room:department:engineering");
   await expect(upper.getByRole("button", { name: "Ada" })).toBeVisible();
   await expect(upper.getByRole("button", { name: "Sam" })).toHaveCount(0);
   await expect(page.getByTestId("office-3d-scene")).toHaveCount(0);
-  await picker.selectOption("office-room:department:support");
+  await support.click();
   await expect(upper.getByRole("button", { name: "Sam" })).toBeVisible();
   await expect(upper.getByRole("button", { name: "Ada" })).toHaveCount(0);
   await upper.getByRole("button", { name: "Sam" }).click();
@@ -88,11 +107,11 @@ test("switches the same live office between the ground floor and the department 
   await chat.getByRole("button", { name: "Chat sluiten" }).click();
   await page.getByTitle("Naar het 2D-kantoor").click();
   await expect(page.locator('[data-department-floor="office-room:department:support"] canvas')).toBeVisible();
-  await expect(picker).toHaveValue("office-room:department:support");
-  await picker.selectOption("ground");
+  await expect(support).toHaveAttribute("aria-current", "location");
+  await ground.click();
   await expect(page.locator('[data-office-layout="floors"] canvas')).toBeVisible();
   await expect(page.locator("[data-department-floor]")).toHaveCount(0);
-  await expect(picker).toHaveValue("ground");
+  await expect(ground).toHaveAttribute("aria-current", "location");
   expect(connected).toBe(1);
   expect(writes).toEqual([]);
 });

@@ -2,6 +2,7 @@
   "Department offices": "Afdelingskantoren",
   "Department floors": "Afdelingsverdiepingen",
   "Office floor": "Verdieping",
+  "Ground floor": "Begane grond",
   "0 · Ground floor": "0 · Begane grond",
   "{number} · {department} ({count})": "{number} · {department} ({count})",
   "Switch to the 2D office": "Naar het 2D-kantoor",
