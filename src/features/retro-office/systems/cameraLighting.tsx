@@ -133,7 +133,7 @@ export function resolveOfficeCameraPreset(
   overview: CameraPreset,
 ): CameraPreset {
   if (layout === "departments") return key === "overview" ? overview : CAMERA_PRESETS[key];
-  if (layout === "standard") return CAMERA_PRESETS[key];
+  if (layout === "standard" || layout === "floors") return CAMERA_PRESETS[key];
   if (key === "overview") return overview;
   const target = COURTYARD_CAMERA_TARGETS[key];
   const { zoom } = CAMERA_PRESETS[key];

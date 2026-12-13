@@ -9,7 +9,7 @@ const preferenceKey = "hermes-office-layout-v1";
 export function loadOfficeLayout(): OfficeLayout {
   try {
     const stored = localStorage.getItem(preferenceKey);
-    return stored === "courtyard" || stored === "departments" ? stored : "standard";
+    return stored === "courtyard" || stored === "departments" || stored === "floors" ? stored : "standard";
   } catch {
     return "standard";
   }

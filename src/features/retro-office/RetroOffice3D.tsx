@@ -54,6 +54,7 @@ import {
   getCourtyardApproach,
   getCourtyardServerTarget,
   type OfficeLayout,
+  type OfficeLayoutPreference,
 } from "@/features/retro-office/core/courtyardLayout";
 import {
   courtyardFurnitureNamespace,
@@ -2680,15 +2681,22 @@ function OfficeCanvas({
   );
 }
 
-type RetroOffice3DProps = Omit<ComponentProps<typeof RetroOfficeScene>, "officeLayout" | "onOfficeLayoutChange">;
+type RetroOffice3DProps = Omit<ComponentProps<typeof RetroOfficeScene>, "officeLayout" | "onOfficeLayoutChange"> & {
+  layoutPreference?: OfficeLayoutPreference;
+};
 
-export function RetroOffice3D(props: RetroOffice3DProps) {
+export function RetroOffice3D({ layoutPreference, ...props }: RetroOffice3DProps) {
   const allowsLayoutChange = !props.readOnly && !props.streamOutput && props.layoutPreset !== "lobby";
-  const [officeLayout, setOfficeLayout] = useState<OfficeLayout>(loadOfficeLayout);
+  const [storedLayout, setOfficeLayout] = useState<OfficeLayout>(loadOfficeLayout);
+  const officeLayout = layoutPreference?.layout ?? storedLayout;
   const changeLayout = useCallback((layout: OfficeLayout) => {
+    if (layoutPreference) {
+      layoutPreference.onChange(layout);
+      return;
+    }
     saveOfficeLayout(layout);
     setOfficeLayout(layout);
-  }, []);
+  }, [layoutPreference]);
 
   if (allowsLayoutChange && officeLayout === "courtyard") {
     return <CourtyardOffice {...props} key={props.storageNamespace} onOfficeLayoutChange={changeLayout} />;
@@ -2807,6 +2815,7 @@ function RetroOfficeScene({
   renderMode = "3d",
   onRenderModeChange,
   renderModeRequestRef,
+  viewSwitchRequestRef,
   atmAnalytics = null,
   feedEvents = EMPTY_FEED_EVENTS,
   gatewayStatus = "disconnected",
@@ -2935,6 +2944,7 @@ function RetroOfficeScene({
   renderMode?: OfficeRenderMode;
   onRenderModeChange?: (mode: OfficeRenderMode) => void;
   renderModeRequestRef?: RefObject<((mode: OfficeRenderMode) => void) | null>;
+  viewSwitchRequestRef?: RefObject<((switchView: () => boolean | void) => void) | null>;
   atmAnalytics?: OfficeUsageAnalyticsParams | null;
   feedEvents?: FeedEvent[];
   gatewayStatus?: string;
@@ -4077,7 +4087,7 @@ function RetroOfficeScene({
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
   useEffect(() => {
     if (!onStandardDeskInventoryChange) return;
-    const ready = officeLayout === "standard" && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
+    const ready = (officeLayout === "standard" || officeLayout === "floors") && !readOnly && !editMode && sharedFurnitureHydrated && !layoutSaving && !layoutSaveError &&
       lastFurnitureSavedRef.current === furniture;
     onStandardDeskInventoryChange(ready ? deskItems : null);
     return () => onStandardDeskInventoryChange(null);
@@ -4152,13 +4162,13 @@ function RetroOfficeScene({
   }, [courtyard, furniture, layoutSaveError, layoutSaving, onSaveSharedFurniture, readOnly, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
 
   const switchingRendererRef = useRef(false);
-  const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
-    if (!onRenderModeChange || switchingRendererRef.current || furnitureWritesClosedRef.current) return;
-    if (mode !== "2d" || !sharedFurnitureHydrated) {
-      onRenderModeChange(mode);
+  const switchOfficeView = useCallback((switchView: () => boolean | void) => {
+    if (switchingRendererRef.current || furnitureWritesClosedRef.current || layoutSaveErrorRef.current) return;
+    if (!sharedFurnitureHydrated) {
+      if (!courtyard && !onSaveSharedFurniture) saveFurniture(furnitureRef.current, storageNamespace);
+      switchView();
       return;
     }
-    if (layoutSaveErrorRef.current) return;
     switchingRendererRef.current = true;
     void finishSharedFurnitureSwitch({
       readDraft: () => furnitureRef.current,
@@ -4166,13 +4176,16 @@ function RetroOfficeScene({
       readPending: () => layoutWriteRef.current,
       save: saveFurnitureToWorkspace,
       switchRenderer: () => {
-        furnitureWritesClosedRef.current = true;
-        onRenderModeChange(mode);
+        if (switchView() !== false) furnitureWritesClosedRef.current = true;
       },
     }).finally(() => {
       switchingRendererRef.current = false;
     });
-  }, [onRenderModeChange, saveFurnitureToWorkspace, sharedFurnitureHydrated]);
+  }, [courtyard, onSaveSharedFurniture, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+
+  const changeOfficeRenderMode = useCallback((mode: OfficeRenderMode) => {
+    if (mode === "2d" && onRenderModeChange) switchOfficeView(() => onRenderModeChange(mode));
+  }, [onRenderModeChange, switchOfficeView]);
   useEffect(() => {
     if (!renderModeRequestRef) return;
     renderModeRequestRef.current = changeOfficeRenderMode;
@@ -4180,27 +4193,15 @@ function RetroOfficeScene({
   }, [changeOfficeRenderMode, renderModeRequestRef]);
 
   const changeOfficeLayout = useCallback((layout: OfficeLayout) => {
-    if (!onOfficeLayoutChange || layout === officeLayout || switchingRendererRef.current ||
-      furnitureWritesClosedRef.current || layoutSaveErrorRef.current) return;
-    if (!sharedFurnitureHydrated) {
-      if (!courtyard && !onSaveSharedFurniture) saveFurniture(furnitureRef.current, storageNamespace);
-      onOfficeLayoutChange(layout);
-      return;
-    }
-    switchingRendererRef.current = true;
-    void finishSharedFurnitureSwitch({
-      readDraft: () => furnitureRef.current,
-      readSaved: () => lastFurnitureSavedRef.current,
-      readPending: () => layoutWriteRef.current,
-      save: saveFurnitureToWorkspace,
-      switchRenderer: () => {
-        furnitureWritesClosedRef.current = true;
-        onOfficeLayoutChange(layout);
-      },
-    }).finally(() => {
-      switchingRendererRef.current = false;
-    });
-  }, [courtyard, officeLayout, onOfficeLayoutChange, onSaveSharedFurniture, saveFurnitureToWorkspace, sharedFurnitureHydrated, storageNamespace]);
+    if (!onOfficeLayoutChange || layout === officeLayout) return;
+    switchOfficeView(() => onOfficeLayoutChange(layout));
+  }, [officeLayout, onOfficeLayoutChange, switchOfficeView]);
+
+  useLayoutEffect(() => {
+    if (!viewSwitchRequestRef) return;
+    viewSwitchRequestRef.current = switchOfficeView;
+    return () => { viewSwitchRequestRef.current = null; };
+  }, [viewSwitchRequestRef, switchOfficeView]);
 
   const restoreSharedLayout = () => {
     if (sharedFurniture === undefined || sharedFurnitureRevision === undefined) return;

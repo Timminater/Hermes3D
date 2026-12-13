@@ -13,7 +13,8 @@ import type { OfficeAudioSettingsProps } from "@/features/office/components/pane
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import type { OfficeOrganization } from "@/features/office/organization/organizationState";
 import type { OfficeRenderMode } from "@/features/office/renderMode";
-import type { OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
+import type { OfficeLayout, OfficeLayoutPreference } from "@/features/retro-office/core/courtyardLayout";
+import type { DepartmentFloorView } from "@/features/office/organization/departmentFloorViews";
 import { loadOfficeLayout, saveOfficeLayout } from "@/features/retro-office/core/courtyardPersistence";
 import { buildDepartmentRoomPlan } from "@/features/retro-office/core/departmentRooms";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
@@ -23,7 +24,7 @@ import {
   buildPixelAgentInputs,
   isCleaningActive,
 } from "@/features/pixel-office/buildPixelInputs";
-import { allocatePixelRoomDesks, buildDepartmentPixelMap } from "@/features/pixel-office/map/departmentMap";
+import { allocatePixelRoomDesks, buildDepartmentPixelFloor, buildDepartmentPixelMap } from "@/features/pixel-office/map/departmentMap";
 import { buildHermesHqMap } from "@/features/pixel-office/map/hermesHqMap";
 import {
   createPixelSceneBridge,
@@ -41,6 +42,8 @@ type ContextMenuState = {
 export type PixelOffice2DProps = {
   agents: OfficeAgent[];
   organization?: OfficeOrganization;
+  layoutPreference?: OfficeLayoutPreference;
+  departmentFloor?: DepartmentFloorView;
   deskAssignmentByDeskUid?: Readonly<Record<string, string>>;
   animationState?: OfficeAnimationState | null;
   streamingTextByAgentId?: Record<string, string | null>;
@@ -87,6 +90,8 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
   const {
     agents,
     organization,
+    layoutPreference,
+    departmentFloor,
     deskAssignmentByDeskUid,
     animationState = null,
     streamingTextByAgentId = {},
@@ -109,26 +114,33 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
   const bridgeRef = useRef<PixelSceneBridge | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [officeLayout, setOfficeLayout] = useState(loadOfficeLayout);
-  const layout = officeLayout === "departments" ? "departments" : "standard";
+  const [storedLayout, setOfficeLayout] = useState(loadOfficeLayout);
+  const officeLayout = layoutPreference?.layout ?? storedLayout;
+  const layout = officeLayout === "courtyard" ? "standard" : officeLayout;
   const changeLayout = useCallback((next: OfficeLayout) => {
+    if (layoutPreference) {
+      layoutPreference.onChange(next);
+      return;
+    }
     saveOfficeLayout(next);
     setOfficeLayout(next);
-  }, []);
+  }, [layoutPreference]);
 
   const roomPlan = useMemo(
-    () => layout === "departments" ? buildDepartmentRoomPlan(organization) : null,
-    [layout, organization],
+    () => departmentFloor?.plan ?? (layout === "departments" ? buildDepartmentRoomPlan(organization) : null),
+    [departmentFloor?.plan, layout, organization],
   );
   const hq = useMemo(buildHermesHqMap, []);
-  const roomGeometry = useMemo(() => roomPlan ? JSON.stringify(roomPlan.rooms) : null, [roomPlan]);
-  const buildMap = useEffectEvent(() => roomPlan ? buildDepartmentPixelMap(roomPlan, hq) : hq);
-  const roomDeskByAgentId = useMemo(() => roomPlan ? allocatePixelRoomDesks({
+  const roomGeometry = useMemo(() => roomPlan ? JSON.stringify([Boolean(departmentFloor), roomPlan.rooms]) : null, [departmentFloor, roomPlan]);
+  const buildMap = useEffectEvent(() => departmentFloor
+    ? buildDepartmentPixelFloor(departmentFloor.plan)
+    : roomPlan ? buildDepartmentPixelMap(roomPlan, hq) : hq);
+  const roomDeskByAgentId = useMemo(() => departmentFloor?.deskByAgentId ?? (roomPlan ? allocatePixelRoomDesks({
     sharedDesks: hq.desks,
     plan: roomPlan,
     agentIds: agents.map((agent) => agent.id),
     assignments: deskAssignmentByDeskUid,
-  }) : undefined, [agents, deskAssignmentByDeskUid, hq.desks, roomPlan]);
+  }) : undefined), [agents, departmentFloor, deskAssignmentByDeskUid, hq.desks, roomPlan]);
 
   if (!bridgeRef.current) {
     bridgeRef.current = createPixelSceneBridge({
@@ -232,6 +244,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
     <div
       className="relative h-full w-full overflow-hidden bg-[#6fb544]"
       data-office-layout={layout}
+      data-department-floor={departmentFloor?.id}
       data-department-count={organization?.departments.length ?? 0}
     >
       <div className="absolute inset-0" ref={rootRef} />
