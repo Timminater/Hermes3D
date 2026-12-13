@@ -6,7 +6,7 @@ test("moves a desk in one edit and publishes the version that was saved", async 
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/office", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/office/publish", (route) => route.fulfill({ json: {} }));
-  await page.goto("/office/builder");
+  await page.goto("/office/map-builder");
 
   const canvas = page.locator("canvas");
   await expect(canvas).toBeVisible({ timeout: 30_000 });

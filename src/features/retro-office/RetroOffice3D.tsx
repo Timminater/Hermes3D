@@ -2746,6 +2746,7 @@ function RetroOfficeScene({
   officeCenterSignal = 0,
   animationState = null,
   readOnly = false,
+  initialEditMode = false,
   streamOutput,
   streamSpeakerId = null,
   storageNamespace = "default",
@@ -2871,6 +2872,7 @@ function RetroOfficeScene({
     | "jukeboxHoldByAgentId"
   > | null;
   readOnly?: boolean;
+  initialEditMode?: boolean;
   streamOutput?: StreamOutputConfig;
   streamSpeakerId?: string | null;
   storageNamespace?: string;
@@ -3091,11 +3093,13 @@ function RetroOfficeScene({
           : defaultRemoteLayoutFurniture,
     [defaultRemoteLayoutFurniture, remoteLayoutSnapshot, remoteOfficeEnabled],
   );
-  const [editMode, setEditMode] = useState(false);
+  const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
+  const [editing, setEditMode] = useState(initialEditMode);
+  const editMode = editing && !readOnly && (!onSaveSharedFurniture || sharedFurnitureHydrated);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [hoverUid, setHoverUid] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState>({ kind: "idle" });
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(initialEditMode);
   const [ghostPos, setGhostPos] = useState<[number, number, number] | null>(
     null,
   );
@@ -4068,7 +4072,6 @@ function RetroOfficeScene({
   const lastFurnitureSavedRef = useRef<FurnitureItem[] | null>(null);
   const layoutWriteRef = useRef<Promise<boolean> | null>(null);
   const pendingDeskResets = useRef(new Set<string>());
-  const [sharedFurnitureHydrated, setSharedFurnitureHydrated] = useState(false);
   const [layoutSaving, setLayoutSaving] = useState(false);
   const layoutSaveErrorRef = useRef<string | null>(null);
   const [layoutSaveError, setLayoutSaveError] = useState<string | null>(null);
@@ -6047,6 +6050,11 @@ function RetroOfficeScene({
   };
 
   const toggleEdit = () => {
+    if (editMode && initialEditMode) {
+      const location = new URL(window.location.href);
+      location.searchParams.delete("edit");
+      window.history.replaceState(window.history.state, "", location);
+    }
     setEditMode((prev) => {
       if (prev) {
         setSelectedUid(null);

@@ -1,16 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubStudioRoute } from "./helpers/studioRoute";
 
-async function openOffice(page: Page) {
+async function openOffice(page: Page, path = "/office", renderMode = "3d") {
   await page.setViewportSize({ width: 440, height: 400 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.addInitScript(() => {
-    localStorage.setItem("hermes-office-render-mode-v1", "3d");
+  await page.addInitScript((mode) => {
+    localStorage.setItem("hermes-office-render-mode-v1", mode);
     localStorage.setItem("hermes-office-graphics-quality-v1", "low");
     // Keep input responsive when Chromium renders the office in software.
     window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 100);
     window.cancelAnimationFrame = (handle) => window.clearTimeout(handle);
-  });
+  }, renderMode);
   await page.route("https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@*/**", (route) => route.abort());
   await stubStudioRoute(page);
   await page.routeWebSocket("**/api/gateway/ws", (route) => route.close({ code: 1012, reason: "offline fixture" }));
@@ -23,9 +23,23 @@ async function openOffice(page: Page) {
   const preferencesResponse = page.waitForResponse((response) =>
     response.url().endsWith("/api/office/preferences") && response.request().method() === "GET",
   );
-  await page.goto("/office");
+  await page.goto(path);
   expect(await (await preferencesResponse).json()).toEqual({ preferences });
 }
+
+test("builder opens the live office editor without replacing the renderer preference", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openOffice(page, "/office/builder", "2d");
+  await expect(page).toHaveURL(/\/office\?edit=1$/);
+  await expect(page.getByTestId("office-3d-scene")).toBeVisible({ timeout: 40_000 });
+  const done = page.getByTitle("Done editing");
+  await expect(done).toBeEnabled();
+  await expect(page.getByText("Edit Mode", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("hermes-office-render-mode-v1"))).toBe("2d");
+  await done.press("Enter");
+  await expect(page).toHaveURL(/\/office$/);
+  await expect(page.getByTitle("Edit office")).toBeVisible();
+});
 
 test("switches the 3D office theme in place and restores it after reload", async ({ page }) => {
   test.setTimeout(240_000);

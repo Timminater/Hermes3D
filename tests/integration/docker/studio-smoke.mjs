@@ -34,7 +34,10 @@ assert.equal((await fetch(origin + "/api/health")).status, 401);
 
 const settingsUrl = origin + "/api/studio";
 if (mode === "write") {
-  const builder = await fetch(origin + "/office/builder", { headers });
+  const editor = await fetch(origin + "/office/builder", { headers, redirect: "manual" });
+  assert.equal(editor.status, 307);
+  assert.equal(editor.headers.get("location"), "/office?edit=1");
+  const builder = await fetch(origin + "/office/map-builder", { headers });
   assert.equal(builder.status, 200);
   assert.ok((await builder.text()).includes("builder controls"), "Missing office builder controls.");
   const crossOrigin = await fetch(settingsUrl, {

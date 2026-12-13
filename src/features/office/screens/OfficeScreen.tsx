@@ -866,10 +866,12 @@ const inferRunningFromAgentSessions = async (params: {
 
 type OfficeScreenProps = {
   showHermesConsole?: boolean;
+  initialEditMode?: boolean;
 };
 
 export function OfficeScreen({
   showHermesConsole = true,
+  initialEditMode = false,
 }: OfficeScreenProps) {
   // Patch Hermes Phase 2: avoid useSearchParams() at component root — it
   // suspends during hydration in Next.js dev mode and keeps the parent
@@ -1076,8 +1078,8 @@ export function OfficeScreen({
   const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode | null>(null);
   const request3dRenderMode = useRef<((mode: OfficeRenderMode) => void) | null>(null);
   useEffect(() => {
-    setOfficeRenderMode(resolveInitialOfficeRenderMode());
-  }, []);
+    setOfficeRenderMode(initialEditMode ? "3d" : resolveInitialOfficeRenderMode());
+  }, [initialEditMode]);
   const [pixelKanbanOpen, setPixelKanbanOpen] = useState(false);
   const closePixelKanban = useCallback(() => setPixelKanbanOpen(false), []);
   const handleOfficeRenderModeChange = useCallback((mode: OfficeRenderMode) => {
@@ -4983,6 +4985,7 @@ export function OfficeScreen({
         ) : (
         <RetroOffice3D
           agents={sceneAgents}
+          initialEditMode={initialEditMode}
           organization={officeOrganization.sceneOrganization}
           storageNamespace={activeFloor.id}
           layoutPreset="office"

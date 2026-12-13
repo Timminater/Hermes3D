@@ -51,7 +51,7 @@ Today it can sit on top of:
 In practical terms, this app gives you:
 
 - a live `/office` retro-office environment where agents appear as workers moving through a shared 3D world
-- an `/office/builder` surface for editing and publishing office layouts
+- a direct link to edit the live 3D office at `/office/builder` and a separate Phaser map editor at `/office/map-builder`
 - a gateway-first architecture that keeps runtime state in the connected backend while Studio stores local UI preferences
 - a backend-neutral runtime seam inside Studio so additional providers can be integrated without rewriting the whole UI
 
@@ -341,7 +341,7 @@ After signing in, check `/api/health` for `ok: true`, the build ID in the JSON b
 
 ## Current Limitations
 
-- The immersive retro office (`/office`) and the Phaser builder (`/office/builder`) are related but still separate stacks.
+- `/office/builder` opens the same live 3D office as `/office` with its furniture editor active. The separate Phaser map editor at `/office/map-builder` still supports saved drafts and publishing.
 - The app keeps gateway secrets out of browser persistent storage, but the current connection flow still loads the upstream URL/token into browser memory at runtime.
 - Voice transcription is not bundled. `/api/office/voice/transcribe` returns `501 Not Implemented`, so voice notes must be transcribed by an external provider before they reach the office.
 - Local Spotify auth for `SOUNDHERMES` currently stores an access token only. Refresh-token handling is not implemented yet, so local Spotify auth may need to be repeated after the token expires.

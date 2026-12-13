@@ -37,12 +37,15 @@ export default async function OfficePage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const showHermesConsole = readDebugFlag(process.env.DEBUG);
-  const streamOutput = resolveStreamOutput(await searchParams);
+  const params = await searchParams;
+  const streamOutput = resolveStreamOutput(params);
 
   return (
     <AgentStoreProvider>
       <Suspense fallback={streamOutput ? <div className="h-full bg-black" /> : <OfficeLoadingFallback />}>
-        {streamOutput ? <OfficeStreamScreen config={streamOutput} /> : <OfficeScreen showHermesConsole={showHermesConsole} />}
+        {streamOutput
+          ? <OfficeStreamScreen config={streamOutput} />
+          : <OfficeScreen showHermesConsole={showHermesConsole} initialEditMode={params.edit === "1"} />}
       </Suspense>
     </AgentStoreProvider>
   );
