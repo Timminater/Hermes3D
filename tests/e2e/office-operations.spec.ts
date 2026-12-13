@@ -214,6 +214,7 @@ test("shares the department layout between Pixel and 3D without saving generated
   const fonts = new Map([
     ["codepoint-index/plane0/0-ff.json", "0-ff.json"],
     ["font-meta/latin.json", "latin.json"],
+    ["font-files/latin/sans-serif.normal.100.woff", "noto-sans-latin.woff"],
     ["font-files/latin/sans-serif.normal.400.woff", "noto-sans-latin.woff"],
   ]);
   await page.route("https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@*/**", (route) => {
