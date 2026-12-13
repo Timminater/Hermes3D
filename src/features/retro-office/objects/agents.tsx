@@ -74,6 +74,7 @@ export const AgentModel = memo(function AgentModel({
   );
   const [modelLoaded, setModelLoaded] = useState(false);
   const statusDotMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const statusDotRef = useRef<HTMLSpanElement>(null);
   const pulseRingRef = useRef<THREE.Mesh>(null);
   const pulseRingMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const leftEyeRef = useRef<THREE.Mesh>(null);
@@ -338,10 +339,10 @@ export const AgentModel = memo(function AgentModel({
     const isError = agent.status === "error";
     const isAway = agent.state === "away";
 
-    if (statusDotMatRef.current) {
-      statusDotMatRef.current.color.set(
-        isError ? "#ef4444" : working ? "#22c55e" : "#f59e0b",
-      );
+    const statusColor = isError ? "#ef4444" : working ? "#22c55e" : "#f59e0b";
+    statusDotMatRef.current?.color.set(statusColor);
+    if (statusDotRef.current) {
+      statusDotRef.current.style.backgroundColor = statusColor;
     }
 
     if (pulseRingRef.current && pulseRingMatRef.current) {
@@ -1181,6 +1182,7 @@ export const AgentModel = memo(function AgentModel({
           color={color}
           huddleSeatIndex={huddleSeatIndex}
           statusDotMatRef={statusDotMatRef}
+          statusDotRef={statusDotRef}
         />
       ) : null}
       <group ref={awayBubbleRef} visible={false}>

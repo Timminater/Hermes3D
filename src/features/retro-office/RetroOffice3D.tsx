@@ -6916,7 +6916,7 @@ function RetroOfficeScene({
             {/* Removed standalone Jukebox as it's now in the furniture loop */}
 
             {/* Agents — purely imperative, driven by renderAgentsRef inside useFrame. */}
-            <AgentNameplateLayout>
+            <AgentNameplateLayout capture={Boolean(streamOutput)}>
               {sceneAgents.map((agent) => {
                 const isJanitor = "role" in agent && agent.role === "janitor";
                 return (

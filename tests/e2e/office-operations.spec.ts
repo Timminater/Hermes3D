@@ -239,6 +239,10 @@ test("shares the department layout between Pixel and 3D without saving generated
   await expect(scene).toHaveAttribute("data-office-layout", "departments", { timeout: 40_000 });
   await expect(scene).toHaveAttribute("data-department-count", "1");
   await expect(scene.locator("canvas").first()).toBeVisible();
+  const nameplate = scene.locator("[data-agent-nameplate]").filter({ hasText: "Fixture" });
+  await expect(nameplate).toBeVisible();
+  await expect(nameplate).toHaveCSS("font-size", /^(15|19|22)px$/);
+  await expect(nameplate).toHaveCSS("pointer-events", "none");
   await settings.press("Enter");
   await page.getByRole("combobox", { name: "3D office layout" }).selectOption("standard");
   await expect(scene).toHaveAttribute("data-office-layout", "standard");

@@ -1,4 +1,4 @@
-import { Billboard, Text } from "@react-three/drei";
+import { Billboard, Html, Text } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
@@ -54,20 +54,21 @@ const NAMEPLATE_ROLE_HEIGHT = 0.162;
 
 type Plate = {
   anchor: THREE.Group;
-  label: THREE.Group;
-  background: THREE.Mesh;
-  role: THREE.Group | null;
-  roleBackground: THREE.Mesh | null;
   row: number;
   bounds: NameplateBounds;
-};
+} & (
+  | { kind: "canvas"; label: THREE.Group; background: THREE.Mesh; role: THREE.Group | null; roleBackground: THREE.Mesh | null }
+  | { kind: "html"; label: HTMLDivElement; role: HTMLDivElement | null; width: number; height: number }
+);
 
-const NameplateContext = createContext<RefObject<Set<Plate>> | null>(null);
+type NameplateContextValue = { platesRef: RefObject<Set<Plate>>; capture: boolean };
+const NameplateContext = createContext<NameplateContextValue | null>(null);
 
-export function AgentNameplateLayout({ children }: { children: ReactNode }) {
+export function AgentNameplateLayout({ children, capture }: { children: ReactNode; capture: boolean }) {
   const platesRef = useRef(new Set<Plate>());
   const cameraPoint = useMemo(() => new THREE.Vector3(), []);
   const placedRef = useRef<NameplateBounds[]>([]);
+  const context = useMemo(() => ({ platesRef, capture }), [capture]);
 
   useFrame(({ camera, size }) => {
     const plates = platesRef.current;
@@ -78,35 +79,58 @@ export function AgentNameplateLayout({ children }: { children: ReactNode }) {
 
     // CSS pixels keep the label size independent of adaptive 3D resolution.
     const pixelFactor = size.height * camera.projectionMatrix.elements[5] * AGENT_SCALE / 2;
-    for (const { anchor, label, background, role, roleBackground, row, bounds } of plates) {
+    for (const plate of plates) {
+      const { anchor, row, bounds } = plate;
       anchor.getWorldPosition(cameraPoint).applyMatrix4(camera.matrixWorldInverse);
       const depth = camera instanceof THREE.PerspectiveCamera ? -cameraPoint.z : 1;
       if (depth <= 0) {
-        label.visible = false;
+        if (plate.kind === "html") plate.label.style.visibility = "hidden";
+        else plate.label.visible = false;
         continue;
       }
 
       const pixelsPerUnit = pixelFactor / depth;
       const fontPixels = NAMEPLATE_FONT_SIZE * pixelsPerUnit;
-      const scale = THREE.MathUtils.clamp(fontPixels, MIN_NAMEPLATE_FONT_PX, MAX_NAMEPLATE_FONT_PX) / fontPixels;
-      label.scale.setScalar(scale);
-      // Enlarge upwards to leave the head visible. Huddle seats start on
-      // separate rows, as their agents deliberately sit close together.
-      const offset = NAMEPLATE_LINE_HEIGHT * (Math.max(0, scale - 1) / 2 + scale * 1.15 * row);
-      label.position.y = offset;
       const showRole = NAMEPLATE_ROLE_FONT_SIZE * pixelsPerUnit >= MIN_NAMEPLATE_ROLE_PX;
-      if (role) role.visible = showRole;
-
       cameraPoint.applyMatrix4(camera.projectionMatrix);
       const x = (1 + cameraPoint.x) * size.width / 2;
-      const y = (1 - cameraPoint.y) * size.height / 2 - offset * pixelsPerUnit;
+      const y = (1 - cameraPoint.y) * size.height / 2;
+
+      if (plate.kind === "html") {
+        const fontSize = fontPixels < 18 ? "15px" : fontPixels < 24 ? "19px" : "22px";
+        if (plate.label.style.fontSize !== fontSize) plate.label.style.fontSize = fontSize;
+        const roleDisplay = showRole ? "" : "none";
+        if (plate.role && plate.role.style.display !== roleDisplay) plate.role.style.display = roleDisplay;
+        const offset = row * (plate.height + 3);
+        bounds.left = x - plate.width / 2;
+        bounds.right = x + plate.width / 2;
+        bounds.bottom = y - offset;
+        bounds.top = bounds.bottom - plate.height;
+        const lift = plate.width && plate.height && intersectsViewport(bounds, size)
+          ? placeNameplate(bounds, placed, plate.height * 4)
+          : null;
+        plate.label.style.visibility = lift === null ? "hidden" : "visible";
+        if (lift !== null) {
+          plate.label.style.top = `${-Math.round(offset + lift)}px`;
+          placed.push(bounds);
+        }
+        continue;
+      }
+
+      // Streams capture the WebGL canvas. Keep their labels in the scene.
+      const { label, background, role, roleBackground } = plate;
+      const scale = THREE.MathUtils.clamp(fontPixels, MIN_NAMEPLATE_FONT_PX, MAX_NAMEPLATE_FONT_PX) / fontPixels;
+      label.scale.setScalar(scale);
+      if (role) role.visible = showRole;
+      const offset = NAMEPLATE_LINE_HEIGHT * (Math.max(0, scale - 1) / 2 + scale * 1.15 * row);
+      label.position.y = offset;
       const halfWidth = Math.max(background.scale.x, showRole ? roleBackground?.scale.x ?? 0 : 0) * scale * pixelsPerUnit / 2;
       const halfHeight = NAMEPLATE_LINE_HEIGHT * scale * pixelsPerUnit / 2;
       bounds.left = x - halfWidth;
       bounds.right = x + halfWidth;
-      bounds.top = y - halfHeight;
-      bounds.bottom = y + halfHeight + (showRole && role ? NAMEPLATE_ROLE_HEIGHT * scale * pixelsPerUnit : 0);
-      if (bounds.right <= 0 || bounds.left >= size.width || bounds.bottom <= 0 || bounds.top >= size.height) {
+      bounds.top = y - offset * pixelsPerUnit - halfHeight;
+      bounds.bottom = bounds.top + halfHeight * 2 + (showRole && role ? NAMEPLATE_ROLE_HEIGHT * scale * pixelsPerUnit : 0);
+      if (!intersectsViewport(bounds, size)) {
         label.visible = false;
         continue;
       }
@@ -119,7 +143,11 @@ export function AgentNameplateLayout({ children }: { children: ReactNode }) {
     }
   });
 
-  return <NameplateContext.Provider value={platesRef}>{children}</NameplateContext.Provider>;
+  return <NameplateContext.Provider value={context}>{children}</NameplateContext.Provider>;
+}
+
+function intersectsViewport(bounds: NameplateBounds, size: { width: number; height: number }) {
+  return bounds.right > 0 && bounds.left < size.width && bounds.bottom > 0 && bounds.top < size.height;
 }
 
 export function AgentNameplate({
@@ -128,14 +156,18 @@ export function AgentNameplate({
   color,
   huddleSeatIndex,
   statusDotMatRef,
+  statusDotRef,
 }: {
   name: string;
   subtitle?: string | null;
   color: string;
   huddleSeatIndex: number | null;
   statusDotMatRef: RefObject<THREE.MeshBasicMaterial | null>;
+  statusDotRef: RefObject<HTMLSpanElement | null>;
 }) {
-  const platesRef = useContext(NameplateContext);
+  const layout = useContext(NameplateContext);
+  const capture = layout?.capture ?? false;
+  const htmlRoleRef = useRef<HTMLDivElement>(null);
   const nameplateAnchorRef = useRef<THREE.Group>(null);
   const nameplateRef = useRef<THREE.Group>(null);
   const nameplateBackgroundRef = useRef<THREE.Mesh>(null);
@@ -151,10 +183,12 @@ export function AgentNameplate({
       : "";
 
   useLayoutEffect(() => {
-    const plates = platesRef?.current;
-    if (!plates || !nameplateAnchorRef.current || !nameplateRef.current || !nameplateBackgroundRef.current) return;
+    const plates = layout?.platesRef.current;
+    const anchor = nameplateAnchorRef.current;
+    if (!plates || !anchor || !capture || !nameplateRef.current || !nameplateBackgroundRef.current) return;
     const plate: Plate = {
-      anchor: nameplateAnchorRef.current,
+      kind: "canvas",
+      anchor,
       label: nameplateRef.current,
       background: nameplateBackgroundRef.current,
       role: nameplateRoleRef.current,
@@ -164,9 +198,68 @@ export function AgentNameplate({
     };
     plates.add(plate);
     return () => { plates.delete(plate); };
-  }, [huddleSeatIndex, nameplateText, platesRef, subtitleText]);
+  }, [capture, huddleSeatIndex, layout, nameplateText, subtitleText]);
+
+  // Html mounts a separate DOM root. Register the label after its DOM ref
+  // attaches, and keep measurements out of the 3D frame loop.
+  const registerHtmlLabel = (label: HTMLDivElement | null) => {
+    const plates = layout?.platesRef.current;
+    const anchor = nameplateAnchorRef.current;
+    if (!label || !plates || !anchor) return;
+    const plate: Plate = {
+      kind: "html",
+      anchor,
+      label,
+      get role() { return htmlRoleRef.current; },
+      row: (huddleSeatIndex ?? 0) % 4,
+      width: 0,
+      height: 0,
+      bounds: { left: 0, right: 0, top: 0, bottom: 0 },
+    };
+    const observer = new ResizeObserver(() => {
+      plate.width = label.offsetWidth;
+      plate.height = label.offsetHeight;
+    });
+    observer.observe(label);
+    plates.add(plate);
+    return () => {
+      observer.disconnect();
+      plates.delete(plate);
+    };
+  };
 
   if (!nameplateText) return null;
+  if (!capture) {
+    return (
+      <group ref={nameplateAnchorRef} position={[0, 0.97, 0]}>
+        <Html wrapperClass="pointer-events-none" zIndexRange={[9, 9]} style={{ pointerEvents: "none" }}>
+          <div
+            ref={registerHtmlLabel}
+            data-agent-nameplate
+            className="relative w-max select-none font-sans text-white"
+            style={{ transform: "translate(-50%, -100%)", visibility: "hidden" }}
+          >
+            <div
+              className="flex items-center justify-between gap-1.5 rounded border border-white/35 border-l-[3px] bg-[#101722] px-1.5 py-0.5 font-semibold leading-tight shadow"
+              style={{ borderLeftColor: color }}
+            >
+              <span>{nameplateText}</span>
+              <span ref={statusDotRef} className="size-1.5 shrink-0 rounded-full bg-amber-400" />
+            </div>
+            {subtitleText ? (
+              <div
+                ref={htmlRoleRef}
+                className="mx-auto w-max rounded-b bg-[#182436] px-1.5 py-0.5 text-center text-xs leading-tight text-[#e0ecff]"
+                style={{ display: "none" }}
+              >
+                {subtitleText}
+              </div>
+            ) : null}
+          </div>
+        </Html>
+      </group>
+    );
+  }
   return (
     <Billboard ref={nameplateAnchorRef} position={[0, 1.14, 0]}>
       <group ref={nameplateRef} name="Agent nameplate">
