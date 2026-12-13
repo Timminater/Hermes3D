@@ -17,7 +17,7 @@ import {
   chatterUtteranceDurationMs,
   planChatterUtterance,
 } from "../../src/features/retro-office/systems/conversationChatterAudio";
-import { formatAgentSubtitleText } from "../../src/features/retro-office/objects/agents";
+import { formatAgentSubtitleText } from "../../src/features/retro-office/objects/AgentNameplate";
 
 const NAMES = {
   allan: "Allan",

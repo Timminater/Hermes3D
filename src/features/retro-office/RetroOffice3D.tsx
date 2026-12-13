@@ -229,6 +229,7 @@ import type {
 import type { NavGrid, WalkableArea } from "@/features/retro-office/core/navigation";
 import type { OfficeLayoutSnapshot } from "@/lib/office/layoutSnapshot";
 import { AgentModel as AgentObjectModel } from "@/features/retro-office/objects/agents";
+import { AgentNameplateLayout } from "@/features/retro-office/objects/AgentNameplate";
 import { JukeboxModel as InteractiveJukeboxModel } from "@/features/retro-office/objects/Jukebox";
 import {
   FurnitureModel as GenericFurnitureModel,
@@ -6915,56 +6916,58 @@ function RetroOfficeScene({
             {/* Removed standalone Jukebox as it's now in the furniture loop */}
 
             {/* Agents — purely imperative, driven by renderAgentsRef inside useFrame. */}
-            {sceneAgents.map((agent) => {
-              const isJanitor = "role" in agent && agent.role === "janitor";
-              return (
-                <Suspense key={agent.id} fallback={null}>
-                  <AgentObjectModel
-                    agentId={agent.id}
-                    name={agent.name}
-                    subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
-                    status={agent.status}
-                    color={agentColorMap.get(agent.id) ?? "#888"}
-                    appearance={
-                      "avatarProfile" in agent
-                        ? (agent.avatarProfile ?? null)
-                        : null
-                    }
-                    agentsRef={renderAgentsRef}
-                    agentLookupRef={renderAgentLookupRef}
-                    onHover={isJanitor || streamOutput ? undefined : handleAgentHover}
-                    onUnhover={isJanitor || streamOutput ? undefined : handleAgentUnhover}
-                    onClick={isJanitor || streamOutput ? undefined : handleAgentClick}
-                    onContextMenu={isJanitor || streamOutput ? undefined : handleAgentContextMenu}
-                    showSpeech={
-                      streamOutput || isJanitor
-                        ? false
-                        : standupMeeting?.phase === "in_progress"
-                          ? Boolean(standupSpeechTextByAgentId[agent.id])
-                          : agent.id === activeSpeechAgentId
-                    }
-                    speechText={
-                      streamOutput || isJanitor
-                        ? null
-                        : standupMeeting?.phase === "in_progress"
-                          ? (standupSpeechTextByAgentId[agent.id] ?? null)
-                          : (speechTextByAgentId[agent.id] ??
-                              streamingTextByAgentId[agent.id] ??
-                              null)
-                    }
-                    suppressSpeechBubble={
-                      Boolean(streamOutput) || (suppressSceneSpeechBubbles &&
-                      standupMeeting?.currentSpeakerAgentId !== agent.id)
-                    }
-                    huddleSeatIndex={
-                      renderAgentUiById[agent.id]?.conversationGroupId
-                        ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
-                        : null
-                    }
-                  />
-                </Suspense>
-              );
-            })}
+            <AgentNameplateLayout>
+              {sceneAgents.map((agent) => {
+                const isJanitor = "role" in agent && agent.role === "janitor";
+                return (
+                  <Suspense key={agent.id} fallback={null}>
+                    <AgentObjectModel
+                      agentId={agent.id}
+                      name={agent.name}
+                      subtitle={"subtitle" in agent ? agent.subtitle ?? null : null}
+                      status={agent.status}
+                      color={agentColorMap.get(agent.id) ?? "#888"}
+                      appearance={
+                        "avatarProfile" in agent
+                          ? (agent.avatarProfile ?? null)
+                          : null
+                      }
+                      agentsRef={renderAgentsRef}
+                      agentLookupRef={renderAgentLookupRef}
+                      onHover={isJanitor || streamOutput ? undefined : handleAgentHover}
+                      onUnhover={isJanitor || streamOutput ? undefined : handleAgentUnhover}
+                      onClick={isJanitor || streamOutput ? undefined : handleAgentClick}
+                      onContextMenu={isJanitor || streamOutput ? undefined : handleAgentContextMenu}
+                      showSpeech={
+                        streamOutput || isJanitor
+                          ? false
+                          : standupMeeting?.phase === "in_progress"
+                            ? Boolean(standupSpeechTextByAgentId[agent.id])
+                            : agent.id === activeSpeechAgentId
+                      }
+                      speechText={
+                        streamOutput || isJanitor
+                          ? null
+                          : standupMeeting?.phase === "in_progress"
+                            ? (standupSpeechTextByAgentId[agent.id] ?? null)
+                            : (speechTextByAgentId[agent.id] ??
+                                streamingTextByAgentId[agent.id] ??
+                                null)
+                      }
+                      suppressSpeechBubble={
+                        Boolean(streamOutput) || (suppressSceneSpeechBubbles &&
+                        standupMeeting?.currentSpeakerAgentId !== agent.id)
+                      }
+                      huddleSeatIndex={
+                        renderAgentUiById[agent.id]?.conversationGroupId
+                          ? (renderAgentUiById[agent.id]?.conversationSeatIndex ?? 0)
+                          : null
+                      }
+                    />
+                  </Suspense>
+                );
+              })}
+            </AgentNameplateLayout>
 
             <ScenePingPongBall agentsRef={renderAgentsRef} />
 
