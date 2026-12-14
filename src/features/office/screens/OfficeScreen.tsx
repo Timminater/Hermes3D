@@ -14,6 +14,11 @@ import {
 import { useRouter } from "next/navigation";
 import { MessageSquare, ChevronDown, ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { RetroOffice3D } from "@/features/retro-office/RetroOffice3D";
+import { DepartmentFloor3D } from "@/features/retro-office/scene/DepartmentFloor3D";
+import { loadOfficeLayout, saveOfficeLayout } from "@/features/retro-office/core/courtyardPersistence";
+import type { OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
+import { buildDepartmentFloorViews, GROUND_FLOOR_ID } from "@/features/office/organization/departmentFloorViews";
+import { OfficeFloorMenu, OfficeFloorPicker } from "@/features/office/components/OfficeFloorPicker";
 import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import { PixelOffice2D } from "@/features/pixel-office/PixelOffice2D";
@@ -1062,7 +1067,7 @@ export function OfficeScreen({
   const [deskAssignmentsLoadedKey, setDeskAssignmentsLoadedKey] = useState<string | null>(null);
   const activeOrganizationKey = useRef<string | null>(null);
   useLayoutEffect(() => { activeOrganizationKey.current = officeOrganization.key; }, [officeOrganization.key]);
-  // The office has a single floor — Hermes.
+  // The runtime has one Hermes floor regardless of the visible department floor.
   const activeFloorId = DEFAULT_ACTIVE_FLOOR_ID;
   const [gatewayModelCatalog, setGatewayModelCatalog] = useState<{
     agentId: string | null;
@@ -1077,6 +1082,19 @@ export function OfficeScreen({
   // mount so SSR markup stays deterministic.
   const [officeRenderMode, setOfficeRenderMode] = useState<OfficeRenderMode | null>(null);
   const request3dRenderMode = useRef<((mode: OfficeRenderMode) => void) | null>(null);
+  const [officeLayout, setOfficeLayout] = useState(loadOfficeLayout);
+  const [floorSelection, setFloorSelection] = useState<{ gatewayKey: string; id: string } | null>(null);
+  const request3dViewSwitch = useRef<((switchView: () => boolean | void) => void) | null>(null);
+  const pendingFloorNavigation = useRef(0);
+  useLayoutEffect(() => {
+    pendingFloorNavigation.current += 1;
+  }, [gatewayUrl, officeLayout, officeRenderMode]);
+  const changeOfficeLayout = useCallback((layout: OfficeLayout) => {
+    saveOfficeLayout(layout);
+    setOfficeLayout(layout);
+    setFloorSelection(null);
+  }, []);
+  const layoutPreference = useMemo(() => ({ layout: officeLayout, onChange: changeOfficeLayout }), [officeLayout, changeOfficeLayout]);
   useEffect(() => {
     setOfficeRenderMode(initialEditMode ? "3d" : resolveInitialOfficeRenderMode());
   }, [initialEditMode]);
@@ -1088,6 +1106,8 @@ export function OfficeScreen({
     setOfficeRenderMode(mode);
   }, [closePixelKanban]);
   const openOfficeStation = useCallback((station: OfficeStation) => {
+    pendingFloorNavigation.current += 1;
+    setFloorSelection(null);
     setStationError(null);
     setStationRequest({ station });
     setSidebarOpen(false);
@@ -4614,6 +4634,36 @@ export function OfficeScreen({
     allVisibleAgents.map((agent) => isRemoteOfficeAgentId(agent.id) || agent.status === "idle"
       ? agent
       : { ...agent, status: "idle" as const }), [allVisibleAgents, status]);
+  const floorGatewayKey = normalizeGatewayKey(gatewayUrl);
+  const departmentFloors = useMemo(() => officeLayout === "floors" ? buildDepartmentFloorViews(
+    officeOrganization.sceneOrganization,
+    sceneAgents,
+    deskAssignmentsLoadedKey === floorGatewayKey ? deskAssignmentByDeskUid : {},
+  ) : [], [officeLayout, officeOrganization.sceneOrganization, sceneAgents,
+    deskAssignmentsLoadedKey, floorGatewayKey, deskAssignmentByDeskUid]);
+  const selectedDepartmentFloor = floorSelection?.gatewayKey === floorGatewayKey
+    ? departmentFloors.find(({ id }) => id === floorSelection.id)
+    : undefined;
+  const selectOfficeFloor = (id: string) => {
+    if (id === GROUND_FLOOR_ID) {
+      pendingFloorNavigation.current += 1;
+      setFloorSelection(null);
+      return;
+    }
+    if (!floorGatewayKey || selectedDepartmentFloor?.id === id || !departmentFloors.some((floor) => floor.id === id)) return;
+    const navigation = pendingFloorNavigation.current;
+    const openFloor = () => {
+      if (navigation !== pendingFloorNavigation.current) return false;
+      setFloorSelection({ gatewayKey: floorGatewayKey, id });
+    };
+    const switchView = officeRenderMode === "3d" && !selectedDepartmentFloor ? request3dViewSwitch.current : null;
+    if (switchView) switchView(openFloor);
+    else openFloor();
+  };
+  const floorPickerProps = {
+    floors: departmentFloors, value: selectedDepartmentFloor?.id ?? GROUND_FLOOR_ID, onChange: selectOfficeFloor,
+  };
+  const floorMenu = officeLayout === "floors" ? <OfficeFloorMenu {...floorPickerProps} /> : undefined;
   const connectionNotice = !connectPromptReady || status === "connecting"
     ? t("Office preview · connecting to runtime")
     : status === "disconnected"
@@ -4924,7 +4974,8 @@ export function OfficeScreen({
           </div>
         </section>
       ) : null}
-      <section className="relative h-full min-h-0 min-w-0 overflow-hidden">
+      <section className="relative h-full min-h-0 min-w-0 overflow-hidden"
+        data-office-view-floor={officeLayout === "floors" ? selectedDepartmentFloor?.id ?? GROUND_FLOOR_ID : undefined}>
         {officeRenderMode === null ? (
         <div
           className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#1c1208_0%,#0d0804_70%)]"
@@ -4936,10 +4987,14 @@ export function OfficeScreen({
         </div>
         ) : officeRenderMode === "2d" ? (
         <PixelOffice2D
-          agents={sceneAgents}
+          key={selectedDepartmentFloor?.id ?? GROUND_FLOOR_ID}
+          agents={selectedDepartmentFloor?.agents ?? sceneAgents}
           organization={officeOrganization.sceneOrganization}
+          layoutPreference={layoutPreference}
+          departmentFloor={selectedDepartmentFloor}
+          floorMenu={floorMenu}
           deskAssignmentByDeskUid={deskAssignmentByDeskUid}
-          animationState={officeAnimationState}
+          animationState={selectedDepartmentFloor ? null : officeAnimationState}
           streamingTextByAgentId={streamingTextByAgentId}
           renderMode={officeRenderMode}
           onRenderModeChange={handleOfficeRenderModeChange}
@@ -4949,8 +5004,8 @@ export function OfficeScreen({
           onAddAgent={canCreateAgent ? handleOpenCreateAgentWizard : undefined}
           onAgentEdit={status === "connected" ? (agentId) => openAgentEditor(agentId, "avatar") : undefined}
           onAgentDelete={canDeleteAgent ? (agentId) => void handleDeleteAgent(agentId) : undefined}
-          onJukeboxInteract={status === "connected" ? () => setJukeboxOpen(true) : undefined}
-          onKanbanInteract={() => {
+          onJukeboxInteract={!selectedDepartmentFloor && status === "connected" ? () => setJukeboxOpen(true) : undefined}
+          onKanbanInteract={selectedDepartmentFloor ? undefined : () => {
             if (kanbanDeskEnabled || !canInstallSkills) setPixelKanbanOpen(true);
             else setKanbanInstallPromptOpen(true);
           }}
@@ -4982,9 +5037,19 @@ export function OfficeScreen({
           onRemoteOfficeTokenChange={setRemoteOfficeToken}
           audioSettings={audioSettings}
         />
+        ) : selectedDepartmentFloor ? (
+        <DepartmentFloor3D
+          key={selectedDepartmentFloor.id}
+          view={selectedDepartmentFloor}
+          floorMenu={floorMenu}
+          onChat={handleOpenAgentChat}
+          onSwitchToPixel={() => handleOfficeRenderModeChange("2d")}
+        />
         ) : (
         <RetroOffice3D
           agents={sceneAgents}
+          layoutPreference={layoutPreference}
+          floorMenu={floorMenu}
           initialEditMode={initialEditMode}
           organization={officeOrganization.sceneOrganization}
           storageNamespace={activeFloor.id}
@@ -5056,6 +5121,7 @@ export function OfficeScreen({
           renderMode={officeRenderMode}
           onRenderModeChange={handleOfficeRenderModeChange}
           renderModeRequestRef={request3dRenderMode}
+          viewSwitchRequestRef={officeLayout === "floors" ? request3dViewSwitch : undefined}
           feedEvents={feedEvents}
           gatewayStatus={status}
           runCountByAgentId={runCountByAgentId}
@@ -5137,6 +5203,9 @@ export function OfficeScreen({
           }}
         />
         )}
+        {officeRenderMode && officeLayout === "floors" ? (
+          <OfficeFloorPicker {...floorPickerProps} />
+        ) : null}
         {jukeboxOpen ? (
           soundhermesReady ? (
             <JukeboxPanel

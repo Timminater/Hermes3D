@@ -23,7 +23,22 @@ const FURNISHINGS = {
   director: { floor: "carpet_purple", zone: "director_office" },
 } satisfies Record<string, { floor: PixelGroundTile; zone: PixelZoneKind }>;
 
-export function buildDepartmentPixelMap(plan: DepartmentRoomPlan, hq = buildHermesHqMap()): PixelOfficeMap {
+export function buildDepartmentPixelFloor(plan: DepartmentRoomPlan): PixelOfficeMap {
+  const cols = 30;
+  const rows = 5;
+  const entrance: PixelOfficeMap = {
+    cols, rows,
+    ground: new Array<PixelGroundTile>(cols * rows).fill("floor_cream"),
+    objects: [], zones: [], desks: [],
+    stations: [3, 6, 9, 12, 18, 21, 24, 27].map((tx) => ({
+      id: `floor:break:${tx}`, kind: "wander", tx, ty: 2, facing: "down",
+    })),
+    spawn: { tx: 15, ty: 2 },
+  };
+  return buildDepartmentPixelMap(plan, entrance, "floor");
+}
+
+export function buildDepartmentPixelMap(plan: DepartmentRoomPlan, hq = buildHermesHqMap(), presentation: "wing" | "floor" = "wing"): PixelOfficeMap {
   const zones = hq.zones.map((zone) => {
     if (zone.id === "z-product") return { ...zone, label: t("Shared desks") };
     if (zone.id === "z-cx") return { ...zone, label: null };
@@ -34,9 +49,9 @@ export function buildDepartmentPixelMap(plan: DepartmentRoomPlan, hq = buildHerm
   // Keep the wing compact while allowing it to grow in both directions as
   // departments are added. Reserve the first pair for the director's office
   // so each department and its lead can share the same stretch of corridor.
-  const hasDepartments = plan.rooms.length > 1;
+  const hasDepartments = presentation === "wing" && plan.rooms.length > 1;
   const slots = plan.rooms.length + Number(hasDepartments);
-  const columns = hasDepartments ? Math.max(4, Math.ceil(Math.sqrt(slots) / 2) * 2) : 1;
+  const columns = presentation === "floor" ? 2 : hasDepartments ? Math.max(4, Math.ceil(Math.sqrt(slots) / 2) * 2) : 1;
   const rowsOfRooms = Math.ceil(slots / columns);
   const wingWidth = columns * (ROOM_WIDTH + AISLE_WIDTH) - AISLE_WIDTH;
   const wingHeight = rowsOfRooms * (ROOM_HEIGHT + AISLE_WIDTH) - AISLE_WIDTH;

@@ -1,5 +1,13 @@
 {
   "Department offices": "Afdelingskantoren",
+  "Department floors": "Afdelingsverdiepingen",
+  "Office floor": "Verdieping",
+  "Open floor menu": "Liftmenu openen",
+  "Close floor menu": "Liftmenu sluiten",
+  "Ground floor": "Begane grond",
+  "0 · Ground floor": "0 · Begane grond",
+  "{number} · {department} ({count})": "{number} · {department} ({count})",
+  "Switch to the 2D office": "Naar het 2D-kantoor",
   "{department} lead office": "{department} · afdelingshoofd",
   "Director's office": "Directiekantoor",
   "Assigned by the office organization": "Toegewezen door de kantoororganisatie"

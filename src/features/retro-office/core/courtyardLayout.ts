@@ -7,9 +7,15 @@ export const OFFICE_LAYOUT_OPTIONS = [
   { id: "standard", label: "Standard" },
   { id: "courtyard", label: "Courtyard" },
   { id: "departments", label: "Department offices" },
+  { id: "floors", label: "Department floors" },
 ] as const;
 
 export type OfficeLayout = (typeof OFFICE_LAYOUT_OPTIONS)[number]["id"];
+
+export type OfficeLayoutPreference = {
+  layout: OfficeLayout;
+  onChange: (layout: OfficeLayout) => void;
+};
 
 export type CourtyardRect = CanvasPoint & { w: number; h: number };
 

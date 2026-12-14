@@ -5,10 +5,6 @@ import type { FurnitureItem, RenderAgent } from "./types";
 
 export const DEPARTMENT_WING_ENTRANCE = { north: 275, south: 425 };
 
-const wingX = LOCAL_OFFICE_CANVAS_WIDTH;
-const wingY = 250;
-const firstRoomX = wingX + 125;
-const firstRoomY = wingY + 150;
 const blockWidth = 825;
 const blockDepth = 450;
 const teamWidth = 535;
@@ -46,7 +42,12 @@ export function reconcileDepartmentWalk<T extends ActorWalk>(actor: T, grid: Nav
   return { ...actor, path: astar(actor.x, actor.y, actor.targetX, actor.targetY, grid) };
 }
 
-export function buildDepartmentWing(plan: DepartmentRoomPlan): DepartmentWing {
+export function buildDepartmentWing(plan: DepartmentRoomPlan, presentation: "wing" | "floor" = "wing"): DepartmentWing {
+  const standalone = presentation === "floor";
+  const wingX = standalone ? 0 : LOCAL_OFFICE_CANVAS_WIDTH;
+  const wingY = standalone ? 0 : 250;
+  const firstRoomX = wingX + 125;
+  const firstRoomY = wingY + 150;
   const teams = plan.rooms.filter((room) => room.kind === "department");
   const leads = new Map(plan.rooms.filter((room) => room.kind === "lead").map((room) => [room.departmentId, room]));
   const director = plan.rooms.find((room) => room.kind === "director");
@@ -83,7 +84,7 @@ export function buildDepartmentWing(plan: DepartmentRoomPlan): DepartmentWing {
     addRoom(director, { x: firstRoomX, y: firstRoomY, w: 340, h: roomDepth }, "#805d42");
   }
   teams.forEach((room, index) => {
-    const block = index + 1;
+    const block = index + Number(Boolean(director));
     const x = firstRoomX + (block % columns) * blockWidth;
     const y = firstRoomY + Math.floor(block / columns) * blockDepth;
     const color = teamColors[index % teamColors.length];
@@ -92,12 +93,12 @@ export function buildDepartmentWing(plan: DepartmentRoomPlan): DepartmentWing {
     if (lead) addRoom(lead, { x: x + teamWidth + 25, y, w: leadWidth, h: roomDepth }, color);
   });
 
-  const farX = Math.max(...rooms.map((room) => room.x + room.w));
-  const farY = Math.max(...rooms.map((room) => room.y + room.h));
+  const farX = Math.max(firstRoomX, ...rooms.map((room) => room.x + room.w));
+  const farY = Math.max(firstRoomY, ...rooms.map((room) => room.y + room.h));
   const floor = { x: wingX, y: wingY, w: farX + 100 - wingX, h: farY + 100 - wingY };
   // Match the visible opening in the HQ perimeter. Cell padding leaves a
   // full-width passage between the original office and the new corridor.
-  const entranceWalls: FurnitureItem[] = [
+  const entranceWalls: FurnitureItem[] = standalone ? [] : [
     { _uid: "department-wing:entrance:north", type: "wall", x: wingX - 4, y: 0, w: 8, h: DEPARTMENT_WING_ENTRANCE.north },
     { _uid: "department-wing:entrance:south", type: "wall", x: wingX - 4, y: DEPARTMENT_WING_ENTRANCE.south, w: 8, h: LOCAL_OFFICE_CANVAS_HEIGHT - DEPARTMENT_WING_ENTRANCE.south },
   ];
