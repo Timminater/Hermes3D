@@ -214,6 +214,7 @@ test("shares the department layout between Pixel and 3D without saving generated
   const fonts = new Map([
     ["codepoint-index/plane0/0-ff.json", "0-ff.json"],
     ["font-meta/latin.json", "latin.json"],
+    ["font-files/latin/sans-serif.normal.100.woff", "noto-sans-latin.woff"],
     ["font-files/latin/sans-serif.normal.400.woff", "noto-sans-latin.woff"],
   ]);
   await page.route("https://cdn.jsdelivr.net/gh/lojjic/unicode-font-resolver@*/**", (route) => {
@@ -239,6 +240,10 @@ test("shares the department layout between Pixel and 3D without saving generated
   await expect(scene).toHaveAttribute("data-office-layout", "departments", { timeout: 40_000 });
   await expect(scene).toHaveAttribute("data-department-count", "1");
   await expect(scene.locator("canvas").first()).toBeVisible();
+  const nameplate = scene.locator("[data-agent-nameplate]").filter({ hasText: "Fixture" });
+  await expect(nameplate).toBeVisible();
+  await expect(nameplate).toHaveCSS("font-size", /^(15|19|22)px$/);
+  await expect(nameplate).toHaveCSS("pointer-events", "none");
   await settings.press("Enter");
   await page.getByRole("combobox", { name: "3D office layout" }).selectOption("standard");
   await expect(scene).toHaveAttribute("data-office-layout", "standard");

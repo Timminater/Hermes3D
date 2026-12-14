@@ -15,44 +15,11 @@ import type {
   JanitorActor,
   RenderAgent,
 } from "@/features/retro-office/core/types";
-import { AgentModelProps } from "@/features/retro-office/objects/types";
+import { AgentNameplate } from "@/features/retro-office/objects/AgentNameplate";
+import type { AgentModelProps } from "@/features/retro-office/objects/types";
 
-const MAX_NAMEPLATE_TEXT_LENGTH = 10;
-const MAX_SUBTITLE_TEXT_LENGTH = 20;
 const MAX_SPEECH_BUBBLE_TEXT_LENGTH = 180;
 const MAX_SPEECH_BUBBLE_LINES = 4;
-
-const formatAgentNameplateText = (value: string): string => {
-  const normalized = value.replace(/\s+/g, " ").trim();
-  if (!normalized) return "";
-  if (normalized.length <= MAX_NAMEPLATE_TEXT_LENGTH) return normalized;
-  const [firstName] = normalized.split(" ");
-  return firstName || normalized;
-};
-
-/**
- * Compress a role description to one short nameplate line.
- *
- * Agent roles arrive as full sentences ("technical planner and business
- * systems analyst for Smartways. Converts Jira tickets into…"); rendered raw
- * they wrap into a wall of text above every agent. Keep the first clause,
- * clamped at a word boundary, so the plate stays a single line.
- */
-export const formatAgentSubtitleText = (value: string): string => {
-  const normalized = value.replace(/\s+/g, " ").trim();
-  if (!normalized) return "";
-  const clause =
-    normalized.split(/(?:\.\s+|\s+[—–]\s+)/)[0]?.replace(/[.;\s]+$/, "") ||
-    normalized;
-  if (clause.length <= MAX_SUBTITLE_TEXT_LENGTH) return clause;
-  const cut = clause.slice(0, MAX_SUBTITLE_TEXT_LENGTH);
-  const lastSpace = cut.lastIndexOf(" ");
-  const head = (lastSpace > 8 ? cut.slice(0, lastSpace) : cut).replace(
-    /[\s,;:]+$/,
-    "",
-  );
-  return `${head}…`;
-};
 
 const flattenSpeechBubbleMarkdown = (value: string) =>
   value
@@ -107,6 +74,7 @@ export const AgentModel = memo(function AgentModel({
   );
   const [modelLoaded, setModelLoaded] = useState(false);
   const statusDotMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const statusDotRef = useRef<HTMLSpanElement>(null);
   const pulseRingRef = useRef<THREE.Mesh>(null);
   const pulseRingMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const leftEyeRef = useRef<THREE.Mesh>(null);
@@ -371,10 +339,10 @@ export const AgentModel = memo(function AgentModel({
     const isError = agent.status === "error";
     const isAway = agent.state === "away";
 
-    if (statusDotMatRef.current) {
-      statusDotMatRef.current.color.set(
-        isError ? "#ef4444" : working ? "#22c55e" : "#f59e0b",
-      );
+    const statusColor = isError ? "#ef4444" : working ? "#22c55e" : "#f59e0b";
+    statusDotMatRef.current?.color.set(statusColor);
+    if (statusDotRef.current) {
+      statusDotRef.current.style.backgroundColor = statusColor;
     }
 
     if (pulseRingRef.current && pulseRingMatRef.current) {
@@ -725,20 +693,6 @@ export const AgentModel = memo(function AgentModel({
         : "#8dc4ff"
     : "transparent";
   const speechBubbleBorderInset = activeSpeechBubble ? 0.03 : 0;
-  const nameplateText = name ? formatAgentNameplateText(name) : "";
-  // A huddle packs four plates into roughly one plate's worth of screen space.
-  // Drop the role line there and step each seat's plate to its own height so
-  // the names read as a list instead of a pile.
-  const inHuddle = huddleSeatIndex !== null;
-  const subtitleText =
-    !inHuddle && typeof subtitle === "string"
-      ? formatAgentSubtitleText(subtitle)
-      : "";
-  const nameplateHeight =
-    1.05 + (inHuddle ? ((huddleSeatIndex ?? 0) % 4) * 0.17 : 0);
-  const nameplateFontSize =
-    nameplateText.length > 9 ? 0.118 : nameplateText.length > 7 ? 0.13 : 0.144;
-
   return (
     <group ref={groupRef} scale={[AGENT_SCALE, AGENT_SCALE, AGENT_SCALE]}>
       {(onHover || onUnhover || onClick || onContextMenu) && (
@@ -1221,45 +1175,15 @@ export const AgentModel = memo(function AgentModel({
           depthWrite={false}
         />
       </mesh>
-      {!activeSpeechBubble && nameplateText ? (
-        <Billboard position={[0, nameplateHeight, 0]}>
-          <mesh position={[0, 0, -0.001]}>
-            <planeGeometry args={[0.82, subtitleText ? 0.34 : 0.24]} />
-            <meshBasicMaterial color="#080c14" transparent opacity={0.9} />
-          </mesh>
-          <mesh position={[-0.392, 0, 0]}>
-            <planeGeometry args={[0.028, subtitleText ? 0.34 : 0.24]} />
-            <meshBasicMaterial color={color} />
-          </mesh>
-          <mesh position={[0.355, subtitleText ? 0.05 : 0, 0]}>
-            <circleGeometry args={[0.052, 14]} />
-            <meshBasicMaterial ref={statusDotMatRef} color="#ef4444" />
-          </mesh>
-          <Text
-            position={[-0.02, subtitleText ? 0.05 : 0, 0.001]}
-            fontSize={nameplateFontSize}
-            color="#e8dfc0"
-            anchorX="center"
-            anchorY="middle"
-            maxWidth={0.68}
-            font={undefined}
-          >
-            {nameplateText}
-          </Text>
-          {subtitleText ? (
-            <Text
-              position={[-0.02, -0.085, 0.001]}
-              fontSize={0.062}
-              color="#8ab4ff"
-              anchorX="center"
-              anchorY="middle"
-              maxWidth={0.68}
-              font={undefined}
-            >
-              {subtitleText}
-            </Text>
-          ) : null}
-        </Billboard>
+      {!activeSpeechBubble && name ? (
+        <AgentNameplate
+          name={name}
+          subtitle={subtitle}
+          color={color}
+          huddleSeatIndex={huddleSeatIndex}
+          statusDotMatRef={statusDotMatRef}
+          statusDotRef={statusDotRef}
+        />
       ) : null}
       <group ref={awayBubbleRef} visible={false}>
         <Billboard position={[0, 1.3, 0]}>
