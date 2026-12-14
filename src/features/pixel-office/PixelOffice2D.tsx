@@ -4,7 +4,7 @@
 // scene, pushes live Hermes state through the bridge, and hosts the HUD,
 // settings modal, and agent context menu.
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { Boxes, PanelsTopLeft, Settings2, UserPlus, X } from "lucide-react";
 
 import { getLocale, t } from "@/i18n";
@@ -44,6 +44,7 @@ export type PixelOffice2DProps = {
   organization?: OfficeOrganization;
   layoutPreference?: OfficeLayoutPreference;
   departmentFloor?: DepartmentFloorView;
+  floorMenu?: ReactNode;
   deskAssignmentByDeskUid?: Readonly<Record<string, string>>;
   animationState?: OfficeAnimationState | null;
   streamingTextByAgentId?: Record<string, string | null>;
@@ -92,6 +93,7 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
     organization,
     layoutPreference,
     departmentFloor,
+    floorMenu,
     deskAssignmentByDeskUid,
     animationState = null,
     streamingTextByAgentId = {},
@@ -250,8 +252,9 @@ export function PixelOffice2D(props: PixelOffice2DProps) {
       <div className="absolute inset-0" ref={rootRef} />
 
       {/* Office title — top left. */}
-      <div className="absolute top-3 left-3 z-20 flex items-center gap-2 select-none">
-        <div className="rounded-md border border-black/25 bg-[#11131c]/85 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-100 backdrop-blur-sm">
+      <div className={`absolute top-3 left-3 z-20 flex items-center gap-2 select-none ${floorMenu ? "max-w-[calc(100%-1.5rem)] sm:max-w-[55%]" : ""}`}>
+        {floorMenu}
+        <div className="min-w-0 truncate rounded-md border border-black/25 bg-[#11131c]/85 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-100 backdrop-blur-sm">
           {officeTitleLoaded ? (officeTitle === DEFAULT_OFFICE_TITLE ? t(DEFAULT_OFFICE_TITLE) : officeTitle) : ""}
         </div>
         <div className="rounded-md border border-black/25 bg-[#11131c]/70 px-2 py-1.5 text-[10px] font-mono text-white/70 backdrop-blur-sm">

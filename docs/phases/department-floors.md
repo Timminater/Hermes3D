@@ -1,6 +1,6 @@
 # Afdelingsverdiepingen
 
-Kies **Afdelingsverdiepingen** onder **Studio-instellingen → Indeling van het 3D-kantoor** of **Indeling van het 2D-kantoor**. Links verschijnt het liftpaneel. Op een breed scherm staat de naam van elke verdieping naast het nummer. Op een smal scherm blijven de nummers zichtbaar en staat de volledige naam bij elke knop voor wie een schermlezer gebruikt. Je kunt door de afdelingen scrollen. Knop **0** blijft bereikbaar.
+Kies **Afdelingsverdiepingen** onder **Studio-instellingen → Indeling van het 3D-kantoor** of **Indeling van het 2D-kantoor**. Vanaf 1.100 pixels schermbreedte staat het liftpaneel links. Op een smaller scherm open je de lijst via het lifticoon bovenin. Het menu toont ook daar de namen en sluit na een keuze of met Escape. Je kunt door de afdelingen scrollen. Knop **0** blijft bereikbaar.
 
 - **0 · Begane grond** opent het bestaande kantoor als gedeelde ruimte. Je houdt de huidige meubels, bureautoewijzingen, vergaderruimte en werkstations. Open je een gedeeld werkstation via HQ terwijl je op een verdieping bent, dan gaat Studio terug naar de begane grond.
 - **Elke afdeling** uit **HQ → Organisatie** krijgt een teamruimte en een kamer voor het afdelingshoofd. De kiezer toont het aantal zichtbare agents in de afdeling. Klik of tik op een agent om de bestaande chat te openen. De begane grond blijft toegankelijk voor de hele groep.

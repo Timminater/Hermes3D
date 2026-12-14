@@ -2749,6 +2749,7 @@ function CourtyardOffice(props: RetroOffice3DProps & { onOfficeLayoutChange: (la
 function RetroOfficeScene({
   officeLayout = "standard",
   onOfficeLayoutChange,
+  floorMenu,
   agents,
   organization,
   officeCenterSignal = 0,
@@ -3000,6 +3001,7 @@ function RetroOfficeScene({
   onTaskBoardRefreshCronJobs?: () => void;
   officeLayout?: OfficeLayout;
   onOfficeLayoutChange?: (layout: OfficeLayout) => void;
+  floorMenu?: ReactNode;
   organization?: OfficeOrganization;
 }) {
   const courtyard = officeLayout === "courtyard";
@@ -8233,6 +8235,7 @@ function RetroOfficeScene({
       {/* Toolbar — top right. */}
       {!readOnly && !immersiveOverlayActive ? (
         <div className="z-20 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 lg:absolute lg:top-3 lg:right-3 lg:max-w-[calc(100%-1.5rem)]">
+          {floorMenu}
           {remoteOfficeEnabled &&
           (remoteOfficeSourceKind === "presence_endpoint"
             ? remoteOfficePresenceUrl.trim().length > 0

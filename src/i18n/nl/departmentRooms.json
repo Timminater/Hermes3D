@@ -2,6 +2,8 @@
   "Department offices": "Afdelingskantoren",
   "Department floors": "Afdelingsverdiepingen",
   "Office floor": "Verdieping",
+  "Open floor menu": "Liftmenu openen",
+  "Close floor menu": "Liftmenu sluiten",
   "Ground floor": "Begane grond",
   "0 · Ground floor": "0 · Begane grond",
   "{number} · {department} ({count})": "{number} · {department} ({count})",

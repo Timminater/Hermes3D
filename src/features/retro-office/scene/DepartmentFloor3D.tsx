@@ -2,7 +2,7 @@
 
 import { Canvas, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { t } from "@/i18n";
 import type { DepartmentFloorView } from "@/features/office/organization/departmentFloorViews";
 import { useOfficeTheme } from "@/features/office/hooks/useOfficeTheme";
@@ -80,8 +80,9 @@ function placeAgents(view: DepartmentFloorView, wing: DepartmentWing) {
   return { floor, actors };
 }
 
-export function DepartmentFloor3D({ view, onChat, onSwitchToPixel }: {
+export function DepartmentFloor3D({ view, floorMenu, onChat, onSwitchToPixel }: {
   view: DepartmentFloorView;
+  floorMenu?: ReactNode;
   onChat: (id: string) => void;
   onSwitchToPixel: () => void;
 }) {
@@ -95,8 +96,11 @@ export function DepartmentFloor3D({ view, onChat, onSwitchToPixel }: {
         <h2 className="min-w-0 truncate rounded border border-cyan-300/25 bg-slate-950/90 px-3 py-1.5 text-sm font-semibold text-cyan-50">
           {view.name}
         </h2>
-        <button type="button" onClick={onSwitchToPixel} title={t("Switch to the 2D office")}
-          className="shrink-0 rounded border border-cyan-300/25 bg-slate-950/90 px-2.5 py-1.5 text-sm text-cyan-50">2D</button>
+        <div className="flex shrink-0 items-center gap-2">
+          {floorMenu}
+          <button type="button" onClick={onSwitchToPixel} title={t("Switch to the 2D office")}
+            className="shrink-0 rounded border border-cyan-300/25 bg-slate-950/90 px-2.5 py-1.5 text-sm text-cyan-50">2D</button>
+        </div>
       </div>
       <SceneErrorBoundary>
         <Canvas data-testid="department-floor-3d" data-department-floor={view.id}

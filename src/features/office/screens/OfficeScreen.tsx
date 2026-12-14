@@ -18,7 +18,7 @@ import { DepartmentFloor3D } from "@/features/retro-office/scene/DepartmentFloor
 import { loadOfficeLayout, saveOfficeLayout } from "@/features/retro-office/core/courtyardPersistence";
 import type { OfficeLayout } from "@/features/retro-office/core/courtyardLayout";
 import { buildDepartmentFloorViews, GROUND_FLOOR_ID } from "@/features/office/organization/departmentFloorViews";
-import { OfficeFloorPicker } from "@/features/office/components/OfficeFloorPicker";
+import { OfficeFloorMenu, OfficeFloorPicker } from "@/features/office/components/OfficeFloorPicker";
 import { filterOfficeSceneAgents, mapAgentToOffice, mapRemotePresenceAgentToOffice } from "@/features/office/officeSceneAgents";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import { PixelOffice2D } from "@/features/pixel-office/PixelOffice2D";
@@ -4660,6 +4660,10 @@ export function OfficeScreen({
     if (switchView) switchView(openFloor);
     else openFloor();
   };
+  const floorPickerProps = {
+    floors: departmentFloors, value: selectedDepartmentFloor?.id ?? GROUND_FLOOR_ID, onChange: selectOfficeFloor,
+  };
+  const floorMenu = officeLayout === "floors" ? <OfficeFloorMenu {...floorPickerProps} /> : undefined;
   const connectionNotice = !connectPromptReady || status === "connecting"
     ? t("Office preview · connecting to runtime")
     : status === "disconnected"
@@ -4988,6 +4992,7 @@ export function OfficeScreen({
           organization={officeOrganization.sceneOrganization}
           layoutPreference={layoutPreference}
           departmentFloor={selectedDepartmentFloor}
+          floorMenu={floorMenu}
           deskAssignmentByDeskUid={deskAssignmentByDeskUid}
           animationState={selectedDepartmentFloor ? null : officeAnimationState}
           streamingTextByAgentId={streamingTextByAgentId}
@@ -5036,6 +5041,7 @@ export function OfficeScreen({
         <DepartmentFloor3D
           key={selectedDepartmentFloor.id}
           view={selectedDepartmentFloor}
+          floorMenu={floorMenu}
           onChat={handleOpenAgentChat}
           onSwitchToPixel={() => handleOfficeRenderModeChange("2d")}
         />
@@ -5043,6 +5049,7 @@ export function OfficeScreen({
         <RetroOffice3D
           agents={sceneAgents}
           layoutPreference={layoutPreference}
+          floorMenu={floorMenu}
           initialEditMode={initialEditMode}
           organization={officeOrganization.sceneOrganization}
           storageNamespace={activeFloor.id}
@@ -5197,7 +5204,7 @@ export function OfficeScreen({
         />
         )}
         {officeRenderMode && officeLayout === "floors" ? (
-          <OfficeFloorPicker floors={departmentFloors} value={selectedDepartmentFloor?.id ?? GROUND_FLOOR_ID} onChange={selectOfficeFloor} />
+          <OfficeFloorPicker {...floorPickerProps} />
         ) : null}
         {jukeboxOpen ? (
           soundhermesReady ? (
